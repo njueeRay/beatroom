@@ -19,6 +19,10 @@ node scripts/practice-server.cjs
 
 ![Two highlighted beats in the local demo](media/practice.png)
 
+## Play from memory
+
+Open **背谱练习** → **找规律** and listen to beat four of bars 4 and 8. The snare pair becomes a tom pair. **简化谱** thins the part for practice. Under **试着背**, choose **隐谱** to play without notation. Tap **看这一节** to reveal just the current bar. Your saved score and exports stay intact.
+
 ## Bring your own music
 
 Separating audio and transcribing a WAV or MP3 require a [separate Windows setup](analysis.md). Check the generated score against the recording before exporting PDF, MIDI or MusicXML. The player counts completed loops. It does not grade your performance.

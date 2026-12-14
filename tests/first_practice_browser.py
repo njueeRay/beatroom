@@ -162,6 +162,12 @@ def verify(browser, base, target, directory):
     page.locator('#phrase-save').click()
     assert page.locator('#phrase-saved button').count() == 1
     assert page.locator('.beat.in-phrase').count() == 2
+    page.click('#show-memory')
+    page.click('#show-layers')
+    page.click('[data-layer="basic"]')
+    page.click('#layer-keep')
+    memory = page.evaluate("JSON.parse(localStorage.getItem(practiceKey)).memory")
+    assert memory['layers']['keep'] == [{'start': 9, 'end': 12}], memory
     # Adding only a stem preference must not hide progress already inside a backup.
     page.goto(base + '/transfer.html?song=' + song)
     with page.expect_download() as dl:
@@ -184,10 +190,13 @@ def verify(browser, base, target, directory):
     page.locator('#legacy').set_input_files(older)
     # Both the backup and the attachment have split stems. Wait for the source label.
     page.wait_for_function("document.querySelector('#resume').textContent.includes('保留备份中的片段')")
+    assert '保留备份中的背谱记录' in page.locator('#resume').inner_text()
     assert '分向符干' in page.locator('#resume').inner_text()
     page.locator('#confirm').click()
     page.locator('#open').click()
     page.wait_for_selector('body[data-state="ready"]')
+    assert page.evaluate("JSON.parse(localStorage.getItem(practiceKey)).memory") == memory
+    assert page.locator('#restore-layer').is_hidden()
     page.locator('#show-phrases').click()
     page.locator('#phrase-saved button').click()
     page.wait_for_function('Math.abs(document.querySelector("audio").currentTime - 11.25) < .02')

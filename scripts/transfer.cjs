@@ -12,7 +12,7 @@ const {validateAnalysis, validateEdits} = require('./practice-edits.cjs');
 
 const MiB = 1024 ** 2;
 const headerSize = 40;
-const maxHeader = 256 * 1024;
+const maxHeader = 4 * 1024 * 1024;
 const maxArchive = 3072 * MiB;
 const maxHistory = 256;
 const tracks = ['input.wav', 'drums.wav', 'drumless.wav'];
@@ -45,7 +45,7 @@ function check(ok, message = '备份数据无效，请检查文件是否完整�
   if (!ok) throw new TransferError(message, status);
 }
 
-const {validPhraseLibrary, validSpeed} = require('../web/clip-settings.js');
+const {validPhraseLibrary, validSpeed, validMemory} = require('../web/clip-settings.js');
 
 function phraseState(data, validRange) {
   check(validPhraseLibrary(data, validRange), '练习片段或段落与这首歌不匹配。');
@@ -70,9 +70,11 @@ function browserState(practice, stems, duration) {
     typeof speed === 'string' && String(Number(speed)) === speed && validSpeed(Number(speed)) &&
     ['original','drums','backing'].includes(track) && validRange(range) &&
     Array.isArray(bookmarks) && bookmarks.length <= 100, '进度或循环区间与这首歌不匹配。');
+  if (practice.memory !== undefined) check(validMemory(practice.memory, duration), '背谱练习记录与这首歌不匹配。');
   return {stems: stems ?? null, practice: {
     time, speed, track, range: {start: range.start, end: range.end},
     ...(practice.phrases === undefined ? {} : {phrases:phraseState(practice.phrases,validRange)}),
+    ...(practice.memory === undefined ? {} : {memory:practice.memory}),
     countIn: countIn === true, loop: loop === true, gridView: gridView === true,
     bookmarks: bookmarks.map(item => {
       check(validStart(item?.start) && (item.end === null || validRange(item)) &&

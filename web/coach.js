@@ -138,7 +138,10 @@ function createPracticeCoach() {
   }
   function demoEvents() {
     const ids = visibleKit().map(d=>d.id);
-    if (!previous) return Object.fromEntries(ids.map(id=>[id,draft.events[id] ?? []]));
+    if (!previous) {
+      const events = workshop?.memory.events(draft.events) ?? draft.events;
+      return Object.fromEntries(ids.map(id=>[id,events[id] ?? []]));
+    }
     // During a lesson, follow the visible sixteenth-note grid. Some real hits
     // precede the barline slightly, so filtering raw times can lose beat one.
     const events = Object.fromEntries(ids.map(id=>[id,[]]));

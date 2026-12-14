@@ -104,6 +104,29 @@ test('portable clips preserve raw seconds, anchors and monitor settings and reje
   ]) await request('inspect',change(bytes,info=>alter(info.practice.phrases)),400);
 });
 
+test('song memory is portable, scoped to recording seconds and limited to user decisions', async t => {
+  const {root,song} = await fixture(t);
+  const request = await serve(t,root);
+  const memory = {
+    patterns:{edits:[{start:0,end:3,name:'起步',group:crypto.randomUUID()}]},
+    layers:{locks:[{instrument:'hihat',time:0,occurrence:0,accent:true}],keep:[{start:9,end:12}]},
+    sections:{skipped:['12000-18000']},
+  };
+  const state = {...practice,memory};
+  const {ticket} = await request('export',{song,media:false,practice:state});
+  const bytes = await request('download?ticket='+ticket);
+  assert.deepEqual((await request('inspect',bytes)).practice,state);
+  for (const alter of [
+    m => {m.patterns.edits.push(m.patterns.edits[0]);},
+    m => {m.patterns.edits[0].end = 30;}, m => {m.patterns.edits[0].name = 'a\nb';},
+    m => {m.layers.locks[0].instrument = 'unknown';}, m => {m.layers.locks[0].occurrence = -1;},
+    m => {m.layers.keep[0].start = 12;}, m => {m.layers.locks[0].time = 25;},
+    m => {m.sections.skipped = ['11000-25000'];}, m => {m.sections.skipped = ['1-2','1-2'];},
+    m => {m.sections.skipped = [null];}, m => {m.layers.active = 'basic';},
+    m => {m.patterns.edits[0].path = 'unrelated';}, m => {m.misc = {};},
+  ]) await request('inspect',change(bytes,info=>alter(info.practice.memory)),400);
+});
+
 test('full archive → empty library, edited history, preferences and independent duplicates', async t => {
   const {root, song, dir, timeline, edits, original} = await fixture(t);
   const get = await serve(t, root);

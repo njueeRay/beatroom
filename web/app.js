@@ -87,7 +87,8 @@ function visibleKit() {
   if (!coach.customParts && gridView) return GRID_KIT;
   return KIT.filter(d => coach.parts.has(d.id));
 }
-function practiceBar(bar) {
+function practiceBar(source, index) {
+  const bar = workshop?.memory.bar(source, index) ?? source;
   if (!coach || coach.parts.size === KIT.length) return bar;
   const slots = bar.slots.map(beat => beat.map(slot => new Set([...slot].filter(id=>coach.parts.has(id)))));
   return {...bar,slots};
@@ -472,7 +473,7 @@ function renderScore() {
       label.append(info);
     }
     node.append(label);
-    const shown = practiceBar(bar);
+    const shown = practiceBar(bar, index);
     const beats = gridView ? renderGrid(node, shown, byHit) : renderStaff(node, shown, index, byHit);
     const texts = textByBar.get(index);
     if (texts) {
@@ -613,7 +614,7 @@ function updateLoopUI() {
   workshop?.refresh();
 }
 
-function persistPractice(force = true, phrases, nextBookmarks) {
+function persistPractice(force = true, phrases, nextBookmarks, memory) {
   if (!practiceKey || !bars.length || (!force && Date.now() - lastPracticeWrite < 1800)) return;
   lastPracticeWrite = Date.now();
   const bounds = selectedLoop();
@@ -628,6 +629,7 @@ function persistPractice(force = true, phrases, nextBookmarks) {
     }
     localStorage.setItem(practiceKey, JSON.stringify({
       ...(library ? {phrases:library} : {}),
+      memory: memory ?? stored.memory,
       time: timeNow(), track, speed: speed.value, loop,
       range: {start: bounds.start, end: bounds.end},
       bookmarks: nextBookmarks ?? stored.bookmarks ?? [], ...coach.practiceState(),
@@ -781,6 +783,7 @@ function refresh(enforce = true) {
     position.textContent = beat < 0 ? `${barLabel(bars[index].number)} · 拍前` : `${barLabel(bars[index].number)} · 第 ${beat + 1} 拍`;
   }
   if (gridView && coach.lessonActive) coach.highlight(time,index,beat);
+  workshop?.memory.position();
 }
 
 function seekAnnotation(time) {
@@ -1021,6 +1024,7 @@ function baseDraft() {
 
 function markDirty(text = '修改尚未保存。') {
   dirty = true;
+  workshop?.memory.editing();
   editNotice(text);
   refreshEditControls();
 }
@@ -1221,13 +1225,13 @@ async function saveEdits() {
     draft = baseDraft();
     dirty = false;
     editNotice('已保存到本地。', 'success');
-    workshop?.refresh();
     return true;
   } catch (error) {
     editNotice(`保存失败。修改仍在本页。 ${error.message}`, 'error');
     return false;
   } finally {
     saving = false;
+    workshop?.refresh();
     refreshEditControls();
     renderEditMatrix();
     renderReviewMarkers();
@@ -1359,8 +1363,8 @@ function bindReview() {
     const index = bars.findIndex(bar => String(bar.number) === regroupLeft.value);
     try {
       const newBars = DrumRegroup.apply(draft.bars, index, regroupMode.value === 'merge' ? null : Number(regroupMode.value));
-      replaceNotation(newBars, bars[index].start);
       markDirty('已应用小节分组。修改尚未保存。');
+      replaceNotation(newBars, bars[index].start);
       persistPractice();
     } catch (error) {
       editNotice(error.message, 'error');
@@ -1407,6 +1411,7 @@ function bindEditing() {
   editToggle.addEventListener('click', () => {
     const wasHidden = editPanel.hidden;
     editPanel.hidden = !wasHidden;
+    workshop?.memory.editing();
     editToggle.querySelector('span').textContent = wasHidden ? '收起编辑' : '编辑谱面';
     editToggle.setAttribute('aria-expanded', String(wasHidden));
     if (wasHidden && !calibrationPending) {

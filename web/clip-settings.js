@@ -50,4 +50,38 @@ function validPhraseLibrary(value, validRange) {
     validRange({start:item.from, end:item.to}) && item.from <= item.start && item.to >= item.end &&
     validClipSettings(item.settings));
 }
-if (typeof module !== 'undefined') module.exports = {validPhraseLibrary, validSpeed};
+
+function validMemory(data, duration) {
+  const list = (rows, key, valid, limit = 10000) => Array.isArray(rows) && rows.length <= limit &&
+    rows.every(valid) && new Set(rows.map(key)).size === rows.length;
+  const when = row => row.start + '/' + row.end;
+  const range = row => Number.isFinite(row.start) && row.start >= 0 &&
+    Number.isFinite(row.end) && row.start < row.end && row.end <= duration;
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return false;
+  return Object.entries(data).every(([key, value]) => {
+    switch (key) {
+      case 'patterns':
+        return exact(value,['edits']) && list(value.edits, when, row =>
+          exact(row,['start','end','group','name']) && range(row) &&
+          typeof row.group === 'string' && /^[a-zA-Z0-9-]{1,64}$/.test(row.group) &&
+          typeof row.name === 'string' && row.name.length <= 24 &&
+          !/[\p{Cc}\p{Cs}\u202a-\u202e\u2066-\u2069]/u.test(row.name));
+      case 'layers':
+        return exact(value,['locks','keep']) &&
+          list(value.keep, when, row => exact(row,['start','end']) && range(row)) &&
+          list(value.locks, row => [row.instrument,row.time,row.occurrence].join('/'), row =>
+            exact(row,['instrument','time','occurrence','accent']) && typeof row.accent === 'boolean' &&
+            ['kick','snare','tom','hihat','cymbal'].includes(row.instrument) &&
+            Number.isSafeInteger(row.occurrence) && row.occurrence >= 0 &&
+            Number.isFinite(row.time) && row.time >= 0 && row.time <= duration);
+      case 'sections':
+        return exact(value,['skipped']) && list(value.skipped, id => id, id => {
+          if (typeof id !== 'string' || !/^\d{1,12}-\d{1,12}$/.test(id)) return false;
+          const [start,end] = id.split('-').map(Number);
+          return start < end && end <= Math.round(duration * 1000);
+        }, 100);
+      default: return false;
+    }
+  });
+}
+if (typeof module !== 'undefined') module.exports = {validPhraseLibrary, validSpeed, validMemory};
