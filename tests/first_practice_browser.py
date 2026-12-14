@@ -182,8 +182,9 @@ def verify(browser, base, target, directory):
     older = directory / 'older-progress.json'
     older.write_text(json.dumps(info), encoding='utf8')
     page.locator('#legacy').set_input_files(older)
-    page.wait_for_function("document.querySelector('#resume').textContent.includes('分向符干')")
-    assert '保留备份中的片段' in page.locator('#resume').inner_text()
+    # Both the backup and the attachment have split stems. Wait for the source label.
+    page.wait_for_function("document.querySelector('#resume').textContent.includes('保留备份中的片段')")
+    assert '分向符干' in page.locator('#resume').inner_text()
     page.locator('#confirm').click()
     page.locator('#open').click()
     page.wait_for_selector('body[data-state="ready"]')
