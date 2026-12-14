@@ -3,6 +3,7 @@ import argparse
 from bisect import bisect_left
 import json
 import math
+import os
 from pathlib import Path
 import statistics
 import subprocess
@@ -10,9 +11,8 @@ import sys
 from tempfile import NamedTemporaryFile
 
 
-DEFAULT_CHECKPOINT = (
-    Path(__file__).resolve().parents[1] / ".local/runtime/models/beat-this/small0.ckpt"
-)
+DEFAULT_RUNTIME = Path(__file__).resolve().parents[1] / ".local/runtime"
+DEFAULT_CHECKPOINT = Path(os.environ.get("BEATROOM_RUNTIME") or DEFAULT_RUNTIME) / "models/beat-this/small0.ckpt"
 
 
 def read_annotations(path):

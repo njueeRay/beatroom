@@ -106,7 +106,8 @@ function createStudio() {
   }
   function cues() {
     const show = get('show-lyrics').checked;
-    lines.replaceChildren(...(show ? lyricSpans : []).map(item => {
+    const visible = lyricSpans.filter(item => item.kind === 'note' ? get('show-notes').checked : show);
+    lines.replaceChildren(...visible.map(item => {
       const btn = document.createElement('button');
       const time = document.createElement('time');
       const text = document.createElement('span');
@@ -135,7 +136,10 @@ function createStudio() {
   function init() {
     document.title = (project.title || '歌曲跟练')+' · Beatroom';
     get('song-art').dataset.tone = String(parseInt(project.projectId.slice(0,2),16)%5);
-    try {localStorage.setItem('studio/last-song',project.projectId);} catch {}
+    try {
+      localStorage.setItem('studio/last-song', project.projectId);
+      localStorage.setItem('studio/played-at/' + project.projectId, String(Date.now()));
+    } catch {}
     bindWaveform();
     get('song-start').onclick = () => seekAnnotation(0);
     entry.onclick = () => { if (entryIndex>=0) seekAnnotation(bars[entryIndex].start); };

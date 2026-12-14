@@ -1,0 +1,257 @@
+'use strict';
+
+(() => {
+  const $ = id => document.getElementById(id);
+  const chosen = new URLSearchParams(location.search).get('song');
+  const practiceKey = song => 'local-drum-practice/v1/' + song;
+  const stemKey = 'local-drum-practice/stem-style';
+  let projects = [];
+  let backupFile, preview, external, busy = false;
+  const shown = () => ({
+    practice: external?.practice ?? preview?.practice,
+    stems: external?.stems ?? preview?.stems,
+  });
+  const bytes = n => n < 1024 ** 2 ? Math.ceil(n / 1024) + ' KiB' :
+    n < 1024 ** 3 ? (n / 1024 ** 2).toFixed(1) + ' MiB' : (n / 1024 ** 3).toFixed(1) + ' GiB';
+  const clock = n => Math.floor(n / 60) + ':' + String(Math.floor(n % 60)).padStart(2, '0');
+  const pref = stems => stems === 'split' ? '分向符干' : '统一朝上';
+  const track = {original: '原曲', drums: '鼓轨', backing: '伴奏'};
+
+  function notify(message, error = false) {
+    $('feedback').textContent = message;
+    $('feedback').classList.toggle('error', error);
+  }
+
+  function update() {
+    $('save').disabled = busy || !$('song').value;
+    $('confirm').disabled = busy || !preview || preview.free < preview.required ||
+      (!preview.media && !$('match').value) || ($('legacy').files.length && !external);
+    $('legacy').disabled = busy;
+    $('remove').disabled = busy;
+    $('cancel').disabled = busy;
+    $('file').disabled = busy;
+    $('picker').classList.toggle('compact', Boolean(preview));
+    $('confirm').textContent = preview && !preview.media ? '校验音轨并恢复副本' : '恢复为新副本';
+    $('preview').hidden = !preview;
+  }
+
+  async function work(message, action) {
+    if (busy) return;
+    busy = true;
+    for (const el of document.querySelectorAll('.move button, .move select, .move input')) el.disabled = true;
+    notify(message);
+    try { await action(); }
+    catch (error) { notify(error.message || '操作失败，请检查本地服务。', true); }
+    finally {
+      busy = false;
+      for (const el of document.querySelectorAll('.move button, .move select, .move input')) el.disabled = false;
+      update();
+    }
+  }
+
+  async function request(url, body) {
+    const binary = body instanceof File;
+    let response;
+    try {
+      response = await fetch(url, body ? {
+        method: 'POST', body: binary ? body : JSON.stringify(body),
+        headers: {'Content-Type': binary ? 'application/octet-stream' : 'application/json'},
+      } : {});
+    } catch { throw new Error('无法连接本地服务，请确认已启动。'); }
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || '读取数据失败。');
+    return result;
+  }
+
+  function tab(backup) {
+    $('backup-tab').setAttribute('aria-pressed', String(backup));
+    $('restore-tab').setAttribute('aria-pressed', String(!backup));
+    $('backup').hidden = !backup;
+    $('restore').hidden = backup;
+    notify('');
+  }
+
+  async function library() {
+    const previous = $('song').value;
+    projects = (await request('/api/library')).projects;
+    const counts = new Map();
+    for (const {title} of projects) counts.set(title, (counts.get(title) || 0) + 1);
+    for (const id of ['song', 'match']) {
+      const options = projects.map(item => new Option(
+        item.title + ' · ' + clock(item.durationSeconds) +
+        (counts.get(item.title) > 1 ? ' · ' + item.projectId.slice(0, 6) : ''), item.projectId));
+      $(id).replaceChildren(new Option(projects.length ? '请选择歌曲' : '曲库暂无可用歌曲', ''), ...options);
+    }
+    $('song').value = previous || chosen || '';
+    localDetails();
+  }
+
+  function describe({practice: p, stems}) {
+    const settings = stems ? ' · ' + pref(stems) : '';
+    if (!p) return '无已保存进度' + settings;
+    return [clock(p.time), track[p.track], Math.round(Number(p.speed) * 100) + '%',
+      p.loop ? '循环 ' + clock(p.range.start) + '–' + clock(p.range.end) : '未循环',
+      p.countIn ? '开启预备拍' : '', p.gridView ? '方格谱' : '五线谱',
+      (p.bookmarks?.length || 0) + ' 个书签'].filter(Boolean).join(' · ') + settings;
+  }
+
+  function personal() {
+    if (!$('personal').checked) return {};
+    try {
+      const saved = localStorage.getItem(practiceKey($('song').value));
+      return {practice: saved ? JSON.parse(saved) : null, stems: localStorage.getItem(stemKey)};
+    } catch { throw new Error('无法读取进度。请检查浏览器存储，或取消附带进度。'); }
+  }
+
+  function localDetails() {
+    const song = $('song').value;
+    $('cover').dataset.tone = String(parseInt(song.slice(0, 2), 16) % 5);
+    try { $('current').textContent = song && $('personal').checked ? describe(personal()) : ''; }
+    catch { $('current').textContent = '未能读取进度。请检查浏览器存储，或取消附带进度。'; }
+    update();
+  }
+
+  function save() {
+    work('正在核对谱面和三条音轨…', async () => {
+      const song = $('song').value;
+      const title = projects.find(item => item.projectId === song).title;
+      const result = await request('/api/transfer/export', {song, title, media: $('full').checked, ...personal()});
+      const a = document.createElement('a');
+      a.href = '/api/transfer/download?ticket=' + result.ticket;
+      a.download = '';
+      a.click();
+      notify('已请求下载 ' + bytes(result.size) + '，含 ' + result.history + ' 份历史修订。请在浏览器下载列表中确认。');
+    });
+  }
+
+  function showState() {
+    const state = shown();
+    $('resume').textContent = (external ? '已附加旧进度 · ' : '') + describe(state);
+    $('apply').hidden = !state.stems;
+    $('preference').textContent = '将此浏览器的所有歌曲切换为「' + pref(state.stems) + '」';
+    $('stems').checked = false;
+  }
+
+  function showPreview() {
+    const p = preview;
+    $('title').textContent = p.title + (p.favorite ? ' ★' : '');
+    $('summary').textContent = [p.media ? '含原曲、鼓轨和伴奏' : '轻量练习资料', clock(p.duration),
+      p.demo ? '合成示范' : '', '备份格式 v' + p.version, '已通过校验'].filter(Boolean).join(' · ');
+    $('stats').replaceChildren();
+    for (const [label, value] of Object.entries({
+      当前修订: 'r' + p.revision, 历史修订: p.history, 歌词: p.lyrics, 笔记: p.notes,
+      待核点: p.markers, 左右手: p.sticking,
+    })) {
+      const pair = document.createElement('div');
+      const dt = document.createElement('dt'), dd = document.createElement('dd');
+      dt.textContent = label;
+      dd.textContent = value;
+      pair.append(dt, dd);
+      $('stats').append(pair);
+    }
+    const prior = p.prior ? '曲库已有源曲「' + p.prior.title + '」r' + p.prior.revision + '。' :
+      p.conflict ? '曲库已有同名歌曲。' : '';
+    $('difference').textContent = prior + '将新建「' + p.targetTitle + '」，保留全部原件。';
+    $('associate').hidden = p.media;
+    $('space').textContent = '需预留 ' + bytes(p.required) + '，本机可用 ' + bytes(p.free) +
+      (p.required > p.free ? '，空间不足。' : '。');
+    $('space').classList.toggle('error', p.required > p.free);
+    showState();
+  }
+
+  function reset() {
+    external = preview = backupFile = null;
+    $('done').hidden = true;
+    $('picker').hidden = false;
+    $('legacy').value = $('file').value = '';
+    $('remove').hidden = true;
+    $('filename').textContent = '选择或拖入 .beatroom 备份';
+    notify('');
+    update();
+  }
+
+  function inspect(file) {
+    if (!file) return;
+    if (busy) {
+      notify('当前操作还在进行，请完成后再选择备份。');
+      return;
+    }
+    reset();
+    work('正在逐项校验，请保持页面打开…', async () => {
+      if (file.size > 3073 * 1024 ** 2) throw new Error('备份超过 3 GiB 限制。');
+      await library();
+      const result = await request('/api/transfer/inspect', file);
+      backupFile = file;
+      $('filename').textContent = file.name + ' · ' + bytes(file.size);
+      preview = result;
+      showPreview();
+      notify('');
+    });
+  }
+
+  function attach() {
+    const file = $('legacy').files[0];
+    external = null;
+    $('remove').hidden = !file;
+    showState();
+    if (!file) return update();
+    work('正在核对旧版进度…', async () => {
+      if (file.size > 256 * 1024) throw new Error('进度文件过大。');
+      let old;
+      try { old = JSON.parse(await file.text()); }
+      catch { throw new Error('进度文件应为 JSON。'); }
+      if (old?.song !== preview.song) throw new Error('进度与备份来自不同歌曲，请重新选择或取消附加。');
+      external = await request('/api/transfer/state', {
+        song: old.song, duration: preview.duration, practice: old.practice, stems: old.stems,
+      });
+      showState();
+      notify('');
+    });
+  }
+
+  function restore() {
+    work('正在重新核对文件并写入独立副本…', async () => {
+      const params = new URLSearchParams({token: preview.token, match: $('match').value});
+      const result = await request('/api/transfer/restore?' + params, backupFile);
+      const {practice, stems} = shown();
+      try {
+        if (practice) localStorage.setItem(practiceKey(result.projectId), JSON.stringify(practice));
+        if (stems && $('stems').checked) localStorage.setItem(stemKey, stems);
+        notify('');
+      } catch { notify('歌曲已恢复，浏览器未能保存全部进度或偏好。请保留备份文件。', true); }
+      $('restored').textContent = '已恢复「' + result.targetTitle + '」';
+      $('open').href = '/?song=' + result.projectId;
+      $('done').hidden = false;
+      $('picker').hidden = true;
+      preview = external = backupFile = null;
+      $('open').focus();
+      try { await library(); }
+      catch { notify('已恢复，曲库列表刷新失败。请重新打开曲库。', true); }
+    });
+  }
+
+  $('backup-tab').onclick = () => {
+    tab(true);
+    if (!projects.length) work('正在读取曲库…', async () => { await library(); notify(''); });
+  };
+  $('restore-tab').onclick = () => tab(false);
+  $('song').onchange = $('personal').onchange = localDetails;
+  $('save').onclick = save;
+  $('file').onchange = e => inspect(e.target.files[0]);
+  $('picker').ondragover = e => e.preventDefault();
+  $('picker').ondrop = e => { e.preventDefault(); inspect(e.dataTransfer.files[0]); };
+  $('confirm').onclick = restore;
+  $('legacy').onchange = attach;
+  $('remove').onclick = () => { $('legacy').value = ''; attach(); notify(''); };
+  $('match').onchange = update;
+  $('cancel').onclick = $('again').onclick = () => { reset(); $('file').focus(); };
+  tab(Boolean(chosen));
+  // Loading the selector must never swallow a file dropped on the restore page.
+  // inspect() loads a fresh list before checking the archive.
+  if (chosen) {
+    work('', async () => {
+      await library();
+      if (!$('song').value) notify('未找到指定歌曲，请重新选择。', true);
+    });
+  }
+})();

@@ -27,6 +27,8 @@ __pycache__/
 *.m4a
 *.webm
 *.lrc
+*.beatroom
+progress-*.json
 *.srt
 *.mid
 *.midi

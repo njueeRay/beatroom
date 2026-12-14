@@ -1,38 +1,63 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$AudioPath,
-    [ValidateRange(1024,65535)][int]$Port = 8780,
-    [switch]$ReportStages
+    [ValidateRange(0,65535)][int]$Port = 0,
+    [switch]$ReportStages,
+    [string]$OutputDirectory,
+    [int]$OwnerPid
 )
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$runtime = Join-Path $root '.local/runtime'
-$engine = Join-Path $root '.local/lab'
+$runtime = if ($env:BEATROOM_RUNTIME) { $env:BEATROOM_RUNTIME } else { Join-Path $root '.local/runtime' }
+$engine = if ($env:BEATROOM_ENGINE) { $env:BEATROOM_ENGINE } else { Join-Path $root '.local/lab' }
 $python = Join-Path $runtime 'venv/Scripts/python.exe'
 $source = Get-Item -LiteralPath $AudioPath
 if ($source.PSIsContainer -or $source.Extension -notin '.wav','.mp3') {
     throw '请选择本地 WAV 或 MP3 文件。'
 }
 if (!(Test-Path -LiteralPath $python -PathType Leaf) -or !(Test-Path -LiteralPath (Join-Path $engine 'app.py') -PathType Leaf)) {
-    throw '缺少本机试验的 DrumLab 环境，请先安装项目所需依赖。'
+    throw '缺少本机分析环境，请先运行 node scripts/diagnostics.cjs 检查。'
 }
 
 $hash = (Get-FileHash -LiteralPath $source.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
 $projects = Join-Path $root 'data'
 $null = New-Item -Path $projects -ItemType Directory -Force
-$destination = Join-Path $projects $hash
-$manifestPath = Join-Path $destination 'project.json'
-$signatureFiles = @('input.wav','drums.wav','drumless.wav','events.json','drums.mid','drums.musicxml')
-$base = "http://127.0.0.1:$Port"
+$target = Join-Path $projects $hash
+$standalone = !$OutputDirectory
+if ($standalone) {
+    $null = & node (Join-Path $PSScriptRoot 'diagnostics.cjs')
+    if ($LASTEXITCODE -ne 0) { throw '分析环境未就绪，请先运行 node scripts/diagnostics.cjs 检查。' }
+    $work = Join-Path $root ('.local/imports/' + [guid]::NewGuid())
+    $OutputDirectory = Join-Path $work 'result'
+}
+$destination = [IO.Path]::GetFullPath($OutputDirectory)
+$work = Split-Path -Parent $destination
+$sandbox = Join-Path $work 'engine'
+$cancelPath = Join-Path $work 'cancel'
+$owner = if ($OwnerPid) { Get-Process -Id $OwnerPid }
+$analysisDeadline = [DateTime]::UtcNow.AddHours(1)
+
+function Assert-Running {
+    if (($owner -and $owner.HasExited) -or [IO.File]::Exists($cancelPath)) { throw '分析已停止。' }
+    if ([DateTime]::UtcNow -gt $analysisDeadline) { throw '分析超过 1 小时。' }
+}
+
+function Stop-Worker($Process) {
+    if ($Process -and !$Process.HasExited) {
+        $Process.Kill($true)
+        $Process.WaitForExit()
+    }
+}
 
 function Wait-AnalysisJob([string]$Name) {
     $deadline = [DateTime]::UtcNow.AddMinutes(20)
     do {
-        $job = (Invoke-RestMethod "$base/api/state" -TimeoutSec 10).jobs.$Name
+        Assert-Running
+        $job = (Invoke-RestMethod "$base/api/state" -NoProxy -TimeoutSec 10).jobs.$Name
         if ($job.status -eq 'done') { return }
         if ($job.status -ne 'running') { throw "$Name 分析失败：$($job.message)" }
-        Start-Sleep -Seconds 2
+        Start-Sleep -Milliseconds 350
     } while ([DateTime]::UtcNow -lt $deadline)
     throw "$Name 分析超过 20 分钟。"
 }
@@ -44,38 +69,51 @@ try {
     throw '另一项本地分析正在运行，请等它完成后重试。'
 }
 
-$server = $null
+$server = $timing = $null
 try {
-    if (Test-Path -LiteralPath $manifestPath -PathType Leaf) {
-        foreach ($name in $signatureFiles) {
-            if (!(Test-Path -LiteralPath (Join-Path $destination $name) -PathType Leaf)) {
-                throw "已有项目缺少 $name，请先备份或移走被损坏的项目目录。"
-            }
-        }
-        Get-Content -LiteralPath $manifestPath -Raw
-        return
-    }
-
-    $null = New-Item -Path $destination -ItemType Directory -Force
-    if (Get-NetTCPConnection -State Listen -LocalPort $Port -ErrorAction SilentlyContinue) {
-        throw "端口 $Port 正在使用。请指定一个空闲的 -Port。"
+    Assert-Running
+    if (Test-Path -LiteralPath $target) { throw '已有同一内容的项目，未做覆盖。' }
+    if (Test-Path -LiteralPath $destination) { throw '临时输出目录必须为新目录。' }
+    $null = New-Item -Path $destination -ItemType Directory
+    # DrumLab writes workdir next to app.py. Keep both the selected engine
+    # checkout and other songs outside this job's writable working directory.
+    $null = New-Item -Path (Join-Path $sandbox 'static') -ItemType Directory -Force
+    foreach ($file in 'app.py','adtof_worker.py') {
+        Copy-Item -LiteralPath (Join-Path $engine $file) -Destination $sandbox
     }
     $env:TORCH_HOME = Join-Path $runtime 'models'
+    $env:PYTHONDONTWRITEBYTECODE = '1'
+    $env:NUMBA_CACHE_DIR = Join-Path $root '.local/imports/numba'
     $env:OMP_NUM_THREADS = '3'
     $env:MKL_NUM_THREADS = '3'
-    $server = Start-Process -FilePath $python -WorkingDirectory $engine -ArgumentList 'app.py','--port',"$Port",'--host','127.0.0.1','--no-browser' -WindowStyle Hidden -PassThru -RedirectStandardOutput "$destination/engine.log" -RedirectStandardError "$destination/engine-error.log"
+
+    $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, $Port)
+    try {
+        $listener.Start()
+        $Port = $listener.LocalEndpoint.Port
+    } finally {
+        $listener.Stop()
+    }
+    $base = "http://127.0.0.1:$Port"
+    $server = Start-Process -FilePath $python -WorkingDirectory $sandbox -ArgumentList 'app.py','--port',"$Port",'--host','127.0.0.1','--no-browser','--no-art-fallback' -WindowStyle Hidden -PassThru -RedirectStandardOutput "$work/engine.log" -RedirectStandardError "$work/engine-error.log"
     $deadline = [DateTime]::UtcNow.AddSeconds(60)
     do {
-        if ($server.HasExited) { throw "分析服务启动失败，查看 $destination/engine-error.log。" }
-        try { $null = Invoke-RestMethod "$base/api/state" -TimeoutSec 2; break } catch { Start-Sleep -Milliseconds 350 }
-    } while ([DateTime]::UtcNow -lt $deadline)
+        Assert-Running
+        if ($server.HasExited) { throw '分析服务启动失败。' }
+        if ([DateTime]::UtcNow -gt $deadline) { throw '启动分析服务超时。' }
+        try { $null = Invoke-RestMethod "$base/api/state" -NoProxy -TimeoutSec 2; break }
+        catch { Start-Sleep -Milliseconds 350 }
+    } while ($true)
 
-    $null = Invoke-RestMethod "$base/api/upload" -Method Post -Form @{file=$source} -TimeoutSec 120
+    Assert-Running
+    $null = Invoke-RestMethod "$base/api/upload" -NoProxy -Method Post -Form @{file=$source} -TimeoutSec 120
+    Assert-Running
     if ($ReportStages) { 'STAGE:separation' }
-    $null = Invoke-RestMethod "$base/api/demucs/run" -Method Post -ContentType 'application/json' -Body '{"model":"htdemucs","shifts":0,"overlap":0.25,"device":"cpu"}'
+    $null = Invoke-RestMethod "$base/api/demucs/run" -NoProxy -Method Post -ContentType 'application/json' -Body '{"model":"htdemucs","shifts":0,"overlap":0.25,"device":"cpu"}'
     Wait-AnalysisJob 'demucs'
+    Assert-Running
     if ($ReportStages) { 'STAGE:transcription' }
-    $null = Invoke-RestMethod "$base/api/adtof/run" -Method Post -ContentType 'application/json' -Body '{"source":"stem","device":"cpu","fps":100}'
+    $null = Invoke-RestMethod "$base/api/adtof/run" -NoProxy -Method Post -ContentType 'application/json' -Body '{"source":"stem","device":"cpu","fps":100}'
     Wait-AnalysisJob 'adtof'
 
     $outputs = [ordered]@{
@@ -87,24 +125,41 @@ try {
         'drums.musicxml' = 'api/download/musicxml'
     }
     foreach ($name in $outputs.Keys) {
-        Invoke-WebRequest "$base/$($outputs[$name])" -OutFile (Join-Path $destination $name) -TimeoutSec 120
+        Assert-Running
+        Invoke-WebRequest "$base/$($outputs[$name])" -NoProxy -OutFile (Join-Path $destination $name) -TimeoutSec 120
     }
-    $state = Invoke-RestMethod "$base/api/state"
+    $state = Invoke-RestMethod "$base/api/state" -NoProxy -TimeoutSec 10
+    Stop-Worker $server
+
+    Assert-Running
+    if ($ReportStages) { 'STAGE:timing' }
+    $arguments = @(
+        ('"' + (Join-Path $PSScriptRoot 'build-timeline.py') + '"'),
+        '--audio', ('"' + (Join-Path $destination 'input.wav') + '"'),
+        '--output', ('"' + (Join-Path $destination 'timeline.json') + '"'),
+        '--checkpoint', ('"' + (Join-Path $runtime 'models/beat-this/small0.ckpt') + '"')
+    )
+    $timing = Start-Process -FilePath $python -ArgumentList $arguments -WindowStyle Hidden -PassThru -RedirectStandardOutput "$work/timing.log" -RedirectStandardError "$work/timing-error.log"
+    while (!$timing.WaitForExit(300)) { Assert-Running }
+    if ($timing.ExitCode -ne 0) { throw '未生成有效时间轴。' }
+
     $manifest = [ordered]@{
         schemaVersion = 1
         projectId = $hash
         sourceName = $source.Name
-        projectPath = $destination
-        engine = @{ name = 'DrumLab'; version = $state.version; gitCommit = (& git -C $engine rev-parse HEAD); separator = 'htdemucs'; transcriber = 'ADTOF'; device = 'cpu' }
+        engine = @{ name = 'DrumLab'; version = $state.version; separator = 'htdemucs'; transcriber = 'ADTOF'; device = 'cpu' }
         durationSeconds = $state.input.duration
         estimatedBpm = $state.acts.tempo
-        files = @($outputs.Keys)
+        files = @($outputs.Keys) + 'timeline.json'
     } | ConvertTo-Json -Depth 5
-    $temporaryManifest = Join-Path $destination 'project.pending.json'
-    [IO.File]::WriteAllText($temporaryManifest, $manifest)
-    [IO.File]::Move($temporaryManifest, $manifestPath, $true)
-    $manifest
+    Assert-Running
+    [IO.File]::WriteAllText((Join-Path $destination 'project.json'), $manifest)
+    if ($standalone) {
+        [IO.Directory]::Move($destination, $target)
+        $manifest
+    }
 } finally {
-    if ($server -and !$server.HasExited) { $server.Kill(); $server.WaitForExit() }
+    Stop-Worker $server
+    Stop-Worker $timing
     $lock.Dispose()
 }
