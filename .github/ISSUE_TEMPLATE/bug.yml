@@ -1,0 +1,33 @@
+name: 报告故障或谱面问题
+description: 说明最小复现步骤和具体拍位。安全问题请通过 Security 私下报告。
+title: "[问题] "
+body:
+  - type: input
+    id: environment
+    attributes:
+      label: 运行环境
+      description: 系统、浏览器、Node.js 版本、程序版本或提交
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: 如何重现
+      description: 尽量使用《夜航》或自制节奏，注明小节、拍位、音轨、速度及循环范围。
+      placeholder: 在第 4 小节切换到只听鼓，速度调至 75%……
+    validations:
+      required: true
+  - type: textarea
+    id: effect
+    attributes:
+      label: 预期结果和实际结果
+      description: 若是识别差异，请说明原鼓轨听到什么、谱面显示什么。
+    validations:
+      required: true
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: 隐私
+      options:
+        - label: 已排除个人路径、录音、歌词、备份、凭据和未脱敏日志。
+          required: true
