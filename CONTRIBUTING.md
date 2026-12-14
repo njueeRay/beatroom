@@ -38,6 +38,9 @@ python tests/patterns_browser.py
 python tests/layers_browser.py
 python tests/sections_browser.py
 python tests/memory_browser.py
+python tests/audition_browser.py
+python tests/revisions_browser.py
+python tests/compare_browser.py
 ```
 
 脚本在临时服务中运行，从空库开始，验证主动播放、被阻止后重试、切轨、选段、书签和跨来源迁移。背谱回归还会检查切换提示时音频是否中断、手工判断能否重开、导出是否保留完整谱。曲库专项脚本支持 `python tests/catalog_browser.py --help`。其他依赖已有项目的测试应另行准备合法样本。

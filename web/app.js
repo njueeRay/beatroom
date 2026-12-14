@@ -65,6 +65,9 @@ const hitAnchors = new Map();
 let saving = false;
 let exportBusy = false;
 let annotationEditor;
+let audition;
+let comparison;
+let revisions;
 let lyricSpans = [];
 let annotationNodes = new Map();
 let activeLyricIds = [];
@@ -659,6 +662,7 @@ function commitBookmarks(next) {
   if (!persistPractice(true, undefined, next)) return false;
   bookmarks = next;
   renderBookmarks();
+  if (!reviewPanel.hidden) audition?.refresh();
   return true;
 }
 
@@ -836,6 +840,7 @@ function requestPlay() {
 }
 
 function togglePlay() {
+  audition?.stop();
   if (!project || play.disabled) return;
   if (coach.count.cancel()) return;
   coach.activateDemo();
@@ -906,6 +911,7 @@ function refreshEditControls() {
   stickingToggle.disabled = saving;
   refreshReviewControls();
   syncExport();
+  revisions?.sync();
 }
 
 function revision() {
@@ -1024,10 +1030,37 @@ function baseDraft() {
 }
 
 function markDirty(text = '修改尚未保存。') {
-  dirty = true;
+  dirty = revisions?.record() ?? true;
+  refreshComparison();
   workshop?.memory.editing();
-  editNotice(text);
+  editNotice(dirty ? text : '与已保存的谱面一致。');
   refreshEditControls();
+}
+
+function refreshComparison() {
+  if (!reviewPanel.hidden) {
+    audition?.refresh();
+    if (!get('compare-panel').hidden) comparison?.refresh();
+  }
+}
+
+function stageScore(next, focusTime = timeNow(), replay = false) {
+  if (saving || calibrationPending) return false;
+  audition?.stop();
+  draft = structuredClone({...next, revision: revision()});
+  if (!replay) markDirty('已放入草稿，可撤销。保存后才会生成新修订。');
+  else {
+    dirty = revisions.changed();
+    workshop?.memory.editing();
+    editNotice(dirty ? '修改尚未保存。' : '与已保存的谱面一致。');
+  }
+  replaceNotation(draft.bars, focusTime);
+  annotationEditor?.reset();
+  annotationEditor?.render();
+  renderReviewMarkers();
+  workshop?.refresh();
+  refreshComparison();
+  return true;
 }
 
 function toggleHit(barIndex, slotIndex, id) {
@@ -1220,11 +1253,13 @@ async function saveEdits() {
       method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(draft),
     });
     const result = await response.json();
+    if (response.status === 409) await revisions?.conflict();
     if (!response.ok) throw new Error(result.error ?? `HTTP ${response.status}`);
     savedEdits = result;
     project.previousRevision = result.revision > 1 ? result.revision - 1 : null;
     draft = baseDraft();
     dirty = false;
+    revisions?.saved();
     editNotice('已保存到本地。', 'success');
     return true;
   } catch (error) {
@@ -1235,6 +1270,7 @@ async function saveEdits() {
     workshop?.refresh();
     refreshEditControls();
     renderEditMatrix();
+    refreshComparison();
     renderReviewMarkers();
   }
 }
@@ -1260,7 +1296,14 @@ function renderReviewMarkers() {
     locateButton.type = 'button';
     locateButton.className = 'annotation-locate';
     locateButton.textContent = reviewLabel(item);
-    locateButton.addEventListener('click', () => seekAnnotation(item.time));
+    locateButton.addEventListener('click', () => {
+      seekAnnotation(item.time);
+      get('review-time').value = item.time.toFixed(3);
+      const index = locate(item.time)[0];
+      refreshRegroup(index > 0 && draft.bars[index - 1].timeSignature === '2/4' &&
+        draft.bars[index].timeSignature === '2/4' ? index - 1 : index);
+      refreshComparison();
+    });
     const clear = document.createElement('button');
     clear.type = 'button';
     clear.textContent = '清除';
@@ -1340,10 +1383,11 @@ function bindReview() {
   toggle.addEventListener('click', () => {
     reviewPanel.hidden = !reviewPanel.hidden;
     toggle.setAttribute('aria-expanded', String(!reviewPanel.hidden));
-    if (reviewPanel.hidden) return;
-    if (!time.value) time.value = clampTime(timeNow()).toFixed(3);
+    if (reviewPanel.hidden) { audition?.stop(); return; }
+    time.value = clampTime(timeNow()).toFixed(3);
     refreshRegroup();
     renderReviewMarkers();
+    refreshComparison();
   });
   get('review-use-time').addEventListener('click', () => { time.value = clampTime(timeNow()).toFixed(3); });
   get('review-form').addEventListener('submit', event => {
@@ -1364,12 +1408,20 @@ function bindReview() {
     const index = bars.findIndex(bar => String(bar.number) === regroupLeft.value);
     try {
       const newBars = DrumRegroup.apply(draft.bars, index, regroupMode.value === 'merge' ? null : Number(regroupMode.value));
+      draft.bars = newBars;
       markDirty('已应用小节分组。修改尚未保存。');
       replaceNotation(newBars, bars[index].start);
       persistPractice();
     } catch (error) {
       editNotice(error.message, 'error');
     }
+  });
+  get('compare-toggle').addEventListener('click', event => {
+    const panel = get('compare-panel');
+    panel.hidden = !panel.hidden;
+    event.currentTarget.setAttribute('aria-expanded', String(!panel.hidden));
+    if (panel.hidden) audition?.stop();
+    else comparison?.refresh();
   });
   get('review-save').addEventListener('click', saveEdits);
   get('review-discard').addEventListener('click', () => editDiscard.click());
@@ -1454,11 +1506,14 @@ function bindEditing() {
     const previous = baseDraft();
     dirty = calibrationPending = false;
     draft = previous;
+    revisions?.saved(true);
+    audition?.stop();
     replaceNotation(previous.bars, timeNow());
     annotationEditor?.reset();
     annotationEditor?.render();
     renderReviewMarkers();
     editNotice('已还原到上次保存的谱面。');
+    refreshComparison();
   });
   window.addEventListener('beforeunload', (event) => {
     if (dirty || calibrationPending) {
@@ -1656,6 +1711,14 @@ async function init() {
     jump(resume?.time ?? studio.firstTime());
     if (!resume) {coach.selectPair(); updateLoopUI();}
     rounds.init();
+    if (project.reviewSchemaVersion) {
+      revisions = createRevisionTools({apply: stageScore});
+      revisions.init();
+      audition = createAudition({apply: (nextBars, time) => stageScore({...draft, bars: nextBars}, time)});
+      audition.init();
+      comparison = createComparison({apply: stageScore, listen: options => audition.listen(options), stop: () => audition.stop()});
+      comparison.init();
+    }
     workshop.init();
     studio.reveal(true);
     if (/^\d+$/.test(query.get('practice') ?? '')) coach.openAt(query.get('practice'));

@@ -1,0 +1,29 @@
+#audition-panel {margin-bottom:16px;padding-bottom:14px;border-bottom:1px solid var(--line);font-size:13px;color:var(--soft)}
+#audition-panel :is(button,select) {scroll-margin-top:120px}
+.audition-line {display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+#audition-panel h3 {margin:0 5px 0 0;color:var(--ink)}
+#audition-panel select {min-width:0;max-width:min(24em,100%);text-overflow:ellipsis;font-size:13px}
+#audition-status:not(:empty) {color:var(--accent);font-weight:600}
+.audition-line:has(#audition-status:not(:empty)) {margin-top:8px}
+#audition-meter {margin-top:14px;padding:14px;border-radius:10px;background:#f7f7fd}
+.audition-comparison {display:grid;grid-template-columns:minmax(360px,1fr) 1fr;gap:20px;align-items:center;margin-block:12px;line-height:1.6}
+.audition-grid {display:grid;gap:4px}
+.audition-grid button,#audition-pulses {display:grid;grid-template-columns:110px repeat(4,minmax(0,1fr));gap:3px;text-align:center;padding:5px 7px}
+#audition-pulses {font-size:12px;padding-block:0}
+#audition-pulses span:first-child {grid-column:2}
+.audition-grid b {font-weight:600;text-align:left}
+.audition-grid b::before {content:'';display:inline-block;border:5px solid transparent;border-left:7px solid var(--accent);margin-left:4px}
+.audition-grid strong {background:var(--accent-light);color:#5041c2;border-radius:5px;padding-block:2px}
+.audition-grid [aria-pressed=true] strong {background:var(--accent);color:white}
+#audition-anchors {display:grid;gap:4px;margin:8px 0 0;padding:0;list-style:none;max-height:100px;overflow:auto;overflow-wrap:anywhere;color:var(--ink)}
+@media(max-width:840px) {
+ #audition-panel :is(button,select) {scroll-margin-top:178px}
+ .audition-comparison {grid-template-columns:minmax(0,1fr);gap:10px}
+}
+@media(max-width:490px) {
+ #audition-meter {padding:10px}
+ #audition-pulses {grid-template-columns:repeat(4,minmax(0,1fr));padding:0;font-size:11px}
+ #audition-pulses span:first-child {grid-column:auto}
+ #audition-panel .audition-grid button {grid-template-columns:repeat(4,minmax(0,1fr));padding:4px 0;row-gap:2px}
+ .audition-grid b {grid-column:1/-1;text-align:center}
+}

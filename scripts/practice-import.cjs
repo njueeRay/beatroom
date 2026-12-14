@@ -49,6 +49,12 @@ async function durationOfWave(file) {
   }
 }
 
+function checkSpace(duration, freeBytes) {
+  // Originals, four stems, mix, converted copies and temporary PCM buffers.
+  const need = Math.max(512 * MiB, duration * 44100 * 4 * 16);
+  if (freeBytes < need) throw new ImportError('空间不足，分析这首歌约需 ' + Math.ceil(need / MiB) + ' MiB 可用空间。');
+}
+
 async function decode(source, signal, freeBytes) {
   const args = ['-protocol_whitelist', 'file', '-format_whitelist', 'wav,mp3'];
   const options = {signal, windowsHide: true, timeout: 120000};
@@ -60,9 +66,7 @@ async function decode(source, signal, freeBytes) {
         format.format_name !== path.extname(source).slice(1).toLowerCase()) {
       throw new ImportError('音频格式或时长无效，请重新导出 WAV 或 MP3。');
     }
-    // Originals, four stems, mix, converted copies and temporary PCM buffers.
-    const need = Math.max(512 * MiB, Number(format.duration) * 44100 * 4 * 16);
-    if (freeBytes < need) throw new ImportError('空间不足，分析这首歌约需 ' + Math.ceil(need / MiB) + ' MiB 可用空间。');
+    checkSpace(Number(format.duration), freeBytes);
     await execute('ffmpeg', ['-nostdin', '-v', 'error', '-xerror', ...args, '-i', source,
       '-map', '0:a:0', '-f', 'null', '-'], options);
   } catch (error) {
@@ -71,13 +75,13 @@ async function decode(source, signal, freeBytes) {
   }
 }
 
-function run(root, source, destination, change, signal) {
+function run(root, source, destination, change, signal, {reanalysis = false} = {}) {
   const work = path.dirname(destination);
   return new Promise((resolve, reject) => {
     signal.throwIfAborted();
     const child = spawn('pwsh.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-File',
       path.join(root, 'scripts', 'analyze-song.ps1'), '-AudioPath', source, '-ReportStages',
-      '-OutputDirectory', destination, '-OwnerPid', String(process.pid)],
+      '-OutputDirectory', destination, '-OwnerPid', String(process.pid), ...(reanalysis ? ['-Reanalysis'] : [])],
     {cwd: root, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe']});
     // Cooperate with PowerShell so its finally block also stops the model workers.
     const stop = () => {
@@ -115,6 +119,15 @@ function createImporter(root, sampleId, port, {diagnose = diagnostics.diagnose, 
   let job = null;
   let active;
   let recovering;
+  let reserved = false;
+
+  // Keep uploads and on-disk reanalysis mutually exclusive even before the
+  // engine acquires its cross-process lock. Claim synchronously, before I/O.
+  function reserveAnalysis() {
+    if (reserved || (job && !finished(job.phase))) return null;
+    reserved = true;
+    return () => { reserved = false; };
+  }
 
   async function projectInfo(projectId, dir = path.join(data, String(projectId))) {
     if (typeof projectId !== 'string' || !projectIdPattern.test(projectId)) return null;
@@ -274,6 +287,7 @@ function createImporter(root, sampleId, port, {diagnose = diagnostics.diagnose, 
       req.resume();
       return send(status, {error, ...extra});
     };
+    if (reserved) return reject(409, '已有歌曲在重新分析，请稍后重试。');
     if (job && !finished(job.phase)) return reject(409, '已有一首歌曲正在处理。', {job});
     let name;
     try { name = decodeURIComponent(req.headers['x-song-name'] ?? ''); }
@@ -336,7 +350,7 @@ function createImporter(root, sampleId, port, {diagnose = diagnostics.diagnose, 
     await task.complete;
   }
 
-  return {list, upload, status, cancel};
+  return {list, upload, status, cancel, reserveAnalysis};
 }
 
-module.exports = {createImporter, projectIdPattern};
+module.exports = {createImporter, projectIdPattern, uuid, run, readJSON, checkSpace, durationOfWave, ImportError};
