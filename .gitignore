@@ -20,6 +20,7 @@ __pycache__/
 *.7z
 *.wav
 *.mp3
+!/docs/media/night-ride.mp3
 *.flac
 *.mp4
 *.ogg

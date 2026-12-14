@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" color="#fff">
+  <title>Beatroom</title>
+  <rect width="64" height="64" rx="17" fill="#5944d7"/>
+  <path fill="currentColor" fill-rule="evenodd" d="M14 14h19c9 0 14 4.2 14 11 0 3.6-1.8 6.4-5 8 4.8 1.3 7 4.8 7 9 0 7.2-5.8 11-15 11H11l5-28h10l-3.4 19H34c3.2 0 5-1.3 5-3.5S37.3 37 34 37h-7l1.4-8H33c2.8 0 4.4-1.2 4.4-3.3S35.8 22.5 33 22.5H12.5Z"/>
+  <path fill="#ffb165" d="M44 13.8 50.5 6.5a3.3 3.3 0 0 1 4.8 4.6l-7.5 6.4Z"/>
+</svg>

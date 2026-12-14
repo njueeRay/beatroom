@@ -5,6 +5,8 @@
 | 入口 | 职责 |
 | --- | --- |
 | `web/start.*`、`scripts/demo.cjs` | 首练入口和示范曲合成，按用户请求在工作线程内生成 |
+| `web/workshop.js`、`phrases.js`、`clip-settings.js` | 段落、片段、练习状态。服务和网页共用备份校验 |
+| `web/rounds.js`、`drum-overlay.js`、`bridge.js` | 试听、节拍器、分轮提速、动作推荐与回到歌曲 |
 | `web/index.html`、`app.js`、`studio.js`、`coach.js` | 播放、编辑、时间同步、预备拍和分步练习 |
 | `web/library.*`、`web/drills.*`、`web/drill-library.js` | 曲库、导入、基本功与示范 |
 | `scripts/practice-server.cjs`、`practice-import.cjs` | 本机请求、任务状态、分段读取、项目完整性检查 |

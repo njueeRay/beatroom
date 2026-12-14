@@ -81,6 +81,29 @@ function change(data, edit) {
   return Buffer.concat([header, json, files]);
 }
 
+test('portable clips preserve raw seconds, anchors and monitor settings and reject invalid ranges', async t => {
+  const {root,song} = await fixture(t);
+  const request = await serve(t,root);
+  const sections = [{name:'Intro',id:crypto.randomUUID(),start:0,end:12}];
+  const coach = {parts:['kick','snare'], customParts:true, gridView:true, hints:true,
+    click:true, clickVolume:0, trackVolume:.9, demo:true, demoVolume:.2, countIn:true, countVolume:.4};
+  const settings = {speed:.7, track:'backing', gridView:true, countIn:true, coach};
+  const clips = [{id:crypto.randomUUID(),name:'过门',start:11.25,end:12,revision:1,sectionId:sections[0].id,
+    anchors:{startBar:4,startBeat:4,endBar:4,endBeat:4},lead:false,tail:true,from:11.25,to:12.75,settings}];
+  const state = {...practice, speed:'0.7', phrases:{sections,clips}};
+  const {ticket} = await request('export',{song,media:false,practice:state});
+  const bytes = await request('download?ticket='+ticket);
+  const preview = await request('inspect',bytes);
+  assert.deepEqual(preview.practice,state);
+  for (const alter of [
+    p => {p.clips[0].to = 11;}, p => {p.clips[0].to = 25;},
+    p => {p.clips[0].sectionId = 'missing';}, p => {p.clips[0].settings.coach.clickVolume = 2;},
+    p => {p.sections.push({...sections[0],id:crypto.randomUUID()});}, p => {p.clips[0].settings.speed = .701;},
+    p => {p.sections[0].anchors = {};},
+    p => {p.clips[0].settings.coach.parts = ['kick','kick'];}
+  ]) await request('inspect',change(bytes,info=>alter(info.practice.phrases)),400);
+});
+
 test('full archive → empty library, edited history, preferences and independent duplicates', async t => {
   const {root, song, dir, timeline, edits, original} = await fixture(t);
   const get = await serve(t, root);

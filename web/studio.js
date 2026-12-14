@@ -163,7 +163,7 @@ function createStudio() {
       if (e.isTrusted) closePops(e.target);
     });
     document.addEventListener('keydown', e => {
-      if (e.key !== 'Escape') return;
+      if (e.key !== 'Escape' || document.querySelector('dialog[open]')) return;
       if (coach.count.cancel()) return;
       const pop = document.querySelector('.pop[open]');
       if (pop) {closePops(null);pop.querySelector('summary').focus();}

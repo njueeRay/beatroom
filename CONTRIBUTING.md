@@ -10,6 +10,12 @@
 
 对真实录音，请用自制的短节奏、拍位和鼓件来描述差异。请勿上传私人音频、歌词、模型、备份、完整日志或未脱敏截图。安全问题请[私下报告](SECURITY.md)。参与讨论请遵守[社区行为准则](CODE_OF_CONDUCT.md)。
 
+## 从一拍开始
+
+- **练鼓的人**可以按[两拍练习](docs/practice.md)复现听到的偏差。写出速度、源音轨、是否开节拍器和触发顺序。
+- **设计和文档贡献者**可以用空曲库生成示例，记录浏览器宽度、按钮名与期望动作。请先看[素材说明](docs/media.md)。
+- **开发者**可以从 [程序结构](docs/architecture.md) 找到对应模块。请先补一条能复现问题的最小测试，再修复。音频调度、可听结果和鼓手实际命中需要各自的证据。
+
 ## 验证变更
 
 使用 Node.js 22.14.0。在仓库根目录运行以下命令。
@@ -25,6 +31,9 @@ node --test "tests/service/*.test.cjs"
 ```sh
 python -m pip install playwright
 python tests/first_practice_browser.py
+python tests/phrases_browser.py
+python tests/rounds_browser.py
+python tests/bridge_browser.py
 ```
 
 脚本启用两个临时服务，从空库开始，验证主动播放、被阻止后重试、切轨、选段、书签和跨来源迁移。曲库专项脚本支持 `python tests/catalog_browser.py --help`。其他依赖已有项目的测试应另行准备合法样本。

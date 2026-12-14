@@ -2,37 +2,8 @@
 
 (() => {
   const storageKey = 'local-drum-practice/drills-v1';
-  const drumNames = {hihat: '踩镲', snare: '军鼓', kick: '底鼓', tom: '通鼓', cymbal: '叮叮镲', rim: '军鼓边击', pedal: '脚踩镲'};
-  const introExercises = [
-    {
-      id: 'quarter', name: '一拍一下', subdivisions: 1, bars: 1, drums: {snare: [0, 1, 2, 3]},
-      read: '数「一、二、三、四」，每个数字敲一次军鼓。',
-      goal: '循环三轮，每一下都和节拍器对齐。',
-    },
-    {
-      id: 'eighth', name: '一拍两下', subdivisions: 2, bars: 1, drums: {snare: [0, 1, 2, 3, 4, 5, 6, 7]},
-      read: '数「一和、二和、三和、四和」，数字和「和」各敲一下。',
-      goal: '两下之间的距离听起来一样，循环处也保持均匀。',
-    },
-    {
-      id: 'rests', name: '有停顿也继续数', subdivisions: 1, bars: 2, drums: {snare: [0, 1, 3, 4, 6]},
-      read: '照常数「一、二、三、四」。碰到空格只数拍，看到 ● 再打。',
-      goal: '休止后在正确的一拍回来，连续三轮。',
-    },
-    {
-      id: 'alternating', name: '左右手交替', subdivisions: 2, bars: 1,
-      drums: {snare: [0, 1, 2, 3, 4, 5, 6, 7]}, hands: true,
-      read: 'R 是右手，L 是左手。用两只手交替打同一个鼓。',
-      goal: '声音和间隔均匀后，换另一只手起手，再练三轮。',
-    },
-    {
-      id: 'groove', name: '四拍基本节奏', subdivisions: 2, bars: 2,
-      drums: {hihat: [0, 2, 4, 6, 8, 9, 10, 11, 12, 13, 14, 15], snare: [2, 6, 10, 14], kick: [0, 4, 8, 12]},
-      read: '底鼓在一、三，军鼓在二、四。踩镲第一小节一拍一下，第二小节一拍两下。',
-      goal: '加快踩镲时，军鼓和底鼓还能照原来的位置落下。',
-    },
-  ];
-  const exercises = [...introExercises.map(item => ({...item, group: 'intro'})), ...DRILL_LIBRARY];
+  const drumNames = DRILL_PARTS;
+  const exercises = DRILL_LIBRARY;
   const get = id => document.getElementById(`drill-${id}`);
   const list = get('list');
   const filter = get('filter');
@@ -236,6 +207,56 @@
 
   function swapHand(value) { return value === 'R' ? 'L' : 'R'; }
 
+  function renderMotion() {
+    if (!get('motion').open) return;
+    const actions = drillActions(exercise, position, exercise.hands ? hand.value : 'R');
+    const guide = get('limbs');
+    guide.replaceChildren();
+    if (status.dataset.phase === 'count-in') {
+      guide.textContent = '听预备拍';
+      return;
+    }
+    if (!actions.length) guide.textContent = '休止 · 继续数拍';
+    for (const {id, limb, side} of actions) {
+      const group = document.createElement('span');
+      const mark = document.createElement('strong');
+      mark.textContent = limb;
+      mark.dataset.limb = limb;
+      group.append(mark, side + (id === 'pedal' ? '镲' : drumNames[id]));
+      guide.append(group);
+    }
+  }
+
+  function renderSamples() {
+    const buttons = Object.keys(exercise.drums).map(id => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = '试听' + drumNames[id];
+      button.onclick = async () => {
+        if (session) await togglePlayback();
+        const request = ++startRequest;
+        starting = false;
+        stop();
+        showMessage();
+        try {
+          await enableAudio();
+          if (request !== startRequest) return;
+          const voice = context.createBufferSource();
+          voice.buffer = getSound(id);
+          const level = context.createGain();
+          level.gain.value = .45;
+          voice.connect(level);
+          level.connect(context.destination);
+          schedule(voice, context.currentTime, level);
+        } catch {
+          if (request === startRequest) showMessage('无法试听，请检查浏览器音频设置后重试。');
+        }
+      };
+      return button;
+    });
+    get('listen').replaceChildren(...buttons);
+  }
+
   function show(phase, count = 0) {
     const frame = [phase, position, count, round].join('/');
     if (frame === currentFrame) return;
@@ -249,6 +270,7 @@
       'count-in': `预备 ${count} / ${beats()}`, playing: stepText,
     }[phase];
     status.dataset.phase = phase;
+    renderMotion();
     if (count) status.dataset.count = count;
     else delete status.dataset.count;
     if (status.textContent !== text) status.textContent = text;
@@ -309,6 +331,7 @@
     }
     updateBrowse();
     renderGrid();
+    renderSamples();
     show(resumePhase);
     const selected = list.querySelector('[aria-pressed=true]');
     if (selected) {
@@ -468,6 +491,21 @@
     persist();
   }
 
+  async function enableAudio() {
+    if (!context) {
+      context = new (window.AudioContext || window.webkitAudioContext)({latencyHint: 'interactive'});
+      getSound = createDrumSounds(context);
+      channels = Object.fromEntries(['prep', 'click', 'demo'].map(name => {
+        const channel = context.createGain();
+        channel.gain.value = .5;
+        channel.connect(context.destination);
+        return [name, channel];
+      }));
+    }
+    await context.resume();
+    if (context.state !== 'running') throw new Error('浏览器音频未开启。');
+  }
+
   async function togglePlayback() {
     if (session) {
       const step = mapStep(Math.floor(currentStep()));
@@ -483,19 +521,9 @@
     starting = true;
     showMessage();
     try {
-      if (!context) {
-        context = new (window.AudioContext || window.webkitAudioContext)({latencyHint: 'interactive'});
-        getSound = createDrumSounds(context);
-        channels = Object.fromEntries(['prep', 'click', 'demo'].map(name => {
-          const channel = context.createGain();
-          channel.gain.value = .5;
-          channel.connect(context.destination);
-          return [name, channel];
-        }));
-      }
-      await context.resume();
+      await enableAudio();
       if (request !== startRequest) return;
-      if (context.state !== 'running') throw new Error('浏览器音频未开启。');
+      stop();
       for (const id of Object.keys(exercise.drums)) getSound(id);
       setLevels();
       if (resumePhase === 'ended') position = 0;
@@ -611,9 +639,10 @@
     persist();
   }
 
+  get('motion').addEventListener('toggle', renderMotion);
   play.addEventListener('click', togglePlayback);
   document.addEventListener('keydown', event => {
-    if (event.defaultPrevented || event.repeat || event.key !== ' ' || event.target.closest('button, input, select, a, [contenteditable]')) return;
+    if (event.defaultPrevented || event.repeat || event.key !== ' ' || event.target.closest('button, input, select, a, summary, [contenteditable]')) return;
     event.preventDefault();
     togglePlayback();
   });
@@ -646,10 +675,10 @@
     if (session) {
       const step = mapStep(Math.floor(currentStep()));
       if (step >= 0) position = step;
-      stop();
       resumePhase = 'paused';
       show(resumePhase);
     }
+    stop();
     ++startRequest;
     starting = false;
     persist();

@@ -80,6 +80,8 @@ const drumOverlay = printMode ? null : createDrumOverlay(audio, {
 
 const coach = printMode ? null : createPracticeCoach();
 const studio = printMode ? null : createStudio();
+const rounds = printMode ? null : createRounds();
+const workshop = printMode ? null : createWorkshop();
 function visibleKit() {
   if (!coach) return KIT;
   if (!coach.customParts && gridView) return GRID_KIT;
@@ -541,7 +543,7 @@ function renderScore() {
   if (!printMode) {
     studio.cues();
     coach.syncParts();
-    drumOverlay.setEvents(coach.demoEvents());
+    drumOverlay.setEvents(coach.demoEvents(), bars);
     updateLoopUI();
     refresh();
     studio.markLyrics();
@@ -564,6 +566,7 @@ function timeNow() {
 }
 
 function jump(time) {
+  rounds?.seek(time);
   coach?.count.cancel();
   const target = clampTime(time);
   if (transition) transition.time = target;
@@ -587,29 +590,49 @@ function selectedLoop() {
 
 function updateLoopUI() {
   loopButton.setAttribute('aria-pressed', String(loop));
-  const label = loop ? (exactLoop ? '关闭书签循环' : '关闭循环') : '开启循环';
+  const label = loop ? '关闭循环' : '开启循环';
   loopButton.title = label;
   loopButton.setAttribute('aria-label',label);
   loopButton.querySelector('span').textContent = loop ? '循环中' : '循环';
   const range = selectedLoop();
   studio?.markLoop(range);
   score.classList.toggle('lesson-score',!!coach?.lessonActive);
-  graphics.forEach(({ node }, index) => {
-    node.classList.toggle('is-loop', loop && index >= range.first && index <= range.last);
+  graphics.forEach(({ node, beats }, index) => {
+    const active = loop && index >= range.first && index <= range.last;
+    node.classList.toggle('is-loop', active);
+    const bar = bars[index];
+    const partial = active && (range.start > bar.start || range.end < bar.end);
+    beats.forEach((beat,i) => {
+      const overlaps = partial && bar.beats[i] < range.end && (bar.beats[i+1] ?? bar.end) > range.start;
+      beat.classList.toggle('in-phrase', overlaps);
+    });
     node.hidden = coach?.lessonActive && (index < range.first || index > range.last);
   });
   drumOverlay?.resync();
+  rounds?.sync();
+  workshop?.refresh();
 }
 
-function persistPractice(force = true) {
+function persistPractice(force = true, phrases, nextBookmarks) {
   if (!practiceKey || !bars.length || (!force && Date.now() - lastPracticeWrite < 1800)) return;
   lastPracticeWrite = Date.now();
   const bounds = selectedLoop();
   try {
+    // Keep the newest list even if another tab saved a clip while this one played.
+    const stored = JSON.parse(localStorage.getItem(practiceKey) || '{}');
+    if (!stored || typeof stored !== 'object' || Array.isArray(stored)) throw new Error();
+    const library = phrases ?? stored.phrases;
+    if (nextBookmarks && JSON.stringify(stored.bookmarks ?? []) !== JSON.stringify(bookmarks)) {
+      get('practice-status').textContent = '书签已在别处修改。请刷新页面后再试。';
+      return false;
+    }
     localStorage.setItem(practiceKey, JSON.stringify({
+      ...(library ? {phrases:library} : {}),
       time: timeNow(), track, speed: speed.value, loop,
-      range: {start: bounds.start, end: bounds.end}, bookmarks, ...coach.practiceState(),
+      range: {start: bounds.start, end: bounds.end},
+      bookmarks: nextBookmarks ?? stored.bookmarks ?? [], ...coach.practiceState(),
     }));
+    return true;
   } catch {
     get('practice-status').textContent = '浏览器无法保存本地练习状态。';
   }
@@ -629,6 +652,13 @@ function alignLoopSelectors(range) {
   loopEnd.value = String((bars.find(bar => range.end <= bar.end) ?? bars.at(-1)).number);
 }
 
+function commitBookmarks(next) {
+  if (!persistPractice(true, undefined, next)) return false;
+  bookmarks = next;
+  renderBookmarks();
+  return true;
+}
+
 function renderBookmarks() {
   const list = get('bookmark-list');
   get('bookmark-count').textContent = bookmarks.length || '';
@@ -645,6 +675,7 @@ function renderBookmarks() {
       if (exactLoop) alignLoopSelectors(exactLoop);
       updateLoopUI();
       jump(item.start);
+      workshop?.fromBookmark();
       persistPractice();
     });
     const remove = document.createElement('button');
@@ -652,9 +683,7 @@ function renderBookmarks() {
     remove.textContent = '删除';
     remove.setAttribute('aria-label', `删除书签 ${item.name}`);
     remove.addEventListener('click', () => {
-      bookmarks = bookmarks.filter(bookmark => bookmark !== item);
-      renderBookmarks();
-      persistPractice();
+      commitBookmarks(bookmarks.filter(bookmark => bookmark !== item));
     });
     row.append(open, remove);
     return row;
@@ -684,14 +713,15 @@ function restorePractice() {
     get('staff-view').setAttribute('aria-pressed','false');
     renderScore();
   }
-  if (Array.from(speed.options).some(item => item.value === saved.speed)) speed.value = saved.speed;
+  setPracticeSpeed(Number(saved.speed));
   if (validRange(saved.range)) {
     alignLoopSelectors(saved.range);
     exactLoop = saved.range;
     loop = saved.loop === true;
     updateLoopUI();
   }
-  return {time: validPoint(saved.time) ? saved.time : 0, track: Object.hasOwn(project.tracks, saved.track) ? saved.track : 'original'};
+  return {time: validPoint(saved.time) || saved.time === duration ? saved.time : 0,
+    track: Object.hasOwn(project.tracks, saved.track) ? saved.track : 'original'};
 }
 
 function bindBookmarks() {
@@ -701,11 +731,9 @@ function bindBookmarks() {
     const status = get('practice-status');
     if (!name) { status.textContent = '请输入书签名称。'; field.focus(); return; }
     if (bookmarks.length >= 100) { status.textContent = '最多可保存 100 条书签。'; return; }
-    bookmarks.push({name, start: range?.start ?? clampTime(timeNow()), end: range?.end ?? null});
+    if (!commitBookmarks([...bookmarks, {name, start: range?.start ?? clampTime(timeNow()), end: range?.end ?? null}])) return;
     field.value = '';
-    renderBookmarks();
     status.textContent = '已保存书签。';
-    persistPractice();
   };
   get('bookmark-form').addEventListener('submit', event => { event.preventDefault(); add(null); });
   get('bookmark-range').addEventListener('click', () => add(selectedLoop()));
@@ -722,8 +750,10 @@ function refresh(enforce = true) {
   if (!bars.length) return;
   let time = timeNow();
   if (enforce && loop && !audio.paused && time >= selectedLoop().end - GUARD) {
-    coach.wrapped();
-    keepLoop(time + GUARD);
+    if (!rounds?.wrap()) {
+      coach.wrapped();
+      keepLoop(time + GUARD);
+    }
     time = timeNow();
   }
   seek.value = time;
@@ -743,7 +773,10 @@ function refresh(enforce = true) {
     const moved = currentBar !== index;
     currentBar = index;
     if (moved && autoScroll && !audio.paused) studio?.reveal(false, true);
-    if (moved) studio?.positionChanged();
+    if (moved) {
+      studio?.positionChanged();
+      if (!loop && !get('bridge-panel').hidden) workshop?.refresh();
+    }
     currentBeat = beat;
     position.textContent = beat < 0 ? `${barLabel(bars[index].number)} · 拍前` : `${barLabel(bars[index].number)} · 第 ${beat + 1} 拍`;
   }
@@ -812,6 +845,7 @@ function togglePlay() {
 
 function selectTrack(name) {
   if (!project.tracks[name] || name === track && audio.getAttribute('src')) return;
+  rounds?.trackChanged();
   transition = { time: timeNow(), resume: transition?.resume ?? !audio.paused };
   track = name;
   audio.pause();
@@ -819,6 +853,18 @@ function selectTrack(name) {
   setSpeed();
   showMessage();
   tracks.forEach((button) => button.setAttribute('aria-pressed', String(button.dataset.track === name)));
+}
+
+function setPracticeSpeed(rate) {
+  const pct = Math.round(Number(rate) * 100);
+  if (!(pct >= 50 && pct <= 125)) return;
+  const value = String(pct / 100);
+  if (![...speed.options].some(o => o.value === value)) {
+    const before = [...speed.options].find(o => Number(o.value) > pct / 100);
+    speed.add(new Option(pct + '%', value), before ?? null);
+  }
+  speed.value = value;
+  setSpeed();
 }
 
 function setSpeed() {
@@ -1175,6 +1221,7 @@ async function saveEdits() {
     draft = baseDraft();
     dirty = false;
     editNotice('已保存到本地。', 'success');
+    workshop?.refresh();
     return true;
   } catch (error) {
     editNotice(`保存失败。修改仍在本页。 ${error.message}`, 'error');
@@ -1417,7 +1464,12 @@ function bindEditing() {
 
 play.addEventListener('click', togglePlay);
 seek.addEventListener('input', () => seekAnnotation(Number(seek.value)));
-speed.addEventListener('change', () => { setSpeed(); persistPractice(); });
+speed.addEventListener('change', () => {
+  const rate = Number(speed.value);
+  rounds?.exit();
+  setPracticeSpeed(rate);
+  persistPractice();
+});
 tracks.forEach((button) => button.addEventListener('click', () => {
   if (project) { selectTrack(button.dataset.track); persistPractice(); }
 }));
@@ -1451,6 +1503,7 @@ for (const [input, other, isStart] of [[loopStart, loopEnd, true], [loopEnd, loo
   });
 }
 document.addEventListener('keydown', (event) => {
+  if (document.querySelector('dialog[open]')) return;
   if (event.defaultPrevented || event.repeat || event.key !== ' ' || event.target.closest('button, input, select, a, summary, [role="button"]')) return;
   event.preventDefault();
   togglePlay();
@@ -1478,11 +1531,12 @@ audio.addEventListener('pause', () => {
   updatePlay();
   refresh(false);
   persistPractice();
+  workshop?.refresh();
 });
 audio.addEventListener('timeupdate', () => refresh());
 audio.addEventListener('seeked', () => { refresh(false); persistPractice(); });
 audio.addEventListener('ended', () => {
-  if (loop) { coach.wrapped(); jump(selectedLoop().start); requestPlay(); }
+  if (loop && !rounds?.wrap()) { coach.wrapped(); jump(selectedLoop().start); requestPlay(); }
   updatePlay();
 });
 audio.addEventListener('error', () => {
@@ -1595,6 +1649,8 @@ async function init() {
     if (play.disabled) showMessage('未找到可用音轨。可以查看谱面，或从曲库恢复备份。');
     jump(resume?.time ?? studio.firstTime());
     if (!resume) {coach.selectPair(); updateLoopUI();}
+    rounds.init();
+    workshop.init();
     studio.reveal(true);
     if (/^\d+$/.test(query.get('practice') ?? '')) coach.openAt(query.get('practice'));
     document.body.dataset.state = 'ready';

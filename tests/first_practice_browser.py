@@ -149,6 +149,19 @@ def verify(browser, base, target, directory):
         page.locator('#play').click()
         print('PASS independent origin, resume', backup.name, flush=True)
 
+    # A real clip with a tail must also survive a browser and song ID change.
+    page.goto(base + '/?song=' + song)
+    page.wait_for_selector('body[data-state="ready"]')
+    page.locator('[aria-label="跳至第 4 小节"] .bar-name').click()
+    page.locator('#show-phrases').click()
+    page.locator('#phrase-fill').click()
+    page.locator('#display summary').click()
+    page.locator('#show-notes').uncheck()
+    page.locator('#display summary').click()
+    page.locator('#phrase-name').fill('军鼓接吊镲')
+    page.locator('#phrase-save').click()
+    assert page.locator('#phrase-saved button').count() == 1
+    assert page.locator('.beat.in-phrase').count() == 2
     # Adding only a stem preference must not hide progress already inside a backup.
     page.goto(base + '/transfer.html?song=' + song)
     with page.expect_download() as dl:
@@ -164,7 +177,43 @@ def verify(browser, base, target, directory):
     assert '1 个书签' in page.locator('#resume').inner_text()
     assert '统一朝上' in page.locator('#resume').inner_text()
     assert '75%' in page.locator('#resume').inner_text()
-    print('PASS partial preference merge', flush=True)
+    assert '1 个片段' in page.locator('#resume').inner_text()
+    page.locator('#remove').click()
+    older = directory / 'older-progress.json'
+    older.write_text(json.dumps(info), encoding='utf8')
+    page.locator('#legacy').set_input_files(older)
+    # Both the backup and the attachment have split stems. Wait for the source label.
+    page.wait_for_function("document.querySelector('#resume').textContent.includes('保留备份中的片段')")
+    assert '分向符干' in page.locator('#resume').inner_text()
+    page.locator('#confirm').click()
+    page.locator('#open').click()
+    page.wait_for_selector('body[data-state="ready"]')
+    page.locator('#show-phrases').click()
+    page.locator('#phrase-saved button').click()
+    page.wait_for_function('Math.abs(document.querySelector("audio").currentTime - 11.25) < .02')
+    assert '11.25 – 12.75' in page.locator('#workshop-range').inner_text()
+    assert page.locator('#speed').input_value() == '0.75'
+    assert page.locator('[data-track="backing"]').get_attribute('aria-pressed') == 'true'
+    assert page.locator('#phrase-name').input_value() == '军鼓接吊镲'
+    assert not page.locator('#show-notes').is_checked()
+    print('PASS partial preference merge and cross-browser clip restore', flush=True)
+    # An idle second tab must never erase a bookmark when leaving the page.
+    tab = context.new_page()
+    tab.goto(page.url)
+    tab.wait_for_selector('body[data-state="ready"]')
+    page.locator('#practice-bookmarks summary').click()
+    page.locator('#bookmark-name').fill('落点')
+    page.locator('#bookmark-point').click()
+    tab.goto(target)
+    page.reload()
+    page.wait_for_selector('body[data-state="ready"]')
+    assert page.locator('#bookmark-count').inner_text() == '2'
+    page.locator('#show-phrases').click()
+    page.locator('#practice-bookmarks summary').click()
+    page.locator('#bookmark-list .annotation-locate').first.click()
+    assert not page.locator('#phrase-actions').is_visible()
+    tab.close()
+    print('PASS other-tab pagehide preserves new bookmark', flush=True)
 
     page.goto(base + '/?song=' + 'b' * 64)
     page.wait_for_url(base + '/library.html?missing=1')

@@ -7,6 +7,36 @@ const DRILL_GROUPS = [
 
 // Short original grid exercises. Lowercase letters are grace strokes; ! is an accent and ~ is a buzz.
 const DRILL_LIBRARY = (() => {
+  const introExercises = [
+    {
+      id: 'quarter', name: '一拍一下', subdivisions: 1, bars: 1, drums: {snare: [0, 1, 2, 3]},
+      read: '数「一、二、三、四」，每个数字敲一次军鼓。',
+      goal: '循环三轮，每一下都和节拍器对齐。',
+    },
+    {
+      id: 'eighth', name: '一拍两下', subdivisions: 2, bars: 1, drums: {snare: [0, 1, 2, 3, 4, 5, 6, 7]},
+      read: '数「一和、二和、三和、四和」，数字和「和」各敲一下。',
+      goal: '两下之间的距离听起来一样，循环处也保持均匀。',
+    },
+    {
+      id: 'rests', name: '有停顿也继续数', subdivisions: 1, bars: 2, drums: {snare: [0, 1, 3, 4, 6]},
+      read: '照常数「一、二、三、四」。碰到空格只数拍，看到 ● 再打。',
+      goal: '休止后在正确的一拍回来，连续三轮。',
+    },
+    {
+      id: 'alternating', name: '左右手交替', subdivisions: 2, bars: 1,
+      drums: {snare: [0, 1, 2, 3, 4, 5, 6, 7]}, hands: true,
+      read: 'R 是右手，L 是左手。用两只手交替打同一个鼓。',
+      goal: '声音和间隔均匀后，换另一只手起手，再练三轮。',
+    },
+    {
+      id: 'groove', name: '四拍基本节奏', subdivisions: 2, bars: 2,
+      drums: {hihat: [0, 2, 4, 6, 8, 9, 10, 11, 12, 13, 14, 15], snare: [2, 6, 10, 14], kick: [0, 4, 8, 12]},
+      read: '底鼓在一、三，军鼓在二、四。踩镲第一小节一拍一下，第二小节一拍两下。',
+      goal: '加快踩镲时，军鼓和底鼓还能照原来的位置落下。',
+    },
+  ];
+
   const groups = ['roll', 'diddle', 'flam', 'drag'];
   const mirror = pattern => pattern.replace(/[RLrl]/g, hand => ({R: 'L', L: 'R', r: 'l', l: 'r'})[hand]);
   function rudiment(number, name, english, subdivisions, pattern, goal, {mirrorLead = true} = {}) {
@@ -109,5 +139,33 @@ const DRILL_LIBRARY = (() => {
     kit('fill-triplet', '两拍过门 · 三连音移动', 'Triplet Fill', 3, {hihat: [0, 2, 3, 5, 12, 14, 15, 17, 18, 20, 21, 23], snare: [3, 6, 7, 8, 15, 21], tom: [9, 10, 11], kick: [0, 12, 18]}, '第 3 拍在军鼓打三下，第 4 拍在通鼓打三下。', '总共六下打完，下一拍回到底鼓。', {bars: 2, group: 'fill'}),
   ];
 
-  return [...grooves, ...fills, ...rudiments];
+  return [...introExercises.map(item => ({...item, group: 'intro'})), ...grooves, ...fills, ...rudiments];
 })();
+
+// Shared by the catalogue and the short practice window. Suggested limbs never edit a song.
+const DRILL_PARTS = {
+  hihat: '踩镲', snare: '军鼓', kick: '底鼓', tom: '通鼓', cymbal: '叮叮镲', rim: '军鼓边击', pedal: '脚踩镲',
+};
+
+function drillActions(exercise, step, lead = 'R') {
+  const {drums, subdivisions} = exercise;
+  const fillStart = (exercise.id === 'fill-triplet' ? 2 : 3) * subdivisions;
+  const opposite = side => side === 'R' ? 'L' : 'R';
+  const actions = [];
+  for (const [id, steps] of Object.entries(drums)) {
+    if (!steps.includes(step)) continue;
+    let limb;
+    if (id === 'kick' || id === 'pedal') limb = '脚';
+    else if (exercise.technique) {
+      const hand = exercise.technique[step].hand;
+      limb = lead === 'R' ? hand : opposite(hand);
+    } else if (exercise.group === 'fill' && step >= fillStart && step < 4 * subdivisions) {
+      limb = (step - fillStart) % 2 ? opposite(lead) : lead;
+    } else if (Object.keys(drums).length === 1) {
+      limb = steps.indexOf(step) % 2 ? opposite(lead) : lead;
+    } else limb = id === 'hihat' || id === 'cymbal' ? lead : opposite(lead);
+    const side = {R: '右手', L: '左手', 脚: id === 'kick' ? '右脚踩' : '左脚踩'}[limb];
+    actions.push({id, limb, side});
+  }
+  return actions;
+}

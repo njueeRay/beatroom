@@ -1,44 +1,48 @@
 # Beatroom
 
-把一首喜欢的歌，练到能自己接上下一拍。
+![Beatroom · 练好这一拍，接上下一拍](docs/media/cover.png)
 
-Beatroom 是在自己电脑运行的架子鼓练习室。选中卡住的小节，听原鼓，放慢跟打，再切到去鼓伴奏。可以改谱、标左右手、用歌词定位，并把练习进度带到另一台电脑。
+在自己的电脑上，跟着喜欢的歌学架子鼓。用一句歌词找到卡住的地方，听清鼓点，放慢跟打，最后关掉示范，自己把下一拍接上。
 
-**源码预览** · 界面为中文 · 暂无安装包和项目代码许可证。可先用内置的合成曲试练。歌曲转录另需 Windows 分析环境。
+[听《夜航》 · 24 秒 MP3](docs/media/night-ride.mp3)　·　[两拍跟练图解](docs/practice.md)　·　[English](docs/english.md)　·　[参与项目](CONTRIBUTING.md)
 
-![《夜航》的动态鼓谱与跟练提示。当前小节高亮，右侧可选两节循环](docs/media/first-play.png)
+**源码预览**　中文界面。示范曲和 63 项基本功无需模型。分析自己的歌需另装 Windows 组件。目前没有安装包，尚未选定项目许可证。
 
-## 第一次练习
+## 第一次打开
 
-使用 Node.js 22.14.0 和桌面 Chrome。在项目根目录运行以下命令，无需安装前端依赖。
+准备 Node.js 22.14.0 和桌面 Chrome。在项目根目录运行下面这一条命令，不需要安装前端依赖。
 
 ```sh
 node scripts/practice-server.cjs
 ```
 
-1. 用同一台电脑打开 `http://127.0.0.1:8791/`，点击「打开示范曲」，再按播放。主动播放前保持静音。
-2. 《夜航》是本机合成的 24 秒练习，80 BPM，4/4 拍。先跟底鼓踩 1、3 拍，再用军鼓接 2、4 拍。
-3. 从第 4 小节开始，循环到第 5 小节，速度调成 75%。第 4 拍的两下军鼓之后，下一小节的第一拍要让底鼓和吊镲一起落下。熟悉后切换去鼓伴奏。
-4. 想单独练动作就选「基本功」。练完在终端按 Ctrl+C 停止服务。
+在同一台电脑打开 `http://127.0.0.1:8791/`，点击「打开示范曲」，按播放键听《夜航》。练完在终端按 Ctrl+C 停止服务。
 
-![从空曲库就能开始的第一首示范曲](docs/media/first-session.png)
+## 先练会「四、和、一」
 
-## 导入和校对
+第 4 小节的最后一拍，军鼓连敲两下。第 5 小节的第一拍，底鼓和吊镲一起落下。最容易抢拍的地方，恰好在两个小节中间。
 
-在「我的曲库」检查分析环境。装好可选组件后，选择一首有权使用的 WAV 或 MP3，单文件不超过 300 MiB。分析在本机 CPU 上执行，一次处理一首。短片段也可能等待几分钟。可以取消，或离开页面后再回曲库查看。关闭服务会中断未完成的任务。
+1. 点击第 4 小节，打开「选段保存」→「过门接首拍」。这会选中 **11.25 到 12.75 秒**，包括下一拍的完整时值。
+2. 在「跟练与提速」点「听一次」，再点「我来打」。想放慢就选 75%，相当于从 80 BPM 降到 60 BPM。
+3. 如果两只手忙不过来，打开「拆练动作」。跟着大字 R、L 和脚的提示练两轮，点「回到原曲」，接着打。
 
-机器转录会漏掉弱音、混淆鼓件或分错小节。听原鼓轨核对可疑拍位，修订后再导出 PDF、MIDI 或 MusicXML。示范的谱和声音由同一段程序生成，无法据此判断真实录音识别准确率。
+![实际跟练页。第 4 小节最后一拍和第 5 小节第一拍用橙色标出，播放器速度为 75%](docs/media/practice.png)
 
-| 我想做什么 | 从这里开始 |
+## 换成自己的歌
+
+| 想做的事 | 在哪里做 |
 | --- | --- |
-| 安装或检查分析引擎 | [Windows 环境与模型来源](docs/analysis.md) |
-| 换电脑、保留书签、找回旧歌 | [备份与迁移](docs/transfer.md) |
-| 排查无声、缺轨、进度丢失 | [常见问题](SUPPORT.md) |
-| 了解数据、依赖和项目结构 | [本机数据](docs/runtime.md) · [实现与接口](docs/architecture.md) · [素材和依赖](docs/attribution.md) |
-| 复现问题或改进程序 | [贡献说明](CONTRIBUTING.md) · [行为准则](CODE_OF_CONDUCT.md) · [更新记录](CHANGELOG.md) |
+| 把歌曲变成能跟练的鼓谱 | 在「我的曲库」检查[分析环境](docs/analysis.md)。导入有权使用的 WAV 或 MP3，得到原曲、鼓轨、去鼓伴奏和一份待校对的鼓谱 |
+| 找回第二遍副歌 | 导入 LRC，按出现次数和时间选句。没有歌词也能从波形、秒数或拍位选段。保存为难点后可以复练 |
+| 练稳再提速 | 设起速、目标和每档轮数，只在完整回跳后升档。也可以只听单鼓，或到基本功页练常用节奏型 |
+| 修正和带走 | 对照原鼓校准拍号、改鼓点、标左右手。保存后导出 PDF、MIDI 或 MusicXML。换电脑用[整曲备份](docs/transfer.md) |
 
-服务只供本机使用。请勿映射到公网。音频、歌词、备份和日志都可能包含隐私。潜在安全问题请[私下报告](SECURITY.md)。
+分析上限为每首 300 MiB，本机 CPU 一次处理一首。机器可能漏掉弱音、认错鼓件或拆错小节。《夜航》的声音和谱由同一份编排生成，不能用它衡量真实录音转录准确率。练习轮数只反映播放过程，软件没有监听或给你的演奏打分。
 
-## English quick start
+## 参与和排障
 
-Beatroom is a local drum practice app with a Chinese interface. Run `node scripts/practice-server.cjs` with Node.js 22.14.0, open `http://127.0.0.1:8791/` in Chrome, select **打开示范曲** and press Play. The eight-bar demo and exercises work offline without models. Analyzing your own songs requires a separate Windows setup. Source preview only. No project license has been selected.
+遇到问题，先看[常见问题](SUPPORT.md)。如果能用《夜航》复现，请告诉我们**哪一小节、哪一拍、哪条音轨、什么速度**。详情见[贡献说明](CONTRIBUTING.md)和[行为准则](CODE_OF_CONDUCT.md)。
+
+服务仅供本机使用。请勿公开个人录音、歌词、备份或原始日志。潜在安全问题请[私下报告](SECURITY.md)。
+
+[数据和运行边界](docs/runtime.md) · [代码结构](docs/architecture.md) · [更新记录](CHANGELOG.md) · [标志和演示素材](docs/media.md) · [依赖与来源](docs/attribution.md)

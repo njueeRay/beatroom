@@ -45,6 +45,21 @@ function check(ok, message = '备份数据无效，请检查文件是否完整�
   if (!ok) throw new TransferError(message, status);
 }
 
+const {validPhraseLibrary, validSpeed} = require('../web/clip-settings.js');
+
+function phraseState(data, validRange) {
+  check(validPhraseLibrary(data, validRange), '练习片段或段落与这首歌不匹配。');
+  const base = ({id,name,start,end}) => ({id,name,start,end});
+  return {
+    sections:data.sections.map(base),
+    clips:data.clips.map(row => {
+      const {revision, sectionId, anchors, lead, tail, from, to, settings} = row;
+      const {startBar,startBeat,endBar,endBeat} = anchors;
+      return {...base(row), revision, sectionId, anchors:{startBar,startBeat,endBar,endBeat}, lead, tail, from, to, settings};
+    }),
+  };
+}
+
 function browserState(practice, stems, duration) {
   check(stems == null || ['up', 'split'].includes(stems), '符干偏好无效。');
   if (practice == null) return {stems: stems ?? null, practice: null};
@@ -52,11 +67,12 @@ function browserState(practice, stems, duration) {
   const validStart = n => Number.isFinite(n) && n >= 0 && n < duration;
   const validRange = r => validStart(r?.start) && Number.isFinite(r.end) && r.start < r.end && r.end <= duration;
   check((validStart(time) || time === duration) &&
-    ['0.5','0.65','0.75','0.85','0.9','1','1.1','1.25'].includes(speed) &&
+    typeof speed === 'string' && String(Number(speed)) === speed && validSpeed(Number(speed)) &&
     ['original','drums','backing'].includes(track) && validRange(range) &&
     Array.isArray(bookmarks) && bookmarks.length <= 100, '进度或循环区间与这首歌不匹配。');
   return {stems: stems ?? null, practice: {
     time, speed, track, range: {start: range.start, end: range.end},
+    ...(practice.phrases === undefined ? {} : {phrases:phraseState(practice.phrases,validRange)}),
     countIn: countIn === true, loop: loop === true, gridView: gridView === true,
     bookmarks: bookmarks.map(item => {
       check(validStart(item?.start) && (item.end === null || validRange(item)) &&
