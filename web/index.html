@@ -21,6 +21,9 @@
   <link rel="stylesheet" href="/revisions.css">
   <link rel="stylesheet" href="/audition.css">
   <link rel="stylesheet" href="/compare.css">
+  <link rel="stylesheet" href="/paper.css">
+  <link rel="stylesheet" href="/engrave.css">
+  <link rel="stylesheet" href="/deck.css">
   <script src="/shell.js" defer></script>
   <script src="/coach.js" defer></script>
   <script src="/studio.js" defer></script>
@@ -41,15 +44,26 @@
   <script src="/revisions.js" defer></script>
   <script src="/audition.js" defer></script>
   <script src="/compare.js" defer></script>
+  <script src="/paper.js" defer></script>
+  <script src="/engrave.js" defer></script>
+  <script src="/deck.js" defer></script>
   <script src="/app.js" defer></script>
 </head>
 <body data-state="loading">
   <header id="studio-nav" data-page="song"></header>
   <main class="shell studio">
+    <div id="paper-bar" hidden>
+      <button id="practice-tools" aria-controls="practice-drawer" aria-expanded="false" data-icon="down">练习</button>
+      <button id="notation-tools" aria-controls="notation-drawer" aria-expanded="false" data-icon="down">校谱</button>
+    </div>
+    <div id="practice-drawer" class="paper-drawer" hidden></div>
+    <div id="notation-drawer" class="paper-drawer" hidden></div>
     <header class="project">
       <span id="song-art" class="record-cover" aria-hidden="true"></span>
       <div class="identity">
         <h1 id="project-title">正在读取项目…</h1>
+        <em id="demo-subtitle" hidden lang="en">Night Ride</em>
+        <b id="meter-now" hidden></b>
       <p id="project-meta"></p>
       <p id="sample-credit" hidden>试用样本截取原曲 0:12–0:42 · <a href="https://creativecommons.org/licenses/by/3.0/" rel="noreferrer">CC BY 3.0</a></p>
       </div>
@@ -252,6 +266,7 @@
       <section class="score-sheet music" aria-labelledby="score-heading">
         <header class="sheet-tools">
           <h2 id="score-heading">动态鼓谱</h2>
+          <button id="try-fill" hidden data-icon="drumstick">试练过门</button>
           <button id="restore-layer" title="还原完整转录" hidden></button>
           <button id="position" aria-live="off" title="回到当前小节"></button>
           <div class="view-switch">

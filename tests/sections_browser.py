@@ -5,6 +5,7 @@ import json
 
 from playwright.sync_api import sync_playwright
 from first_practice_browser import isolated_server
+from song_tools import open_practice
 
 
 def verify(page, base, directory):
@@ -18,6 +19,7 @@ def verify(page, base, directory):
 
     def open_suggestions():
         ready()
+        open_practice(page)
         page.click('#show-memory')
         page.click('#show-sections')
         page.wait_for_function("!document.getElementById('section-empty').textContent.includes('正在')")

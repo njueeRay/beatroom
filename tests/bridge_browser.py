@@ -8,6 +8,7 @@ from playwright.sync_api import expect, sync_playwright
 
 from first_practice_browser import isolated_server
 from drill_library_browser import check_library, select_drill
+from song_tools import open_practice
 
 
 TRACE = """
@@ -37,6 +38,7 @@ def check(browser, base, output=None):
     page.locator('#speed').select_option('0.75')
     page.locator('#view-toggle').click()
     page.locator('[aria-label="跳至第 4 小节"] .bar-name').click()
+    open_practice(page)
     page.locator('#show-phrases').click()
     page.locator('#phrase-fill').click()
     page.wait_for_function("loop && selectedLoop().start===11.25 && selectedLoop().end===12.75")

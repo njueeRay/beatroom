@@ -11,6 +11,7 @@ from playwright.sync_api import expect, sync_playwright
 
 from practice_edit_browser import ROOT, get_project, ready_page, run_server, select_edit_bar
 from practice_browser import wait_for_audio
+from song_tools import open_notation, open_practice
 
 
 def audio_at(page, seconds):
@@ -21,6 +22,7 @@ def audio_at(page, seconds):
 
 
 def download(page, filetype, path):
+    open_notation(page)
     if not page.locator('#exports[open]').count():
         page.locator('#exports summary').click()
     with page.expect_download(timeout=40000) as result:
@@ -32,6 +34,7 @@ def download(page, filetype, path):
 def first_session(browser, url, evidence):
     page = ready_page(browser, url, evidence)
     baseline = page.request.get("/api/export/midi?revision=0").body()
+    open_notation(page)
     page.locator("#annotations-toggle").click()
     lrc = "[ti:Test]\n[offset:0]\n[00:03.360][00:07.120]重复提示\n[00:05.200]\n[00:06.000]另一句\n[00:28.500]结尾\n坏时间戳"
     page.locator("#annotations-import").set_input_files({
@@ -66,6 +69,7 @@ def first_session(browser, url, evidence):
 
 def verify_reopen(browser, url, work, evidence):
     page = ready_page(browser, url, evidence)
+    open_practice(page)
     cues = page.locator(".measure-annotation.lyric").filter(has_text="重复提示")
     expect(cues).to_have_count(2)
     cues.first.click()
@@ -109,6 +113,7 @@ def verify_reopen(browser, url, work, evidence):
     cues.last.click()
     audio_at(page, 7.12)
     expect(page.locator('.measure[data-measure="3"].is-current')).to_have_count(1)
+    open_practice(page)
     page.locator('#display summary').click()
     page.locator("#show-lyrics").uncheck()
     expect(cues).to_have_count(0)

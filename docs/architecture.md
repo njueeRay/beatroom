@@ -9,6 +9,7 @@
 | `web/memory.js`、`patterns.js`、`layers.js`、`sections.js` | 背谱提示、逐拍比较、派生声部与段落建议，参见[练习示例](memory.md) |
 | `web/rounds.js`、`drum-overlay.js`、`bridge.js` | 试听、节拍器、分轮提速、动作推荐与回到歌曲 |
 | `web/index.html`、`app.js`、`studio.js`、`coach.js` | 播放、编辑、时间同步、预备拍和分步练习 |
+| `web/paper.js`、`engrave.js`、`deck.js` | 跟练页的工具与速度提示、屏幕谱面分行与数拍、固定播放栏。共用播放器的小节、拍点和选区，打印仍走独立谱面 |
 | `web/library.*`、`web/drills.*`、`web/drill-library.js` | 曲库、导入、基本功与示范 |
 | `scripts/practice-server.cjs`、`practice-import.cjs` | 本机请求、任务状态、分段读取、项目完整性检查 |
 | `scripts/diagnostics.cjs`、`analyze-song.ps1`、`build-timeline.py` | 本机能力、外部模型调用和逐拍时间轴 |

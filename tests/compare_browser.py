@@ -7,6 +7,7 @@ from urllib.parse import parse_qs, urlsplit
 from playwright.sync_api import sync_playwright
 
 from first_practice_browser import isolated_server
+from song_tools import open_notation
 
 
 def verify(browser, base):
@@ -56,6 +57,7 @@ def verify(browser, base):
         return page.locator('#compare-' + name)
 
     def opened():
+        open_notation(page)
         page.locator('#review-toggle').click()
         node('toggle').click()
 

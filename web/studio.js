@@ -20,7 +20,7 @@ function bindWaveform() {
       ctx.scale(ratio,ratio);
       ctx.lineWidth = 2.3;
       ctx.lineCap = 'round';
-      ctx.strokeStyle = index ? '#6a56e4' : '#c7c8da';
+      ctx.strokeStyle = index ? '#d9470c' : '#bfb8ab';
       ctx.beginPath();
       for (let i = 0; i < count; i++) {
         const peak = Math.max(...peaks.slice(Math.floor(i*peaks.length/count), Math.floor((i+1)*peaks.length/count)));
@@ -79,11 +79,24 @@ function createStudio() {
     const top = node.getBoundingClientRect().top - pane.getBoundingClientRect().top;
     const height = node.offsetHeight;
     if (force || top < -1 || top+height > pane.clientHeight+1) {
-      const padding = pane===score ? (pane.clientHeight >= 4*height ? height : 9) : (pane.clientHeight-height)*.46;
+      const padding = pane===score ? 0 : (pane.clientHeight-height)*.46;
       pane.scrollTo({top: pane.scrollTop+top-padding, behavior: smooth && !matchMedia('(prefers-reduced-motion:reduce)').matches?'smooth':'instant'});
     }
   }
   function reveal(force = false, smooth = false) {
+    const range = loop && selectedLoop();
+    // A fill crosses the bar line. Anchor both measures together, even when
+    // they wrap on a phone. Don't scroll again on every pass through the pair.
+    if (range && range.last === range.first + 1 &&
+        currentBar >= range.first && currentBar <= range.last) {
+      const first = graphics[range.first].node.getBoundingClientRect();
+      const last = graphics[range.last].node.getBoundingClientRect();
+      if (last.bottom - first.top <= score.clientHeight + 1) {
+        const offset = first.top - score.getBoundingClientRect().top;
+        if (Math.abs(offset) > 1) score.scrollTop += offset;
+        return;
+      }
+    }
     moveIntoView(score,graphics[currentBar]?.node,force,smooth);
   }
   function positionChanged() {
@@ -124,6 +137,7 @@ function createStudio() {
       btn.textContent = show?'＋ 添加歌词或导入 LRC':'显示歌词';
       btn.onclick = () => {
         if (!show) return get('show-lyrics').click();
+        paper.open('notation');
         if (get('annotations-panel').hidden) get('annotations-toggle').click();
         get('annotations-panel').scrollIntoView({block:'nearest'});
       };
@@ -135,7 +149,7 @@ function createStudio() {
   }
   function init() {
     document.title = (project.title || '歌曲跟练')+' · Beatroom';
-    get('song-art').dataset.tone = String(parseInt(project.projectId.slice(0,2),16)%5);
+
     try {
       localStorage.setItem('studio/last-song', project.projectId);
       localStorage.setItem('studio/played-at/' + project.projectId, String(Date.now()));
@@ -173,12 +187,19 @@ function createStudio() {
       if (e.target.open) get('bookmark-name').focus({preventScroll:true});
       else markLyrics();
     });
-    get('display').addEventListener('toggle',() => {
-      if (get('display').open) {
-        const top = get('display').getBoundingClientRect().bottom;
-        get('display').querySelector('.pop-card').style.maxHeight=Math.max(150, innerHeight-top-22)+'px';
-      }
-    });
+    // Keep the toggle clear and the open settings inside the free space
+    // between the top navigation and the fixed audio controls.
+    const display = get('display');
+    function fitSettings() {
+      if (!display.open) return;
+      const box = display.getBoundingClientRect();
+      const above = box.top - 16;
+      const below = document.querySelector('.transport').getBoundingClientRect().top - box.bottom - 16;
+      display.classList.toggle('opens-up', above > below);
+      display.querySelector('.pop-card').style.maxHeight = Math.max(95, above, below) + 'px';
+    }
+    display.addEventListener('toggle', fitSettings);
+    window.addEventListener('resize', fitSettings);
     columns = scoreColumns();
     new ResizeObserver(() => {
       if (scoreColumns() !== columns) {
