@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>基本功 · 架子鼓练习室</title>
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/workspace.css">
+  <link rel="stylesheet" href="/drills.css">
+  <script src="/shell.js" defer></script>
+  <script src="/drum-sounds.js" defer></script>
+  <script src="/drill-library.js" defer></script>
+  <script src="/drills.js" defer></script>
+</head>
+<body>
+  <header id="studio-nav" data-page="drills"></header>
+  <main class="shell drill-shell">
+    <nav id="drill-picker" class="drill-picker" aria-label="基本功练习列表">
+      <header>
+        <h2>练习库</h2>
+        <span id="drill-total"></span>
+        <button id="drill-close" class="drill-mobile" type="button">
+          返回练习
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 14 6-6 6 6"/></svg>
+        </button>
+      </header>
+      <label class="drill-search-box" data-icon="search">
+        <input id="drill-search" type="search" aria-label="搜索全部练习" placeholder="搜练习、风格、PAS 编号">
+      </label>
+      <div class="drill-filters">
+        <select aria-label="练习类别" id="drill-filter"></select>
+        <span id="drill-results" role="status"></span>
+      </div>
+      <div id="drill-list"></div>
+      <p id="drill-empty" hidden>试试「过门」或「16」<button type="button" id="drill-reset">清除搜索</button></p>
+    </nav>
+
+    <section class="drill-workspace" aria-labelledby="drill-name">
+      <header class="drill-title">
+        <div class="drill-headline">
+          <span id="drill-category"></span>
+          <span id="drill-index"></span>
+          <button type="button" class="drill-mobile" id="drill-choose" data-icon="lyrics">
+            选练习
+          </button>
+        </div>
+        <h1 id="drill-name" tabindex="-1"></h1>
+        <p id="drill-count"></p>
+        <div class="drill-browse">
+          <button type="button" id="drill-prev" aria-label="上一条">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg>
+          </button>
+          <button type="button" id="drill-next" aria-label="下一条">
+            <span>下一条</span>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+          </button>
+        </div>
+      </header>
+
+      <div class="drill-controls" role="group" aria-label="播放设置">
+        <div class="drill-play-group">
+          <button id="drill-play" type="button" title="空格键播放或暂停" aria-keyshortcuts="Space">
+            <i class="drill-icon-play" data-icon="play"></i><i class="drill-icon-pause" data-icon="pause"></i>
+            <span>播放</span>
+          </button>
+          <button id="drill-rewind" type="button" aria-label="回到开头" title="回到开头" data-icon="prev"></button>
+        </div>
+        <div class="drill-speed">
+          <button id="drill-slower" type="button" aria-label="减慢 5 BPM" title="减慢 5 BPM">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg>
+          </button>
+          <label><input id="drill-bpm" type="number" inputmode="numeric" min="40" max="200" step="1" value="60" aria-label="速度 BPM">BPM</label>
+          <button id="drill-faster" type="button" aria-label="加快 5 BPM" title="加快 5 BPM" data-icon="plus"></button>
+        </div>
+        <div class="drill-switches">
+          <label title="重复播放当前练习" data-icon="loop">
+            <input id="drill-loop" type="checkbox" checked>
+            循环
+          </label>
+          <label title="打开或关闭节拍器，预备拍会保留">
+            <input id="drill-metronome" type="checkbox" checked>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6 14 4h-4L5 20h14l-2.5-8M11 16l9-13M8 16h8"/></svg>
+            节拍器
+          </label>
+          <label title="关闭后，自己跟着节拍打" data-icon="drills">
+            <input id="drill-demo" type="checkbox" checked>
+            示范鼓声
+          </label>
+        </div>
+      </div>
+      <p id="drill-message" role="status" hidden></p>
+
+      <div class="drill-stage">
+        <div class="drill-seek">
+          <div id="drill-lights" aria-hidden="true"></div>
+          <span id="drill-status" data-phase="ready">待播放</span>
+          <input id="drill-position" aria-label="练习位置" type="range" min="0" max="3" step="1" value="0">
+          <span id="drill-round" hidden></span>
+          <label id="drill-hand-label" hidden>起手 <select id="drill-hand"><option value="R">右手</option><option value="L">左手</option></select></label>
+        </div>
+        <template id="drill-mute-template">
+          <button class="drill-mute" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M3 9h4l5-4v14l-5-4H3z"/>
+              <path class="drill-loud" d="M15 8q3 4 0 8M18 5q6 7 0 14"/>
+              <path class="drill-quiet" d="m16 9 6 6m0-6-6 6"/>
+            </svg>
+          </button>
+        </template>
+        <div class="drill-mute-tip">
+          <span id="drill-mute-hint" hidden>点鼓件名可单独静音</span>
+          <button id="drill-unmute" type="button" hidden></button>
+        </div>
+        <div id="drill-score" aria-label="跟练节奏格"></div>
+        <p id="drill-technique" hidden>R 右手，L 左手，小写表示提前轻击，<strong>&gt;</strong> 是重音，<strong>≋</strong> 是多次反弹。<a href="https://pas.org/rudiments/" target="_blank" rel="noopener noreferrer">PAS 原谱与示范 ↗</a></p>
+      </div>
+      <footer class="drill-tips">
+        <h2>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 17c0-3-4-3-4-8a7 7 0 0 1 14 0c0 5-4 5-4 8ZM10 21h4"/></svg>
+          怎么练
+        </h2>
+        <p id="drill-read"></p>
+        <h2>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></svg>
+          练成标准
+        </h2>
+        <p id="drill-goal"></p>
+      </footer>
+    </section>
+  </main>
+</body>
+</html>

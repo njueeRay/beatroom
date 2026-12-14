@@ -1,0 +1,43 @@
+/* Shared CSS record sleeve. Set --cover-size and data-tone (0–4) on the host. */
+.record-cover {
+  --paper: #7563ee;
+  --stripe: #b7abff;
+  --edge: #4739ba;
+  --label: #c6c0ff;
+  position: relative;
+  display: inline-block;
+  flex: none;
+  width: var(--cover-size, 54px);
+  aspect-ratio: 1;
+  border-radius: 17%;
+  overflow: hidden;
+  background:
+    linear-gradient(135deg, transparent 33%, var(--edge) 33.5% 41%, transparent 41.5%),
+    linear-gradient(135deg, var(--stripe) 22%, transparent 22.5% 72%, var(--edge) 72.5%),
+    var(--paper);
+  box-shadow: inset 0 0 0 1px #12054409;
+}
+.record-cover[data-tone="1"] { --paper: #dd548d; --stripe: #ffa7cb; --edge: #af3169; --label: #ffd1e1; }
+.record-cover[data-tone="2"] { --paper: #28af93; --stripe: #96edd2; --edge: #087f82; --label: #b3f9df; }
+.record-cover[data-tone="3"] { --paper: #508dda; --stripe: #85d2fc; --edge: #3754ad; --label: #afe0ff; }
+.record-cover[data-tone="4"] { --paper: #fa9150; --stripe: #ffd183; --edge: #d85a3e; --label: #ffcb82; }
+.record-cover::before {
+  content: "";
+  position: absolute;
+  inset: 4% -12% 4% 20%;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle, #1c1832 0 3.8%, #fffbf6 4.3% 6%, var(--label) 6.7% 23%, #0b0d20 24% 27%, transparent 27.5% 64%, #0f1225 65%),
+    repeating-radial-gradient(circle, #fcfaff18 0 1.5%, transparent 2.5% 6%),
+    conic-gradient(from -52deg, #1a182c, #4d4e69 12%, #17192f 23% 48%, #484a65 63%, #131628 74%, #1a182c);
+  box-shadow: -1px 2px 4px #17172e33;
+}
+.record-cover::after {
+  content: "";
+  position: absolute;
+  inset: 0 76% 0 0;
+  clip-path: polygon(0 0, 100% 0, 62% 100%, 0 100%);
+  background:
+    linear-gradient(135deg, transparent 13%, #fff5 14% 17%, transparent 18% 21%, #fff5 22% 25%, transparent 26%),
+    linear-gradient(135deg, var(--paper), var(--stripe));
+}

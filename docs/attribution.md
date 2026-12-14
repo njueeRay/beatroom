@@ -1,0 +1,8 @@
+# 依赖与素材说明
+
+本仓库不包含下列分析引擎、模型、音频、分轨或第三方谱面。不同依赖与权重需要分别核对授权。
+
+- [DrumLab](https://github.com/DomekRomek/DrumLab) 是独立调用的分析服务，参考版本的入口带有 AGPL-3.0-or-later 标识。有关许可请查看其 [上游说明](https://github.com/DomekRomek/DrumLab/blob/32d2a56a70bfcf7dfe1d1ef6782daa0790d5edbf/LICENSE.md)。
+- [Demucs](https://github.com/facebookresearch/demucs) 用于音源分离。[ADTOF-pytorch](https://github.com/xavriley/ADTOF-pytorch) 用于鼓击候选识别。[Beat This](https://github.com/CPJKU/beat_this) 用于节拍与小节首拍定位。仓库没有代为授予任何模型的再分发权。
+- 内置练习为短节奏格示例。基本功名称和分类可对照 [Percussive Arts Society](https://pas.org/rudiments/)。
+- 部分回归测试使用 Kevin MacLeod 的《Sax, Rock, and Roll》（ISRC USUAN1100086），取 00:12 至 00:42，转换为 44.1 kHz 双声道 PCM WAV。[曲目资料](https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100086) · [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)。测试仅保留样本匹配标识，音乐需另行获取。

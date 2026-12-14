@@ -1,0 +1,195 @@
+// node --test tests/service/studio.test.cjs
+// The HTTP server and all generated files are isolated from the user's data.
+const assert = require('node:assert/strict');
+const {spawn} = require('node:child_process');
+const {createHash} = require('node:crypto');
+const {once} = require('node:events');
+const fs = require('node:fs/promises');
+const http = require('node:http');
+const net = require('node:net');
+const path = require('node:path');
+const {test} = require('node:test');
+const {setTimeout: delay} = require('node:timers/promises');
+const {getWaveform} = require('../../scripts/practice-waveform.cjs');
+const {createImporter} = require('../../scripts/practice-import.cjs');
+const root = path.resolve(__dirname, '../..');
+const audit = path.join(root, '.local/audit/service');
+
+async function sandbox(t, cleanup) {
+  await fs.mkdir(audit, {recursive: true});
+  const dir = await fs.mkdtemp(path.join(audit, 'test-'));
+  t.after(async () => {
+    await cleanup?.();
+    await fs.rm(dir, {recursive: true, force: true, maxRetries: 5});
+  });
+  return dir;
+}
+
+function chunk(name, payload) {
+  const bytes = Buffer.alloc(8 + payload.length + payload.length % 2);
+  bytes.write(name);
+  bytes.writeUInt32LE(payload.length, 4);
+  payload.copy(bytes, 8);
+  return bytes;
+}
+
+function wav(peak = -32768) {
+  const fmt = Buffer.alloc(16);
+  fmt.writeUInt16LE(1, 0);
+  fmt.writeUInt16LE(2, 2);
+  fmt.writeUInt32LE(48000, 4);
+  fmt.writeUInt32LE(192000, 8);
+  fmt.writeUInt16LE(4, 12);
+  fmt.writeUInt16LE(16, 14);
+  const samples = Buffer.alloc(1200 * 40 * 4);
+  samples.writeInt16LE(peak, 2);
+  samples.writeInt16LE(16384, 32768 * 4);
+  samples.writeInt16LE(-8192, samples.length - 4);
+  return chunk('RIFF', Buffer.concat([Buffer.from('WAVE'), chunk('fmt ', fmt),
+    chunk('LIST', Buffer.from('odd')), chunk('data', samples)]));
+}
+
+async function fixture(dir, bytes) {
+  const id = createHash('sha256').update(bytes).digest('hex');
+  const project = path.join(dir, 'data', id);
+  await fs.mkdir(project, {recursive: true});
+  for (const file of ['input.wav', 'drums.wav', 'drumless.wav']) await fs.writeFile(path.join(project, file), bytes);
+  const events = {kick: [0], snare: [0.5], tom: [], hihat: [], cymbal: []};
+  const bars = [{number: 1, beats: [0, 0.5], start: 0, end: 1, timeSignature: '2/4'}];
+  const write = (file, value) => fs.writeFile(path.join(project, file), JSON.stringify(value));
+  await write('project.json', {projectId: id, sourceName: '练习.wav', durationSeconds: 1, estimatedBpm: 120});
+  await write('timeline.json', {durationSeconds: 1, bars});
+  await write('events.json', {events});
+  await write('edits.json', {revision: 5, bars, events, annotations: [
+    {id: 'a', kind: 'lyric', start: 0, end: null, text: '第一拍'},
+  ]});
+  return {id, project};
+}
+
+test('真实 WAV 跨声道峰值、元数据填充、块边界、并发合并和失败重读', async t => {
+  const dir = await sandbox(t);
+  const file = path.join(dir, 'input.wav');
+  const bytes = wav();
+  await fs.writeFile(file, bytes.subarray(0, bytes.length - 1));
+  await assert.rejects(getWaveform(file), /不完整/);
+  await fs.writeFile(file, bytes);
+  const [a, b] = await Promise.all([getWaveform(file), getWaveform(file)]);
+  assert.equal(a, b);
+  const {peaks} = JSON.parse(a.body);
+  assert.equal(peaks.length, 1200);
+  assert.deepEqual(peaks.filter(Boolean), [1, 0.5, 0.25]);
+  assert.equal(peaks[0], 1);
+  assert.equal(peaks[819], 0.5);
+  assert.equal(peaks.at(-1), 0.25);
+  assert.equal(a, await getWaveform(file));
+  await fs.writeFile(file, wav(-4096));
+  await fs.utimes(file, new Date(), new Date(Date.now() + 2000));
+  const updated = await getWaveform(file);
+  assert.notEqual(updated.etag, a.etag);
+  assert.equal(JSON.parse(updated.body).peaks[0], 0.125);
+});
+
+test('恢复任务时重新核对全部产物，缺失项目不误报成功', async t => {
+  const dir = await sandbox(t);
+  const {id, project} = await fixture(dir, wav());
+  const staging = path.join(dir, '.local/imports');
+  await fs.mkdir(staging, {recursive: true});
+  const state = {id: 'task', name: '练习.wav', phase: 'timing', projectId: id};
+  const statusFile = path.join(staging, 'status-8800.json');
+  await fs.writeFile(statusFile, JSON.stringify(state));
+  const importer = createImporter(dir, null, 8800);
+  assert.equal((await importer.status()).phase, 'done');
+  assert.equal((await importer.list()).length, 1);
+  await fs.writeFile(path.join(project, 'events.json'), '{');
+  const second = createImporter(dir, null, 8800);
+  assert.equal((await second.status()).phase, 'failed');
+  assert.deepEqual(await second.list(), []);
+  assert.equal(await createImporter(dir, null, 8801).status(), null);
+});
+
+async function freePort() {
+  const s = net.createServer().listen(0, '127.0.0.1');
+  await once(s, 'listening');
+  const {port} = s.address();
+  s.close();
+  await once(s, 'close');
+  return port;
+}
+
+async function startServer(dir, id, port) {
+  const proc = spawn(process.execPath, ['scripts/practice-server.cjs', id, String(port)], {
+    cwd: dir, windowsHide: true, env: {...process.env, DRUM_PRACTICE_EDIT_DIR: ''}, stdio: ['ignore', 'pipe', 'inherit'],
+  });
+  const exit = once(proc, 'exit');
+  const stop = async () => {
+    if (proc.exitCode === null && !proc.killed) proc.kill();
+    await exit;
+  };
+  await Promise.race([once(proc.stdout, 'data'), exit.then(() => { throw new Error('隔离服务提前退出'); })]);
+  return stop;
+}
+
+async function poll(url, phases) {
+  for (let n = 0; n < 120; n++) {
+    const {job} = await (await fetch(url + '/api/import')).json();
+    if (phases.includes(job?.phase)) return job;
+    await delay(25);
+  }
+  throw new Error('等待阶段超时 ' + phases.join(','));
+}
+
+test('隔离 HTTP 服务的导入中断、重启、重复复用、修订保护、来源与缓存', async t => {
+  let stop;
+  const dir = await sandbox(t, () => stop?.());
+  await fs.cp(path.join(root, 'scripts'), path.join(dir, 'scripts'), {recursive: true});
+  const bytes = wav();
+  const {id, project} = await fixture(dir, bytes);
+  const edits = path.join(project, 'edits.json');
+  const before = await fs.readFile(edits);
+  const port = await freePort();
+  const url = 'http://127.0.0.1:' + port;
+  stop = await startServer(dir, id, port);
+  const api = (p, init) => fetch(url + p, init);
+  const songs = await (await api('/api/library')).json();
+  assert.deepEqual(songs.projects, [{projectId: id, title: '练习', durationSeconds: 1, estimatedBpm: 120}]);
+  for (const route of ['/api/waveform', '/api/project', '/audio/input.wav', '/api/library']) {
+    assert.equal((await api(route, {headers: {Origin: 'https://example.org'}})).status, 403);
+  }
+  assert.equal((await api('/api/waveform?song=xxx')).status, 400);
+  assert.equal((await api('/api/project?song=' + id + '&song=' + id)).status, 400);
+  const wave = await api('/api/waveform?song=' + id);
+  assert.equal(wave.status, 200);
+  assert.equal((await wave.json()).peaks[0], 1);
+  const etag = wave.headers.get('ETag');
+  assert.ok(etag);
+  assert.equal((await api('/api/waveform', {headers: {'If-None-Match': etag}})).status, 304);
+  const partial = await api('/audio/input.wav', {headers: {Range: 'bytes=0-11'}});
+  assert.equal(partial.status, 206);
+  assert.deepEqual(Buffer.from(await partial.arrayBuffer()), bytes.subarray(0, 12));
+  const headers = {'Content-Type': 'application/octet-stream', 'X-Song-Name': encodeURIComponent('重名.wav')};
+  const upload = () => api('/api/import', {method: 'POST', body: bytes, headers});
+  const incomplete = http.request(url + '/api/import', {method: 'POST', headers: {...headers, 'Content-Length': bytes.length}});
+  incomplete.on('error', () => {});
+  incomplete.write(bytes.subarray(0, 128));
+  const interrupted = await poll(url, ['uploading']);
+  assert.equal((await upload()).status, 409);
+  await stop();
+  incomplete.destroy();
+  stop = await startServer(dir, id, port);
+  assert.match((await poll(url, ['failed'])).error, /中断/);
+  await assert.rejects(fs.stat(path.join(dir, '.local/imports', interrupted.id, interrupted.name)), {code: 'ENOENT'});
+  assert.equal((await upload()).status, 202);
+  const result = await poll(url, ['done', 'failed']);
+  assert.equal(result.phase, 'done');
+  assert.equal(result.reused, true);
+  assert.equal(result.projectId, id);
+  assert.equal(result.title, '练习');
+  assert.equal((await (await api('/api/project')).json()).edits.revision, 5);
+  await stop();
+  stop = await startServer(dir, id, port);
+  assert.equal((await poll(url, ['done'])).reused, true);
+  await fs.unlink(path.join(project, 'timeline.json'));
+  assert.equal((await upload()).status, 202);
+  assert.match((await poll(url, ['failed'])).error, /保留现有修订/);
+  assert.deepEqual(await fs.readFile(edits), before);
+});
