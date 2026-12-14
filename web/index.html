@@ -10,6 +10,10 @@
   <link rel="stylesheet" href="/sticking.css">
   <link rel="stylesheet" href="/cover.css">
   <link rel="stylesheet" href="/studio.css">
+  <link rel="stylesheet" href="/workshop.css">
+  <link rel="stylesheet" href="/phrases.css">
+  <link rel="stylesheet" href="/rounds.css">
+  <link rel="stylesheet" href="/bridge.css">
   <script src="/shell.js" defer></script>
   <script src="/coach.js" defer></script>
   <script src="/studio.js" defer></script>
@@ -17,6 +21,12 @@
   <script src="/drum-sounds.js" defer></script>
   <script src="/drum-overlay.js" defer></script>
   <script src="/regroup.js" defer></script>
+  <script src="/drill-library.js" defer></script>
+  <script src="/clip-settings.js" defer></script>
+  <script src="/phrases.js" defer></script>
+  <script src="/rounds.js" defer></script>
+  <script src="/bridge.js" defer></script>
+  <script src="/workshop.js" defer></script>
   <script src="/app.js" defer></script>
 </head>
 <body data-state="loading">
@@ -164,6 +174,17 @@
       </section>
 
     </div>
+    <section id="workshop" aria-label="片段练习" hidden>
+      <div class="workshop-bar">
+        <button id="show-phrases" data-icon="slice" aria-expanded="false" aria-controls="phrase-panel">选段保存</button>
+        <button id="show-rounds" data-icon="rise" aria-expanded="false" aria-controls="rounds-panel">跟练与提速</button>
+        <button id="show-bridge" data-icon="drumstick" aria-expanded="false" aria-controls="bridge-panel">拆练动作</button>
+        <span id="workshop-range"></span>
+      </div>
+      <div id="phrase-panel" hidden></div>
+      <div id="rounds-panel" hidden></div>
+      <div id="bridge-panel" hidden></div>
+    </section>
     <div id="workspace">
       <section class="score-sheet music" aria-labelledby="score-heading">
         <header class="sheet-tools">
@@ -213,6 +234,7 @@
             <select id="loop-end" aria-label="循环结束小节"></select>
             <button id="loop-toggle" aria-pressed="false" data-icon="loop" aria-label="循环"><span>循环</span></button>
           </div>
+          <div id="rounds-status" hidden></div>
           <div id="lesson" hidden>
             <div id="lesson-steps"><button data-lesson="0">1 底鼓军鼓</button><button data-lesson="1">2 加踩镲</button><button data-lesson="2">3 自己打</button></div>
             <p id="lesson-hint" role="status"></p>

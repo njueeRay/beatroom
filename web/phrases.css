@@ -1,0 +1,80 @@
+#phrase-panel {
+  font-size:13px;
+  padding:12px clamp(10px,1.5vw,22px);
+  min-width:0;
+  overflow-wrap:anywhere;
+  container-type:inline-size;
+}
+#phrase-panel :is(button,input,select) {font-size:inherit;min-width:0;max-width:100%}
+#phrase-panel :is(button,select,input:not([type=checkbox])) {min-height:38px}
+#phrase-panel input:not([type=checkbox]) {
+  color:var(--ink);font-variant-numeric:tabular-nums;
+  border:1px solid var(--line);border-radius:8px;padding:7px 10px;
+}
+#phrase-panel button {padding:7px 11px;min-width:0;white-space:normal}
+#phrase-panel :is(.phrase-row,.phrase-step,.phrase-span,.phrase-end,.phrase-strip,label),
+#phrase-timing,#phrase-actions {display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+#phrase-panel label {gap:5px;cursor:pointer;min-height:36px}
+#phrase-panel input[type=checkbox] {margin:0;width:16px;height:16px}
+#phrase-panel label:has(:disabled) {color:var(--soft);cursor:default}
+#phrase-panel .phrase-step {gap:0;flex-wrap:nowrap}
+#phrase-panel .phrase-step button {border-radius:0;margin-right:-1px}
+#phrase-panel .phrase-step button:is(:first-child,:last-child) {width:38px;font:21px/1 "Segoe UI",sans-serif}
+#phrase-panel .phrase-step button:first-child {border-radius:8px 0 0 8px}
+#phrase-panel .phrase-step button:last-child {border-radius:0 8px 8px 0}
+#phrase-panel .phrase-step :focus-visible {z-index:1}
+#phrase-cue {flex:1 1 200px;width:0;max-width:375px;text-overflow:ellipsis}
+#phrase-panel #phrase-fill {color:#5040bd;background:var(--accent-light);border-color:#ddd7fe;font-weight:600}
+#phrase-panel #phrase-fill:hover {background:#e4e0ff}
+#phrase-timing,#phrase-actions {margin-left:auto}
+#phrase-timing {gap:15px}
+#phrase-panel #phrase-adjust:after {
+  content:'';width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;
+  transform:rotate(45deg) translateY(-2px);margin-right:3px
+}
+#phrase-panel #phrase-adjust[aria-expanded=true]:after {transform:rotate(225deg) translate(-2px,-2px)}
+#phrase-fine,#phrase-compare,#phrase-remove {background:#f6f6fb;border-radius:10px;padding:12px;margin-top:10px}
+#phrase-fine p {margin:0 0 10px;color:var(--soft);line-height:1.6}
+#phrase-panel .phrase-end {gap:6px}
+#phrase-panel .phrase-end input {width:90px}
+#phrase-panel .phrase-end + .phrase-end {margin-left:auto}
+#phrase-panel .phrase-editor {margin-top:10px}
+#phrase-panel .phrase-span {color:var(--soft);gap:6px 12px}
+#phrase-panel .phrase-span:has(#phrase-meter:not(:empty)) {padding-left:10px;border-left:3px solid var(--accent)}
+#phrase-span {font-weight:500}
+#phrase-panel .phrase-span:has(#phrase-meter:not(:empty)) strong {color:var(--ink);font-size:15px;font-weight:650}
+#phrase-name {width:182px}
+#phrase-panel #phrase-replay {border-color:transparent;color:#5745cd}
+#phrase-panel .phrase-delete,#phrase-panel .bad {color:#a23934}
+#phrase-panel .phrase-delete:hover {background:#fff0ec}
+#phrase-status {color:#286d67;margin:9px 0 0}
+#phrase-status:empty {display:none}
+#phrase-saved {border-top:1px solid var(--line);margin-top:10px;padding-top:6px}
+#phrase-panel .phrase-strip {flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin;padding:5px}
+#phrase-panel .phrase-strip strong {color:var(--soft);flex:none;margin-right:4px}
+#phrase-panel .phrase-strip button {flex:none;max-width:min(248px,75%);min-height:34px}
+#phrase-panel .phrase-strip button span {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#phrase-panel .phrase-strip time {font-size:12px;font-weight:400;color:var(--soft)}
+@container (max-width:1110px) {
+  #phrase-panel .phrase-end + .phrase-end {margin-left:0}
+  #phrase-actions {margin-left:0}
+  #phrase-panel .phrase-end {flex-basis:100%}
+}
+@container (max-width:790px) {
+  #phrase-panel :is(button,select,input:not([type=checkbox]),label) {min-height:44px}
+  #phrase-timing {margin-left:0}
+  #phrase-panel .phrase-step button:is(:first-child,:last-child) {width:44px}
+  #phrase-cue {flex-basis:100%;max-width:100%}
+}
+@container (max-width:495px) {
+  #phrase-panel .phrase-step,#phrase-panel .phrase-span,#phrase-actions,#phrase-panel .phrase-end {width:100%}
+  #phrase-panel .phrase-step button:nth-child(2), #phrase-panel .phrase-picker > button,
+  #phrase-panel .phrase-end :is(select,button),#phrase-actions button:not(#phrase-replay),#phrase-name {flex:1 1 auto}
+  #phrase-panel .phrase-end strong {flex-basis:42px}
+  #phrase-panel .phrase-end input {width:88px}
+  #phrase-panel .phrase-end select {flex-basis:40%}
+  #phrase-timing {gap:5px 14px}
+  #phrase-panel .phrase-span {flex-direction:column;align-items:flex-start}
+  #phrase-name {width:120px}
+}
+@media print {#phrase-panel {display:none!important}}

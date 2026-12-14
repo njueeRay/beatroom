@@ -7,10 +7,11 @@
   const stemKey = 'local-drum-practice/stem-style';
   let projects = [];
   let backupFile, preview, external, busy = false;
-  const shown = () => ({
-    practice: external?.practice ?? preview?.practice,
-    stems: external?.stems ?? preview?.stems,
-  });
+  function shown() {
+    const practice = external?.practice ?? preview?.practice;
+    const phrases = practice?.phrases ?? preview?.practice?.phrases;
+    return {practice:phrases ? {...practice,phrases} : practice, stems:external?.stems ?? preview?.stems};
+  }
   const bytes = n => n < 1024 ** 2 ? Math.ceil(n / 1024) + ' KiB' :
     n < 1024 ** 3 ? (n / 1024 ** 2).toFixed(1) + ' MiB' : (n / 1024 ** 3).toFixed(1) + ' GiB';
   const clock = n => Math.floor(n / 60) + ':' + String(Math.floor(n % 60)).padStart(2, '0');
@@ -92,7 +93,9 @@
     return [clock(p.time), track[p.track], Math.round(Number(p.speed) * 100) + '%',
       p.loop ? '循环 ' + clock(p.range.start) + '–' + clock(p.range.end) : '未循环',
       p.countIn ? '开启预备拍' : '', p.gridView ? '方格谱' : '五线谱',
-      (p.bookmarks?.length || 0) + ' 个书签'].filter(Boolean).join(' · ') + settings;
+      (p.bookmarks?.length || 0) + ' 个书签',
+      p.phrases ? p.phrases.sections.length + ' 个段落 · ' + p.phrases.clips.length + ' 个片段' : ''
+    ].filter(Boolean).join(' · ') + settings;
   }
 
   function personal() {
@@ -126,7 +129,9 @@
 
   function showState() {
     const state = shown();
-    $('resume').textContent = (external ? '已附加旧进度 · ' : '') + describe(state);
+    const origin = external && state.practice?.phrases ?
+      (external.practice?.phrases ? ' · 使用附加文件中的片段' : ' · 保留备份中的片段') : '';
+    $('resume').textContent = (external ? '已附加旧进度 · ' : '') + describe(state) + origin;
     $('apply').hidden = !state.stems;
     $('preference').textContent = '将此浏览器的所有歌曲切换为「' + pref(state.stems) + '」';
     $('stems').checked = false;

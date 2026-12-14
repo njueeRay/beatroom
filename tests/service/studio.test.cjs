@@ -142,6 +142,8 @@ test('隔离 HTTP 服务的导入中断、重启、重复复用、修订保护�
   let stop;
   const dir = await sandbox(t, () => stop?.());
   await fs.cp(path.join(root, 'scripts'), path.join(dir, 'scripts'), {recursive: true});
+  await fs.mkdir(path.join(dir, 'web'), {recursive:true});
+  await fs.copyFile(path.join(root,'web','clip-settings.js'),path.join(dir,'web','clip-settings.js'));
   const bytes = wav();
   const {id, project} = await fixture(dir, bytes);
   const edits = path.join(project, 'edits.json');

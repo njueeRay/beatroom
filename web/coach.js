@@ -1,9 +1,14 @@
 'use strict';
 
-// One bar before a user-initiated start. The recording remains paused while clicks
-// are scheduled against the AudioContext clock. Loop wraps never enter this path.
+// One bar before a user start or a new tempo. Keep the recording paused until
+// the AudioContext clock reaches the end of the final beat.
 function createCountIn(panel, changed, failed) {
-  let context, frame, run;
+  let context, frame, run, level;
+  let volume = .5;
+  function setVolume(value) {
+    volume = value;
+    if (level) level.gain.value = value;
+  }
   const dots = panel.querySelector('div');
   const digit = panel.querySelector('b');
   function cancel() {
@@ -21,9 +26,14 @@ function createCountIn(panel, changed, failed) {
   async function start(bar, estimated, speed, ready) {
     cancel();
     const beats = parseInt(bar.timeSignature, 10) || 4;
-    const intervals = bar.beats.map((value, i) => (bar.beats[i+1] ?? bar.end) - value)
-      .filter(value => value >= .15 && value <= 3).sort((a, b) => a-b);
-    const period = (intervals[Math.floor(intervals.length/2)] || 60 / (estimated || 90)) / speed;
+    const lengths = bar.beats.map((value, i) => (bar.beats[i+1] ?? bar.end) - value);
+    const plausible = lengths.filter(value => value >= .15 && value <= 3).sort((a, b) => a - b);
+    const fallback = plausible[Math.floor(plausible.length / 2)] || 60 / (estimated || 90);
+    const offsets = [0];
+    for (let i = 0; i < beats; i++) {
+      const length = lengths[i];
+      offsets.push(offsets[i] + (length >= .15 && length <= 3 ? length : fallback) / speed);
+    }
     const current = run = {clicks:[]};
     panel.hidden = false;
     digit.textContent = '·';
@@ -34,25 +44,21 @@ function createCountIn(panel, changed, failed) {
       await context.resume();
       if (run !== current) return;
       if (context.state !== 'running') throw new Error();
+      if (!level) {
+        level = context.createGain();
+        level.gain.value = volume;
+        level.connect(context.destination);
+      }
       const start = context.currentTime + .045;
       for (let i = 0; i < beats; i++) {
-        const click = context.createOscillator();
-        const level = context.createGain();
-        const when = start + i*period;
-        click.frequency.value = i ? 840 : 1260;
-        level.gain.setValueAtTime(.001,when);
-        level.gain.linearRampToValueAtTime(.23,when+.003);
-        level.gain.exponentialRampToValueAtTime(.001,when+.085);
-        click.connect(level).connect(context.destination);
-        click.start(when);
-        click.stop(when+.09);
-        current.clicks.push(click);
+        current.clicks.push(schedulePracticeClick(context, level, start + offsets[i], i === 0));
       }
       let shown = -1;
       const tick = () => {
         if (current !== run) return;
-        const index = Math.floor((context.currentTime-start)/period);
-        if (index >= beats) {
+        const elapsed = context.currentTime - start;
+        const index = offsets.findIndex(offset => offset > elapsed) - 1;
+        if (elapsed >= offsets[beats]) {
           cancel();
           ready();
           return;
@@ -74,7 +80,7 @@ function createCountIn(panel, changed, failed) {
   }
   window.addEventListener('pagehide', cancel);
   document.addEventListener('visibilitychange', () => { if (document.hidden) cancel(); });
-  return {start, cancel, get active() {return !!run;}};
+  return {start, cancel, setVolume, get volume() {return volume;}, get active() {return !!run;}};
 }
 
 function createPracticeCoach() {
@@ -112,6 +118,7 @@ function createPracticeCoach() {
   function setCount(value) {
     count.cancel();
     prepare.setAttribute('aria-pressed', String(value));
+    rounds?.sync();
   }
   function setParts(ids, custom = true) {
     customParts = custom;
@@ -156,6 +163,32 @@ function createPracticeCoach() {
   function setDemo(active) {
     if (active !== demo.checked) demo.click();
   }
+  function snapshot() {
+    return {
+      parts: [...parts], customParts, gridView, hints: showSticking.checked,
+      lyrics:get('show-lyrics').checked, notes:get('show-notes').checked,
+      demo: demo.checked, demoVolume: Number(get('overlay-volume').value),
+      countIn: isPrepared(), countVolume: count.volume,
+      trackVolume: audio.volume, ...rounds.monitor(),
+    };
+  }
+  function applySnapshot(obj) {
+    const validVolume = n => Number.isFinite(n) && n >= 0 && n <= 1;
+    count.cancel();
+    if (typeof obj.countIn === 'boolean') setCount(obj.countIn);
+    if (validVolume(obj.countVolume)) count.setVolume(obj.countVolume);
+    if (validVolume(obj.trackVolume)) audio.volume = obj.trackVolume;
+    if (validVolume(obj.demoVolume)) setVolume(obj.demoVolume);
+    if (typeof obj.demo === 'boolean') setDemo(obj.demo);
+    if (typeof obj.gridView === 'boolean') setView(obj.gridView);
+    if (typeof obj.hints === 'boolean') showSticking.checked = obj.hints;
+    if (typeof obj.lyrics === 'boolean') get('show-lyrics').checked = obj.lyrics;
+    if (typeof obj.notes === 'boolean') get('show-notes').checked = obj.notes;
+    rounds.applyMonitor(obj);
+    const ids = KIT.map(d => d.id).filter(id => Array.isArray(obj.parts) && obj.parts.includes(id));
+    if (ids.length) setParts(ids, obj.customParts === true || ids.length < KIT.length);
+    else renderScore();
+  }
   function setView(grid) {
     gridView = grid;
     get('staff-view').setAttribute('aria-pressed', String(!grid));
@@ -197,6 +230,7 @@ function createPracticeCoach() {
   }
   function startLesson(at = currentBar, fromLink = false) {
     if (previous) return;
+    rounds?.exit();
     const first = Math.max(0,at);
     const last = Math.min(bars.length-1,first+1);
     previous = {time:timeNow(),speed:speed.value,track,gridView,customParts,parts:[...parts],demo:demo.checked,volume:get('overlay-volume').value,
@@ -266,6 +300,7 @@ function createPracticeCoach() {
       }
       persistPractice();
     };
+    get('counter').setAttribute('aria-live', 'off');
     get('cancel-count').onclick = count.cancel;
     get('start-lesson').onclick = () => startLesson();
     get('lesson-stop').onclick = () => exitLesson();
@@ -285,6 +320,7 @@ function createPracticeCoach() {
     loopEnd.selectedIndex = Math.min(bars.length-1, loopStart.selectedIndex+1);
   }
   return {init, count, highlight, activateDemo, playStart, setCount, isPrepared, parts, syncParts, demoEvents, exitLesson, selectPair,
+    snapshot, applySnapshot, setDemo, stopAudio,
     openAt(number) {
       const index = bars.findIndex(bar=>String(bar.number)===number);
       if (index>=0) startLesson(index, true);
@@ -301,7 +337,7 @@ function createPracticeCoach() {
     get customParts(){return customParts;},
     get lessonActive(){return !!previous;},
     practiceState() {
-      if (!previous) return {countIn:isPrepared(),gridView};
+      if (!previous) return rounds?.practiceState() ?? {countIn:isPrepared(),gridView};
       // Lesson filters and demo settings are temporary, even if the tab is closed.
       return {time:previous.time,countIn:previous.count,gridView:previous.gridView,track:previous.track,speed:previous.speed,
         loop:previous.loop,range:{start:previous.range.start,end:previous.range.end}};

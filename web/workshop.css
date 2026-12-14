@@ -1,0 +1,20 @@
+#workshop {background:white;border:1px solid var(--line);border-radius:14px;margin:14px 0 0;scroll-margin-top:104px}
+#workshop + #workspace {margin-top:14px}
+.workshop-bar {display:flex;align-items:center;padding:5px;gap:4px}
+.workshop-bar button {display:flex;align-items:center;justify-content:center;gap:7px;padding:0 14px;height:36px;border-radius:9px;border:0;color:#3e435d;background:transparent}
+.workshop-bar button:hover {background:#f5f5fb}
+.workshop-bar button[aria-expanded=true] {background:var(--accent-light);color:#5141bf;font-weight:650}
+#workshop:has(.workshop-bar [aria-expanded=true]) .workshop-bar {border-bottom:1px solid var(--line)}
+#workshop-range {margin:0 14px 0 auto;font-size:13px;color:var(--soft);white-space:pre}
+body:is(.focused,[data-mode=print],[data-state=error]) #workshop {display:none}
+@media(max-width:760px){
+  #workshop-range {display:none}
+  .workshop-bar {gap:1px}
+  .workshop-bar button {flex:1;padding:0 2px;height:40px;gap:5px;font-size:13px;white-space:nowrap}
+  #workshop {scroll-margin-top:175px}
+}
+@media(max-width:388px){.workshop-bar .ui-icon {display:none}}
+body:not([data-mode=print]) svg .beat.in-phrase {fill:#fff0d9;stroke:#e19943;stroke-width:.8}
+body:not([data-mode=print]) svg .beat.in-phrase.is-current {fill:#ffd497}
+body:not([data-mode=print]) .grid .beat.in-phrase {box-shadow:inset 0 -3px #e99f48}
+@media print {#workshop {display:none}}

@@ -311,6 +311,16 @@
 #drill-technique a { color: var(--primary-text); text-decoration: none; white-space: nowrap; }
 #drill-technique a:hover { text-decoration: underline; }
 
+#drill-motion { margin-top:14px; color:var(--muted); font-size:.83rem; }
+#drill-motion summary { color:var(--primary-text); cursor:pointer; width:fit-content; }
+#drill-limbs, #drill-listen { display:flex; align-items:center; flex-wrap:wrap; gap:6px; }
+#drill-limbs { min-height:56px; color:var(--ink); font-size:.93rem; }
+#drill-limbs strong { font-size:30px; line-height:1.15; color:var(--primary-text); }
+#drill-limbs span { display:inline-flex; align-items:center; gap:5px; margin-right:4px; }
+#drill-limbs [data-limb="L"] { color:#a7440a; }
+#drill-limbs [data-limb="脚"] { color:var(--ink); font-size:24px; }
+@media(max-width:420px) { #drill-limbs { min-height:84px; } }
+
 .drill-tips {
   display: grid;
   grid-template-columns: max-content minmax(0,1fr);
