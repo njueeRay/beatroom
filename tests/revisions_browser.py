@@ -6,6 +6,7 @@ import json
 from playwright.sync_api import sync_playwright
 
 from first_practice_browser import isolated_server
+from song_tools import open_notation
 
 
 def verify(browser, base, folder):
@@ -27,6 +28,7 @@ def verify(browser, base, folder):
         p = context.new_page()
         p.goto(url)
         p.wait_for_selector('body[data-state=ready]')
+        open_notation(p)
         return p
 
     def mark(p, text, at):
@@ -41,6 +43,7 @@ def verify(browser, base, folder):
         p.wait_for_function('n => !saving && !dirty && revision() === n', arg=expected)
         assert saved()['revision'] == expected
 
+    open_notation(page)
     assert not page.is_visible('#revisions-panel')
     page.click('#edit-toggle')
     page.select_option('#edit-bar', '1')
@@ -65,6 +68,7 @@ def verify(browser, base, folder):
     print('PASS simultaneous hands, undo, redo, save and reopen')
 
     another = tab()
+    open_notation(page)
     mark(page, '窗口甲', 6)
     mark(another, '窗口乙', 9)
     save(page, 3)

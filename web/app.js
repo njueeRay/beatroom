@@ -32,6 +32,7 @@ const printMode = query.get('print') === '1';
 const stemPreferenceKey = 'local-drum-practice/stem-style';
 let stemStyle = query.get('stems') === 'split' ? 'split' : 'up';
 let project;
+let paper, engraving, deck;
 let bars = [];
 let graphics = [];
 let track = 'original';
@@ -132,18 +133,19 @@ function normaliseBars(timeline) {
   }).filter((bar) => Number.isFinite(bar.start) && Number.isFinite(bar.end) && bar.end > bar.start);
 }
 
-function locate(time) {
+// Playback can lead a boundary by a millisecond. A saved selection cannot.
+function locate(time, tolerance = GUARD) {
   let lo = 0;
   let hi = bars.length - 1;
   while (lo <= hi) {
     const middle = (lo + hi) >> 1;
-    if (bars[middle].start <= time + GUARD) lo = middle + 1;
+    if (bars[middle].start <= time + tolerance) lo = middle + 1;
     else hi = middle - 1;
   }
   const index = Math.max(0, hi);
   const bar = bars[index];
   let beat = -1;
-  while (beat + 1 < bar.beats.length && bar.beats[beat + 1] <= time + GUARD) beat++;
+  while (beat + 1 < bar.beats.length && bar.beats[beat + 1] <= time + tolerance) beat++;
   return [index, beat];
 }
 
@@ -300,10 +302,10 @@ function drawSticking(parent, x, refs, byHit) {
 
 function renderStaff(container, bar, index, byHit) {
   const barsPerRow = paperColumns;
-  const marker = index === 0 || (index - (coach?.lessonActive ? loopStart.selectedIndex : 0)) % barsPerRow === 0 || bars[index - 1].timeSignature !== bar.timeSignature;
+  const marker = index === 0 || (index - (printMode ? 0 : paperOffset(index))) % barsPerRow === 0 || bars[index - 1].timeSignature !== bar.timeSignature;
   const start = marker ? 37 : 7;
   const lead = bar.leading ? 29 : 0;
-  const width = Math.max(257,start + lead + bar.beats.length * 53 + 8);
+  const width = Math.max(printMode ? 257 : 320, start + lead + bar.beats.length * 53 + 8);
   const beatWidth = (width-start-lead-8)/Math.max(bar.beats.length,1);
   const height = stemStyle === 'split' ? 115 : 106;
   const node = svg('svg', { viewBox: `0 0 ${printMode ? staffWidth : Math.max(width,257)} ${height}`, class: 'notation', 'aria-hidden': 'true' });
@@ -533,6 +535,7 @@ function renderScore() {
     return { node, beats };
   });
   score.replaceChildren(fragment);
+  engraving?.render();
   const legend = get('legend');
   legend.replaceChildren(...visibleKit().map(({ id, name, cross }) => {
     const item = document.createElement('li');
@@ -584,7 +587,7 @@ function selectedLoop() {
   if (!bars.length) return null;
   if (exactLoop) {
     return {
-      ...exactLoop, first: locate(exactLoop.start)[0],
+      ...exactLoop, first: locate(exactLoop.start, 0)[0],
       last: bars.findIndex(bar => exactLoop.end <= bar.end),
     };
   }
@@ -616,6 +619,9 @@ function updateLoopUI() {
   drumOverlay?.resync();
   rounds?.sync();
   workshop?.refresh();
+  engraving?.loop();
+  deck?.sync();
+  paper?.sync();
 }
 
 function persistPractice(force = true, phrases, nextBookmarks, memory) {
@@ -654,7 +660,7 @@ function validRange(range) {
 }
 
 function alignLoopSelectors(range) {
-  loopStart.value = String(bars[locate(range.start)[0]].number);
+  loopStart.value = String(bars[locate(range.start, 0)[0]].number);
   loopEnd.value = String((bars.find(bar => range.end <= bar.end) ?? bars.at(-1)).number);
 }
 
@@ -785,9 +791,12 @@ function refresh(enforce = true) {
       if (!loop && !get('bridge-panel').hidden) workshop?.refresh();
     }
     currentBeat = beat;
+    engraving?.position();
+    paper?.sync();
     position.textContent = beat < 0 ? `${barLabel(bars[index].number)} · 拍前` : `${barLabel(bars[index].number)} · 第 ${beat + 1} 拍`;
   }
   if (gridView && coach.lessonActive) coach.highlight(time,index,beat);
+  deck?.position();
   workshop?.memory.position();
 }
 
@@ -801,7 +810,7 @@ function seekAnnotation(time) {
     updateLoopUI();
   }
   jump(time);
-  if (!loop && !get('practice-bookmarks').open && !coach.manualSelection) {
+  if (!loop && (!get('practice-bookmarks').open || get('practice-drawer').hidden) && !coach.manualSelection) {
     coach.selectPair();
     updateLoopUI();
   }
@@ -882,6 +891,8 @@ function setSpeed() {
   const value = Number(speed.value);
   audio.defaultPlaybackRate = value;
   audio.playbackRate = value;
+  deck?.sync();
+  paper?.sync();
 }
 
 function editNotice(text, kind = '') {
@@ -1666,6 +1677,10 @@ async function init() {
     }
     tracks.forEach((button) => { button.disabled = !project.tracks[button.dataset.track]; });
     play.disabled = seek.disabled = !Object.keys(project.tracks).length;
+    document.body.classList.add('paper');
+    paper = createPaper();
+    paper.init();
+    engraving = createEngraving();
     coach.init();
     studio.init();
     bindOverlay();
@@ -1720,8 +1735,14 @@ async function init() {
       comparison.init();
     }
     workshop.init();
+    deck = createDeck();
+    deck.init();
+    paper.ready();
     studio.reveal(true);
-    if (/^\d+$/.test(query.get('practice') ?? '')) coach.openAt(query.get('practice'));
+    if (/^\d+$/.test(query.get('practice') ?? '')) {
+      paper.open('practice');
+      coach.openAt(query.get('practice'));
+    }
     document.body.dataset.state = 'ready';
   } catch (error) {
     document.body.dataset.state = 'error';

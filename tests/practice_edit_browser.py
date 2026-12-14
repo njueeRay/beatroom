@@ -17,6 +17,7 @@ from urllib.request import urlopen
 from playwright.sync_api import expect, sync_playwright
 
 from practice_browser import beat_index, beat_position, source_state, wait_for_audio
+from song_tools import open_notation, open_practice
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -79,6 +80,7 @@ def get_project(page):
 
 
 def select_edit_bar(page, number):
+    open_notation(page)
     if not page.locator("#edit-panel").is_visible():
         page.locator("#edit-toggle").click()
     expect(page.locator("#edit-panel")).to_be_visible()
@@ -205,6 +207,7 @@ def reopen_and_practice(page, saved, work, evidence):
     page.locator("#speed").select_option("0.75")
     rate = source_state(page)
     assert rate["rate"] == 0.75 and rate["pitch"] is True
+    open_practice(page)
     page.locator("#loop-start").select_option("2")
     page.locator("#loop-end").select_option("2")
     page.locator("#loop-toggle").click()

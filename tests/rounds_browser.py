@@ -5,6 +5,7 @@ from tempfile import TemporaryDirectory
 from playwright.sync_api import sync_playwright
 
 from first_practice_browser import isolated_server
+from song_tools import open_practice
 
 # No mocked clock or replacement audio. Keep the browser's actual node start calls.
 PROBE = """
@@ -54,6 +55,7 @@ def verify(page, base):
     page.evaluate(PROBE)
 
     page.locator('.measure[data-measure="4"] .beat[data-beat="1"]').click()
+    open_practice(page)
     page.locator('#show-phrases').click()
     page.locator('#phrase-fill').click()
     page.locator('#show-rounds').click()
@@ -178,6 +180,7 @@ def verify(page, base):
     assert page.evaluate('!loop && audio.paused && audio.playbackRate===.78')
     print('PASS full song and reload with previous speed', flush=True)
 
+    open_practice(page)
     page.locator('#show-rounds').click()
     page.locator('#rounds-count').check()
     page.locator('#rounds-start').click()

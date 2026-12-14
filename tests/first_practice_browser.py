@@ -15,6 +15,8 @@ import urllib.request
 
 from playwright.sync_api import sync_playwright
 
+from song_tools import open_practice
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -91,6 +93,7 @@ def verify(browser, base, target, directory):
     page.locator('[data-track="backing"]').click()
     page.wait_for_function("document.querySelector('audio').currentSrc.includes('drumless.wav')")
     page.locator('#speed').select_option('0.75')
+    open_practice(page)
     page.locator('#loop-start').select_option('2')
     page.locator('#loop-end').select_option('3')
     if page.locator('#loop-toggle').get_attribute('aria-pressed') == 'false':
@@ -153,6 +156,7 @@ def verify(browser, base, target, directory):
     page.goto(base + '/?song=' + song)
     page.wait_for_selector('body[data-state="ready"]')
     page.locator('[aria-label="跳至第 4 小节"] .bar-name').click()
+    open_practice(page)
     page.locator('#show-phrases').click()
     page.locator('#phrase-fill').click()
     page.locator('#display summary').click()
@@ -197,6 +201,7 @@ def verify(browser, base, target, directory):
     page.wait_for_selector('body[data-state="ready"]')
     assert page.evaluate("JSON.parse(localStorage.getItem(practiceKey)).memory") == memory
     assert page.locator('#restore-layer').is_hidden()
+    open_practice(page)
     page.locator('#show-phrases').click()
     page.locator('#phrase-saved button').click()
     page.wait_for_function('Math.abs(document.querySelector("audio").currentTime - 11.25) < .02')
@@ -217,6 +222,7 @@ def verify(browser, base, target, directory):
     page.reload()
     page.wait_for_selector('body[data-state="ready"]')
     assert page.locator('#bookmark-count').inner_text() == '2'
+    open_practice(page)
     page.locator('#show-phrases').click()
     page.locator('#practice-bookmarks summary').click()
     page.locator('#bookmark-list .annotation-locate').first.click()

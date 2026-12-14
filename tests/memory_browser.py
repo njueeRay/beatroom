@@ -4,6 +4,7 @@ from tempfile import TemporaryDirectory
 
 from playwright.sync_api import sync_playwright
 from first_practice_browser import isolated_server
+from song_tools import open_practice
 
 
 def performance(page, base):
@@ -29,6 +30,7 @@ def verify(page, base, root):
     before = original.read_bytes()
     score = performance(page, base)
     page.click('.measure[data-measure="5"] .bar-name')
+    open_practice(page)
     page.click('#show-phrases')
     page.click('#phrase-bar')
     page.fill('#phrase-name', '第二轮')
@@ -102,6 +104,7 @@ def verify(page, base, root):
     other = page.context.new_page()
     other.goto(page.url)
     other.wait_for_selector('body[data-state="ready"]')
+    open_practice(other)
     other.click('#show-memory')
     other.click('#show-layers')
     page.click('[data-layer="changes"]')

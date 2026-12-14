@@ -9,6 +9,7 @@ from playwright.sync_api import expect, sync_playwright
 
 from practice_edit_browser import ROOT, ready_page, run_server, select_edit_bar
 from practice_browser import source_state, wait_for_audio
+from song_tools import open_practice
 
 
 def assert_position(page, expected):
@@ -20,6 +21,7 @@ def assert_position(page, expected):
 
 def verify(browser, url, evidence):
     page = ready_page(browser, url, evidence)
+    open_practice(page)
     page.locator("#practice-bookmarks summary").click()
     page.locator(".measure[data-measure='3'] .bar-name").click(force=True)
     page.locator("#bookmark-name").fill("进鼓")
@@ -34,6 +36,7 @@ def verify(browser, url, evidence):
     page.locator("#edit-save").click()
     expect(page.locator("#edit-status")).to_have_text("已保存到本地。")
 
+    open_practice(page)
     page.get_by_role("button", name="进鼓 · 第 2 小节", exact=False).click()
     assert_position(page, 5.2)
     page.get_by_role("button", name="练这两节 ·", exact=False).click()
@@ -53,6 +56,7 @@ def verify(browser, url, evidence):
     assert_position(page, 5.32)
     after = source_state(page)
     assert after["paused"] and after["rate"] == 0.75 and after["url"].endswith("/drumless.wav")
+    open_practice(page)
     expect(page.locator("#loop-toggle")).to_have_attribute("aria-label", "关闭书签循环")
     page.locator("#practice-bookmarks summary").click()
     expect(page.locator("#bookmark-list li")).to_have_count(2)

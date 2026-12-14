@@ -97,7 +97,7 @@ function sendFile(req, res, file, mime, seekable = false) {
   stream.pipe(res);
 }
 
-const webTypes = {'.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml'};
+const webTypes = {'.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.png': 'image/png', '.svg': 'image/svg+xml'};
 const exportTypes = {
   midi: {extension: 'mid', mime: 'audio/midi'},
   musicxml: {extension: 'musicxml', mime: 'application/vnd.recordare.musicxml+xml; charset=utf-8'},
@@ -210,7 +210,7 @@ async function handleRequest(req, res) {
   const filename = home ? 'start.html' : index ? 'index.html' : url.slice(1);
   const mime = webTypes[path.extname(filename)];
   if (mime && /^[a-z0-9._-]+$/i.test(filename)) {
-    return sendFile(req, res, path.join(webDir, filename), `${mime}; charset=utf-8`);
+    return sendFile(req, res, path.join(webDir, filename), mime === 'image/png' ? mime : `${mime}; charset=utf-8`);
   }
   sendJson(res, 404, {error: '页面不存在。'});
 }

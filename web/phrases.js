@@ -83,7 +83,7 @@ function createPhrases({load, save, snapshot, apply, changed}) {
     const section = editing && !clip;
     const sel = selection;
     field('span').textContent = sel ? interval(sel.from, sel.to) : field('cue').disabled
-      ? '点上方波形定位，再用「波形 / 拍位」取起点和终点。'
+      ? '点底部波形定位，再用「波形 / 拍位」取起点和终点。'
       : '选段时，直接点歌词或提示也能循环这一句。';
     field('meter').textContent = sel ? label(sel) : '';
     field('timing').hidden = !sel || !field('fine').hidden;
@@ -329,7 +329,7 @@ function createPhrases({load, save, snapshot, apply, changed}) {
         </div>
       </div>
       <div id="phrase-fine" hidden>
-        <p>先在上方波形定位，再取起点和终点。也可以直接输入秒数，或按拍选到末拍结束。</p>
+        <p>先在底部波形定位，再取起点和终点。也可以直接输入秒数，或按拍选到末拍结束。</p>
         <div class="phrase-row">
           ${['start', 'end'].map((key, i) => {
             const label = i ? '终点' : '起点';
@@ -440,5 +440,5 @@ function createPhrases({load, save, snapshot, apply, changed}) {
     return commit({sections:[...data.sections,item], clips:linkClips(item)});
   }
   const sections = () => data.sections.map(row => ({...row})).sort(byTime);
-  return {init, refresh, range, fromBookmark, sections, addSection};
+  return {init, refresh, range, fill:i => chooseBar(i, true), fromBookmark, sections, addSection};
 }

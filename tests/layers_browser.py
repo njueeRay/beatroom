@@ -5,6 +5,7 @@ from tempfile import TemporaryDirectory
 from playwright.sync_api import sync_playwright
 
 from first_practice_browser import isolated_server
+from song_tools import open_notation, open_practice
 
 
 def verify(browser, base, directory):
@@ -24,6 +25,7 @@ def verify(browser, base, directory):
 
     def open_panel():
         page.locator('[data-measure="4"] .bar-name').click()
+        open_practice(page)
         page.locator('#show-memory').click()
         page.locator('#show-layers').click()
 
@@ -47,6 +49,7 @@ def verify(browser, base, directory):
         assert result['midi'].startswith(b'MThd') and b'<score-partwise' in result['musicxml']
         return result
 
+    open_notation(page)
     page.locator('#edit-toggle').click()
     page.locator('#edit-bar').select_option('4')
     page.locator('#sticking-toggle').click()
@@ -108,13 +111,20 @@ def verify(browser, base, directory):
     page.locator('#restore-layer').click()
     count(11)
     layer('changes')
+    open_notation(page)
     page.locator('#edit-toggle').click()
     assert page.locator('#restore-layer').is_hidden() and page.locator('#layer-options').is_hidden()
     assert page.evaluate('JSON.stringify(coach.demoEvents().hihat) === JSON.stringify(draft.events.hihat)')
+    open_practice(page)
+    assert page.locator('#layer-options').is_visible()
+    open_notation(page)
+    page.locator('#edit-toggle').click()
     page.locator('#edit-matrix [data-drum="kick"][data-slot="0"]').click()
     page.locator('#edit-toggle').click()
+    open_practice(page)
     assert page.locator('#layer-options').is_hidden()
     assert '保存' in page.locator('#layer-hint').inner_text()
+    open_notation(page)
     page.locator('#edit-toggle').click()
     page.once('dialog', lambda dialog: dialog.accept())
     page.locator('#edit-discard').click()
@@ -123,6 +133,7 @@ def verify(browser, base, directory):
     print('PASS backing playback, seven scheduled voices, editing guards and 320–1360 px')
 
     # A concurrent tab changes the saved locks. Stale edits must not overwrite them.
+    open_practice(page)
     layer('basic')
     other = context.new_page()
     other.goto(page.url)

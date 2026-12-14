@@ -9,6 +9,7 @@ import json
 
 from playwright.sync_api import sync_playwright
 from first_practice_browser import isolated_server
+from song_tools import open_notation, open_practice
 
 
 def verify(page, base, directory):
@@ -19,6 +20,7 @@ def verify(page, base, directory):
     def open_panel():
         page.wait_for_selector('body[data-state="ready"]')
         page.wait_for_function("document.querySelector('audio').readyState > 0")
+        open_practice(page)
         page.click("#show-phrases")
 
     def check_loop(start, end):
@@ -71,6 +73,7 @@ def verify(page, base, directory):
     assert library() == original
     page.locator("#phrase-saved button").filter(has_text="副歌").click()
     save_as("副歌 B", "section")
+    open_notation(page)
     page.click("#review-toggle")
     page.select_option("#regroup-left", "3")
     page.select_option("#regroup-mode", "3")

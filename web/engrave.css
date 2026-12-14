@@ -1,0 +1,177 @@
+body.paper:not([data-mode=print]) #score {
+  --columns:2;
+  --head:clamp(44px,13cqh,92px);
+  --stave:clamp(73px,min(12.3cqw,25cqh),190px);
+  --size:clamp(16px,min(2cqw,4cqh),29px);
+  --small:clamp(13px,min(1.4cqw,3.6cqh),19px);
+  grid-auto-rows:max-content;
+  padding:0;
+  gap:0;
+  min-width:0;
+}
+body.paper #score .measure {
+  background:none;
+  border:0;
+  padding:var(--head) 0 0;
+  min-height:50cqh;
+  border-radius:0;
+}
+body.paper #score .pair-start {grid-column-start:1}
+body.paper #score .notation {
+  position:relative;
+  color:var(--ink);
+  margin:0;
+  max-height:none;
+  height:var(--stave);
+}
+body.paper #score .staff {stroke:var(--ink);stroke-width:.8}
+body.paper #score .guide {stroke:none}
+body.paper #score .bar-name {
+  position:absolute;
+  color:var(--orange);
+  font-weight:800;
+  font-size:clamp(20px,min(2.85cqw,6.2cqh),42px);
+  line-height:1;
+  top:calc(var(--head) - 1.03em);
+  left:.2em;
+  pointer-events:auto;
+}
+body.paper #score .bar-name::after {content:none}
+body.paper #score .measure-annotation {
+  font-size:var(--small);
+  line-height:1.35;
+  padding-block:1px;
+  min-width:0;
+  background:none;
+  color:var(--soft);
+  height:auto;
+  white-space:normal;
+  overflow-wrap:anywhere;
+  border:0;
+}
+body.paper #score .measure-annotation.is-active {color:var(--rust)}
+body.paper #score .measure-annotation:hover {background:var(--accent-light)}
+body.paper #score .measure-review::before {content:'⚑';color:var(--rust)}
+body.paper #score .measure:focus-visible {outline-offset:-3px}
+body.paper #score .measure-annotations {grid-template-columns:minmax(0,1fr);padding:0 3px}
+body.paper #score text.sticking-mark {
+  fill:var(--rust);
+  font-size:8px;
+  paint-order:stroke;
+  stroke:var(--paper);
+  stroke-width:1.65px;
+}
+body.paper #score .fraction {font-size:18px}
+body.paper #score .beam {stroke-width:3.3;stroke-linecap:square}
+body.paper #score .stem {stroke-width:1.25}
+body.paper #score .beat.in-phrase {stroke:none;fill:none}
+body.paper #score .beat.is-current {fill:#f96b0d24;rx:3}
+body.paper #score .beat:hover:not(.is-current) {fill:#4239230f}
+body.paper #score .phrase-shade {fill:#ff942732}
+body.paper #score .measure.is-current:has(.notation)::before {
+  content:'';
+  position:absolute;
+  top:var(--head);
+  left:var(--cursor);
+  height:var(--stave);
+  width:clamp(3px,.36vw,5px);
+  background:var(--orange);
+  border-radius:2px;
+  pointer-events:none;
+  animation:beat-in .13s ease-out;
+}
+@keyframes beat-in {
+  from {transform:scaleY(.91)}
+  to {transform:scaleY(1)}
+}
+body.paper #score .phrase-bracket {
+  position:absolute;
+  top:calc(var(--head) * .69);
+  height:calc(var(--head) * .31);
+  border-top:clamp(2px,.25vw,4px) solid;
+  color:var(--orange);
+  pointer-events:none;
+}
+body.paper #score .phrase-bracket.starts {border-left:clamp(2px,.25vw,4px) solid}
+body.paper #score .phrase-bracket.ends {border-right:clamp(2px,.25vw,4px) solid}
+body.paper #score .phrase-bracket.starts::before,
+body.paper #score .phrase-bracket.ends::after {
+  content:'';
+  position:absolute;
+  height:.4em;
+  width:.4em;
+  bottom:0;
+  border-right:3px solid;
+  border-bottom:3px solid;
+  transform:rotate(45deg);
+}
+body.paper #score .phrase-bracket.starts::before {left:calc(-.2em - 3px)}
+body.paper #score .phrase-bracket.ends::after {right:calc(-.2em - 3px)}
+body.paper #score .phrase-bracket.starts {margin-left:clamp(0px,calc(.5em - var(--range-start)),.5em)}
+body.paper #score .phrase-bracket.ends {margin-right:clamp(0px,calc(.5em + var(--range-end) - 100%),.5em)}
+body.paper #score .phrase-bracket strong {
+  position:absolute;
+  left:100%;
+  transform:translateX(-50%);
+  bottom:calc(100% + clamp(5px,2cqh,14px));
+  border-radius:.27em;
+  background:var(--orange);
+  color:white;
+  padding:.19em .6em;
+  font-size:var(--size);
+  line-height:1.25;
+  white-space:nowrap;
+  z-index:2;
+}
+body.paper #score .pair-end:has(.fill-counts) .bar-name {
+  left:min(calc(100% - 3em),calc(var(--range-end) + .55em));
+}
+body.paper #score .measure.top-label .bar-name {
+  top:calc(var(--head) * .28);
+  font-size:var(--size);
+}
+body.paper #score .fill-counts {
+  position:relative;
+  height:1.3em;
+  color:var(--rust);
+  font-size:var(--size);
+  font-weight:800;
+  line-height:1.3;
+}
+body.paper #score .fill-counts span {position:absolute;transform:translateX(-50%)}
+body.paper #score .measure:has(.grid) {padding-top:calc(var(--head) + 4px)}
+body.paper #score .grid {margin:0 10px 4px}
+body.paper #score .grid :is(.beat,.row-name) {font-size:var(--small)}
+body.paper #score .grid .beat {color:var(--soft);background:#eee7d8}
+body.paper #score .grid .beat.is-current {background:var(--rust);color:white}
+body.paper #score .grid .beat-slots {min-height:clamp(19px,4.8cqh,33px);background:#f0ebdf}
+body.paper #score .grid .sticking-mark {font-size:clamp(10px,2.4cqh,15px)}
+body.paper #score .grid .beat-slots.is-current {background:#ffdbb4}
+body.paper #score .grid .playing-cell {outline-color:var(--orange)}
+body.paper #score .measure.is-loop:has(.grid) .bar-name::after {
+  content:'循环';
+  background:none;
+  color:var(--rust);
+  font-size:var(--small)
+}
+@media(max-width:680px) {
+  body.paper:not([data-mode=print]) #score {--columns:1;--stave:clamp(73px,min(30cqw,25cqh),160px)}
+  body.paper #score .phrase-bracket strong {left:auto;right:0;transform:none}
+}
+@container (max-height:380px) {
+  body.paper:not([data-mode=print]) #score {--head:44px;--stave:clamp(65px,21cqh,92px)}
+}
+@container (max-height:303px) {
+  body.paper:not([data-mode=print]) #score {--stave:clamp(68px,min(45cqh,26cqw),150px)}
+  body.paper #score .measure {min-height:100cqh}
+}
+@container (min-height:270px) and (max-height:303px) and (max-width:640px) {
+  body.paper:not([data-mode=print]) #score {--head:38px;--stave:21cqh;--size:14px}
+  body.paper #score .measure {min-height:50cqh}
+  body.paper #score .phrase-bracket strong {bottom:calc(100% + 4px)}
+}
+/* On a wide but shallow score, keep one complete system at a readable height. */
+@container (min-width:641px) and (max-height:380px) {
+  body.paper:not([data-mode=print]) #score {--head:clamp(44px,19cqh,76px);--stave:min(12cqw,48cqh)}
+  body.paper #score .measure {min-height:100cqh}
+}

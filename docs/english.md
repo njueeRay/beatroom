@@ -12,20 +12,24 @@ From the project root, use Node.js 22.14.0 and desktop Chrome.
 node scripts/practice-server.cjs
 ```
 
-1. Open `http://127.0.0.1:8791/` on the same computer. Click **打开示范曲** and press Play. The eight-bar track and its score are generated together on your computer.
-2. Click bar 4, then **选段保存** → **过门接首拍**. The loop runs from 11.25 to 12.75 seconds. Count “four and one and.” Play two snare hits, land the crash with the kick, then return to the hi-hat.
-3. Choose **跟练与提速** → **听一次** to hear the part. Use **我来打** to try it with the backing track. At 75%, the demo runs at 60 BPM.
-4. **拆练动作** opens a related drill. **回到原曲** returns to your position. Use Ctrl+C in the terminal to stop the server.
+1. Open `http://127.0.0.1:8791/` on the same computer. Click **打开示范曲** to generate the eight-bar demo and its score locally.
+2. Click **试练过门** above the score. This selects the last beat of bar 4 and the first beat of bar 5 at 75% speed (60 BPM). It keeps your current track. Press Play at the bottom to start.
+3. Count “four and one and.” Play two snare hits, land the crash with the kick, then return to the hi-hat. The loop covers 11.25–12.75 seconds of the original recording. Click **循环重来** to start it again.
+4. Open **练习** (Practice) at the top right. Choose **跟练与提速** → **听一次** to hear the part. Use **我来打** to try it with the backing track. Under **拆练动作**, click **练这个动作** for a related drill. **回到原曲** returns to your position.
+
+Click **练习** again to hide the tools. The numbered buttons below the score jump to the start of each bar. Jumping outside the loop turns it off. With no loop active, **本节重来** restarts the current bar.
+
+The shortcut **试练过门** only appears in the demo when no loop is active and bars 4 and 5 both have four beats. On any song, select a bar and choose **练习** → **选段保存** → **过门接首拍** to practice the transition. Use **曲库** to return to the library. Press Ctrl+C in the terminal to stop the server.
 
 ![Two highlighted beats in the local demo](media/practice.png)
 
 ## Play from memory
 
-Open **背谱练习** → **找规律** and listen to beat four of bars 4 and 8. The snare pair becomes a tom pair. **简化谱** thins the part for practice. Under **试着背**, choose **隐谱** to play without notation. Tap **看这一节** to reveal just the current bar. Your saved score and exports stay intact.
+Open **练习** → **背谱练习** → **找规律** and listen to beat four of bars 4 and 8. The snare pair becomes a tom pair. **简化谱** thins the part for practice. Under **试着背**, choose **隐谱** to play without notation. Tap **看这一节** to reveal just the current bar. Your saved score and exports stay intact.
 
 ## Bring your own music
 
-Separating audio and transcribing a WAV or MP3 require a [separate Windows setup](analysis.md). Check the generated score against the recording before exporting PDF, MIDI or MusicXML. The player counts completed loops. It does not grade your performance.
+Separating audio and transcribing a WAV or MP3 require a [separate Windows setup](analysis.md). Open **校谱** (Score tools) → **审校鼓谱** to compare the generated score with the recording. Use **编辑谱面** to correct hits and **歌词与提示** to add cues. Save your changes, then use **校谱** → **导出** for PDF, MIDI or MusicXML. The player counts completed loops. It does not grade your performance.
 
 Named phrases and bookmarks live in your browser. Include them in a [song backup](transfer.md) before moving devices. Keep the server on loopback and keep recordings, lyrics and backups out of public issues.
 

@@ -1,0 +1,236 @@
+/* The screen score owns the remaining height. Print keeps continuous systems. */
+body.paper {
+  --paper:#fcf8ee;
+  --ink:#20232c;
+  --soft:#635c54;
+  --orange:#ed510d;
+  --rust:#b53708;
+  --line:#d6cfc1;
+  --accent:var(--rust);
+  --accent-light:#ffe3cc;
+  --sheet-width:min(1440px,94vw);
+  --nav-height:clamp(54px,8dvh,86px);
+  --title-height:min(13vw,18dvh,194px);
+  background:var(--paper);
+  color:var(--ink);
+  accent-color:var(--rust);
+  display:flex;
+  flex-flow:column;
+  height:100dvh;
+  min-height:0;
+  padding-bottom:var(--deck-height);
+}
+.paper :focus-visible {outline:3px solid var(--rust);outline-offset:1px}
+.paper .shell {width:var(--sheet-width);margin:0 auto}
+.paper #studio-nav {background:none;border:0}
+.paper .room-bar {height:var(--nav-height);border-bottom:2px solid;gap:clamp(16px,2.8vw,44px)}
+.paper .room-brand {font-size:clamp(24px,2.55vw,39px);letter-spacing:-.052em}
+.paper .room-brand img {width:1.3em;height:auto;filter:grayscale(1) sepia(.9) saturate(7) hue-rotate(332deg) brightness(1.29)}
+.paper .room-bar nav {color:var(--ink);font-size:clamp(15px,1.56vw,24px);font-weight:600;gap:1.3em}
+.paper #library-link {order:-1;padding-left:1.35em;border-left:1px solid;height:1.25em;min-height:24px}
+.paper #library-link svg {transform:rotate(180deg);width:1.1em;height:auto}
+.paper :is(#drill-song-link,#nav-import),.paper #drills-link .ui-icon {display:none}
+.paper #drills-link {color:var(--soft);font-size:.85em}
+.paper #paper-bar {display:flex;align-self:stretch;gap:clamp(10px,2.5vw,40px);margin-left:auto}
+.paper #paper-bar button {
+  display:flex;flex-flow:row-reverse;align-items:center;gap:5px;
+  color:var(--ink);background:none;font-size:clamp(16px,1.9vw,28px);
+  font-weight:750;border:0;border-radius:0;padding:0 .36em;min-width:44px;
+}
+.paper #paper-bar button svg {width:.8em}
+.paper #paper-bar button[aria-expanded=true] svg {transform:rotate(180deg)}
+.paper:not([data-tools=notation]) #practice-tools,
+.paper[data-tools=notation] #notation-tools {
+  color:var(--rust);
+  box-shadow:inset 0 clamp(-7px,-.5vw,-4px) var(--orange);
+}
+.paper #paper-bar button:hover,.paper .room-bar a:hover {color:var(--rust)}
+.paper:has(#edit-summary[data-dirty=true]) #notation-tools::before {
+  content:'未保存';font-size:12px;color:var(--rust)
+}
+.paper .studio {display:flex;flex-direction:column;min-height:0;flex:1}
+.paper:not(.focused) .project {
+  order:-1;justify-content:space-between;flex-wrap:nowrap;gap:1vw;
+  padding:0;min-height:var(--title-height);border-bottom:1px solid;
+}
+.paper #song-art {order:1;flex:none;width:min(17vw,25dvh,252px)}
+.paper #song-art img {display:block;width:100%;height:auto}
+.paper .identity {display:flex;flex:1;min-width:0;align-items:baseline;flex-wrap:wrap;gap:.15em 1vw;padding-block:.55em}
+.paper .identity h1 {
+  font-size:min(6.95vw,9.7dvh,106px);letter-spacing:-.055em;line-height:1.2;
+  font-weight:900;max-width:100%;padding-right:.06em;
+}
+.paper #demo-subtitle {
+  font:italic 500 min(3.58vw,5dvh,54px)/1 Georgia,"Times New Roman",serif;
+  color:var(--orange);letter-spacing:-.05em;white-space:nowrap;margin-right:1.2vw;
+}
+.paper #meter-now {
+  font-size:min(2.7vw,4.4dvh,42px);line-height:1;
+  border-inline:1px solid;padding-inline:.8em;font-weight:750
+}
+.paper #project-meta {font-size:clamp(14px,1.65vw,25px);margin:0 0 0 .35em;color:var(--ink);font-weight:500;white-space:pre}
+.paper .identity:has(#demo-subtitle[hidden]) h1 {font-size:clamp(28px,4.5vw,68px);max-width:100%}
+.paper #sample-credit {flex-basis:100%}
+.paper #workspace {display:flex;min-height:0;flex:1;margin:0;align-items:stretch;scroll-margin:0}
+body.paper #workspace .music {
+  min-height:0;height:auto;flex:1;padding:0;margin:0;background:none;border:none;
+  border-radius:0;box-shadow:none
+}
+.paper .score-frame {container-type:size}
+.paper #score {overscroll-behavior:contain;scrollbar-color:#cabfae transparent}
+.paper .sheet-tools {
+  padding:0;gap:10px;border:none;min-height:44px;color:var(--soft);
+}
+.paper .sheet-tools #score-heading {position:absolute;clip-path:inset(100%);width:1px;height:1px;overflow:hidden}
+.paper .sheet-tools #position {padding:0;color:var(--soft);font-size:14px;background:none}
+.paper #position:before {display:none}
+.paper .sheet-tools :is(.view-switch,summary,button:not(#restore-layer)) {
+  background:none;border:0;box-shadow:none;color:var(--soft)
+}
+.paper .sheet-tools .view-switch {padding:0}
+.paper .view-switch button[aria-pressed=true],.paper .sheet-tools #try-fill {
+  font-weight:650;color:var(--rust);background:var(--accent-light);
+}
+.paper .sheet-tools #try-fill {width:auto;padding:0 12px;order:0;height:32px}
+.paper .sheet-tools #position {order:-1}
+.paper .sheet-tools :is(summary,button):hover {color:var(--rust);background:#f4ebdc}
+.paper .pop-card {z-index:25}
+.paper #display.opens-up .pop-card {top:auto;bottom:calc(100% + 8px)}
+.paper.focused {--nav-height:0px;--title-height:0px}
+.paper.focused :is(#practice-drawer,#notation-drawer) {display:none}
+.paper.focused .studio {padding:0}
+.paper.focused .sheet-tools #focus {color:var(--rust);background:var(--accent-light)}
+.paper:is([data-tools=practice],[data-tools=notation]) {--title-height:0px}
+.paper:is([data-tools=practice],[data-tools=notation]) .project {display:none}
+.paper .paper-drawer {
+  border-bottom:1px solid var(--line);
+  max-height:min(45dvh,calc(100dvh - var(--deck-height) - var(--nav-height) - 225px));
+  min-height:0;overflow:auto;overscroll-behavior:contain;
+  scrollbar-color:#b6ab9b transparent;scrollbar-width:thin;
+}
+.paper #practice-drawer {
+  display:grid;grid-template-columns:minmax(0,1fr) minmax(304px,26%);
+  grid-template-rows:auto auto 1fr;gap:0 14px;padding-block:10px;align-items:start;
+}
+.paper #workshop {background:none;border:0;border-radius:0;min-width:0;margin:0}
+.paper .workshop-bar {flex-wrap:wrap;padding:0 0 6px;gap:4px}
+.paper .workshop-bar button {padding:0 12px;color:var(--ink)}
+.paper #workshop-range {margin:0 6px 0 auto}
+.paper #practice-rail {display:flex;grid-column:2;grid-row:1/4;height:auto;gap:10px}
+.paper #practice-rail>section {box-shadow:none;border-radius:10px;padding:10px;min-width:0}
+.paper #practice-rail .lyric-box {height:auto;min-height:120px}
+.paper #line-list {flex:none;max-height:170px;min-height:56px}
+.paper .music-foot {flex-wrap:wrap;gap:10px;padding:12px 0 6px}
+.paper .score-note {position:static;margin:0;color:var(--soft)}
+.paper .song-tools {
+  display:flex;flex-wrap:wrap;gap:6px;width:100%;align-items:center;
+  position:sticky;top:0;z-index:5;padding:9px 0;background:var(--paper)
+}
+.paper .song-tools .edit-summary {position:static;margin-right:auto;background:none}
+.paper .tool-panels {margin:0 0 10px}
+.paper .tool-panels:has(>section:not([hidden])) {margin-top:0}
+.paper .song-tools #exports .pop-card {
+  position:fixed;right:calc((100vw - var(--sheet-width)) / 2);
+  top:calc(var(--nav-height) + 58px);
+}
+.paper .paper-drawer button[aria-expanded=true],
+.paper .paper-drawer button[aria-pressed=true]:not([data-slot]),
+.paper #practice-rail :is(#song-entry,#count-in[aria-pressed=true]),
+.paper #line-list button[aria-current=true] {color:var(--rust);background:var(--accent-light);border-color:#e9b796}
+.paper :is(.play,#lesson-next):hover:not(:disabled) {background:#982d07}
+.paper #practice-rail #loop-toggle[aria-pressed=true] {color:white;background:var(--rust);border-color:var(--rust)}
+.paper #practice-rail #start-lesson,.paper #phrase-panel #phrase-fill {
+  color:var(--rust);border:1px solid #e5c1a1;background:#ffebda
+}
+.paper #practice-rail #start-lesson:hover,.paper #phrase-panel #phrase-fill:hover {background:#ffdfbf}
+.paper #phrase-panel #phrase-replay {color:var(--rust)}
+.paper .studio .paper-drawer button:not(.play,[aria-pressed=true],[aria-expanded=true]):enabled:hover {
+  color:var(--rust);background:#ffefdf
+}
+.paper .studio .paper-drawer .workshop-bar button {color:var(--ink)}
+.paper .studio #workshop button[aria-expanded=true] {color:var(--rust)}
+.paper .paper-drawer .annotation-list button {white-space:normal}
+.paper .paper-drawer .annotation-list button.annotation-locate {overflow-wrap:anywhere;text-align:left}
+.paper .paper-drawer :is(.lyric-box, .coach-box) {background:#fffdf8}
+.paper #practice-rail .loop-controls {margin-block:8px}
+.paper #practice-rail #start-lesson {min-height:38px}
+.paper .paper-drawer #line-list {max-height:112px}
+.paper .paper-drawer :is(.lyric-box, .coach-box,#workshop) {min-width:0}
+@media(max-width:1100px){
+  .paper #workshop-range {margin:2px 0 0 8px}
+  .paper .workshop-bar button {padding:0 7px}
+  .paper .sheet-tools {gap:5px}
+}
+@media(max-width:940px){
+  .paper #practice-drawer {display:block}
+  .paper #practice-rail {margin:8px 0;display:grid;grid-template-columns:1fr 1fr}
+  .paper #practice-rail .coach-box {display:block}
+  .paper #practice-rail .loop-controls {margin-block:8px}
+  .paper #line-list {max-height:90px}
+  .paper .identity {gap:3px 1.3vw}
+  .paper #demo-subtitle {margin-right:0}
+  .paper #meter-now {padding-inline:.45em}
+  .paper #project-meta {font-size:1.8vw;margin:0}
+}
+@media(max-width:700px){
+  body.paper {--sheet-width:calc(100% - 26px);--title-height:104px;--nav-height:52px}
+  .paper .room-bar {gap:12px}
+  .paper .room-brand span {display:none}
+  .paper #drills-link {font-size:13px}
+  .paper #library-link {font-size:15px;gap:4px;height:44px;border:none;padding:0}
+  .paper #library-link svg {display:block}
+  .paper #paper-bar {gap:8px}
+  .paper #song-art {width:min(26vw,132px);align-self:center}
+  .paper .identity {gap:6px 9px}
+  .paper .identity h1,.paper .identity:has(#demo-subtitle[hidden]) h1 {font-size:clamp(28px,10vw,54px)}
+  .paper #demo-subtitle {font-size:clamp(16px,5.25vw,30px)}
+  .paper #meter-now {font-size:17px;padding:0 0 0 9px;border-right:0}
+  .paper #project-meta {flex-basis:100%;font-size:clamp(11px,3vw,15px);white-space:normal;line-height:1.4}
+  .paper #practice-rail {display:flex}
+  .paper .paper-drawer {max-height:min(42dvh,calc(100dvh - var(--deck-height) - var(--nav-height) - 205px))}
+  .paper .sheet-tools {gap:2px;flex-wrap:wrap}
+  .paper .sheet-tools :is(#position,#try-fill) {font-size:12px}
+  .paper .sheet-tools #try-fill {padding-inline:6px;margin-left:4px}
+  .paper .sheet-tools #try-fill svg,.paper .view-switch svg {display:none}
+  .paper .view-switch button {font-size:12px;padding:4px}
+  .paper .sheet-tools :is(#focus,summary) {width:34px;height:40px}
+  .paper .workshop-bar button {font-size:12px;padding:0 2px;min-height:40px}
+  .paper .song-tools>button,.paper .song-tools summary {padding:6px}
+  .paper .song-tools .edit-summary {order:5}
+  .paper .score-note {display:block}
+  .paper .music-foot {padding:8px 0}
+  .paper .music-foot .demo {margin:0}
+}
+@media(max-width:390px){
+  .paper .room-bar,.paper .room-bar nav {gap:8px}
+  .paper #paper-bar {gap:1px}
+  .paper #paper-bar button {padding:0 4px;font-size:15px}
+  .paper #meter-now {font-size:15px;padding-left:6px}
+  .paper .identity {column-gap:6px}
+  .paper .identity h1 {font-size:9.7vw}
+  .paper:has(#edit-summary[data-dirty=true]) #drills-link {display:none}
+  .paper .sheet-tools #position {font-size:11px}
+  .paper .sheet-tools #try-fill {font-size:11px;margin:0 0 0 2px;padding:0 4px}
+  .paper .sheet-tools :is(#focus,summary) {width:29px}
+  .paper .view-switch button {padding:3px;font-size:11px}
+  .paper .song-tools {gap:3px}
+  .paper .song-tools>button,.paper .song-tools summary {padding:5px 4px}
+}
+@media(max-width:700px) and (max-height:700px){
+  body.paper {--title-height:66px;--nav-height:46px}
+  .paper #song-art {width:76px}
+  .paper .identity {padding:0;gap:2px 7px}
+  .paper .identity h1,.paper .identity:has(#demo-subtitle[hidden]) h1 {font-size:28px}
+  .paper #demo-subtitle {font-size:17px}
+  .paper .sheet-tools {min-height:38px}
+}
+@media(max-height:590px){
+  body.paper {--nav-height:44px;--title-height:0px}
+  .paper .studio .project {display:none}
+  .paper .paper-drawer {max-height:40dvh}
+  .paper .sheet-tools {min-height:38px}
+}
+@media(max-height:420px){
+  .paper:has(.paper-drawer:not([hidden])) #workspace {display:none}
+  .paper .paper-drawer {max-height:none;flex:1}
+}

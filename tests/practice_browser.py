@@ -12,6 +12,8 @@ from urllib.parse import urlparse
 
 from playwright.sync_api import expect, sync_playwright
 
+from song_tools import open_practice
+
 
 def source_state(page):
     return page.locator("#audio").evaluate(
@@ -139,6 +141,7 @@ def verify(page, url, output, evidence):
     assert third_bar["start"] <= crossed["time"] < third_bar["end"], crossed
     evidence["unlooped_boundary"] = {"measure": third_id, "seconds": crossed["time"]}
 
+    open_practice(page)
     page.locator("#loop-start").select_option(first_id)
     page.locator("#loop-end").select_option(second_id)
     page.locator("#loop-toggle").click()

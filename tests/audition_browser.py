@@ -9,6 +9,7 @@ import json
 
 from playwright.sync_api import sync_playwright
 from first_practice_browser import isolated_server
+from song_tools import open_notation
 
 
 PROBE = """
@@ -69,6 +70,7 @@ def verify(page, base, directory):
         page.wait_for_function("document.body.dataset.state !== 'loading' && document.querySelector('audio')")
         assert page.get_attribute("body", "data-state") == "ready", page.inner_text("#message")
         page.wait_for_function("audio.readyState > 0")
+        open_notation(page)
 
     ready()
     path = directory / "data" / page.url.split("song=")[1] / "edits.json"

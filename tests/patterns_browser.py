@@ -5,6 +5,7 @@ from tempfile import TemporaryDirectory
 from playwright.sync_api import sync_playwright
 
 from first_practice_browser import isolated_server
+from song_tools import open_practice
 
 
 def verify(browser, base):
@@ -25,6 +26,7 @@ def verify(browser, base):
     def choices():
         return page.evaluate('JSON.parse(localStorage.getItem(practiceKey)).memory.patterns.edits')
 
+    open_practice(page)
     page.locator('#show-memory').click()
     page.locator('#show-patterns').click()
     assert field('from').input_value() == '3'
@@ -61,6 +63,7 @@ def verify(browser, base):
     before = choices()
     page.reload()
     page.wait_for_selector('body[data-state="ready"]')
+    open_practice(page)
     page.locator('#show-memory').click()
     field('to').select_option('5')
     field('tools').locator('summary').click()
@@ -73,6 +76,7 @@ def verify(browser, base):
     other.on('pageerror', lambda err: errors.append(str(err)))
     other.goto(page.url)
     other.wait_for_selector('body[data-state="ready"]')
+    open_practice(other)
     other.locator('#show-memory').click()
     other.locator('#pattern-to').select_option('5')
     other.locator('#pattern-tools summary').click()

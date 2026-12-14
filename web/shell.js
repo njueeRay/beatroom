@@ -43,7 +43,7 @@
   const mark = '<img width="34" height="34" src="/mark.svg" alt="">';
   nav.innerHTML = `<div class="shell room-bar">
     <a class="room-brand" href="/?home=1" aria-label="Beatroom 首页">${mark}<span>Beatroom</span></a>
-    <nav aria-label="练习模式">${link('song','drill-song-link','/'+suffix,'score','歌曲跟练')}${link('drills','drills-link','/drills.html'+suffix,'drills','基本功')}${link('library','library-link','/library.html','library','我的曲库')}</nav>
+    <nav aria-label="练习模式">${link('song','drill-song-link','/'+suffix,'score','歌曲跟练')}${link('drills','drills-link','/drills.html'+suffix,'drills','基本功')}${link('library','library-link','/library.html',page==='song'?'arrow':'library',page==='song'?'曲库':'我的曲库')}</nav>
     <a id="nav-import" href="${page==='library'?'#import-file':'/library.html#import'}" aria-label="导入歌曲">${icon('plus')}<span>导入歌曲</span></a>
   </div>`;
   document.querySelectorAll('[data-icon]').forEach(node => node.insertAdjacentHTML('afterbegin',icon(node.dataset.icon)));

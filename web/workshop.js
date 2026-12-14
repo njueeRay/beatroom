@@ -116,5 +116,5 @@ function createWorkshop() {
     });
     refresh();
   }
-  return {init, refresh, memory, fromBookmark:phrases.fromBookmark};
+  return {init, refresh, memory, fill:phrases.fill, fromBookmark:phrases.fromBookmark};
 }
