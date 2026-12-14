@@ -1,0 +1,52 @@
+#patterns-panel {padding:14px 18px;container-type:inline-size;min-width:0;overflow-wrap:anywhere;font-size:14px}
+#pattern-sequence {display:flex;gap:5px;position:relative;overflow-x:auto;scrollbar-width:thin;padding:4px;margin:-4px -4px 7px}
+#patterns-panel #pattern-sequence button {flex:none;max-width:80%;border:1px solid transparent;background:#f6f6fb;padding:6px 11px;min-height:34px;gap:10px}
+#pattern-sequence b {font-size:14px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-weight:600}
+#pattern-sequence span {color:var(--soft);font-size:12px}
+#patterns-panel #pattern-sequence button:hover {border-color:#bdb4ff}
+#patterns-panel #pattern-sequence button[aria-current] {background:#292541;color:white}
+#pattern-sequence [aria-current] span {color:#cec8f1}
+#pattern-tools p {font-size:13px;color:var(--soft);line-height:1.6;margin:2px 0}
+#patterns-panel :is(button,input,select) {font-size:inherit;min-height:38px;min-width:0;max-width:100%;padding:6px 12px}
+#patterns-panel :is(.pattern-pair,.pattern-edit,label,#pattern-diff>div) {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#patterns-panel label {color:var(--soft);flex-wrap:nowrap;min-width:0}
+#patterns-panel select {width:182px;text-overflow:ellipsis}
+#patterns-panel .pattern-pair button {color:#5342bd;background:var(--accent-light);border-color:transparent;gap:6px}
+#patterns-panel .pattern-pair button:hover {background:#e4dfff}
+#patterns-panel .pattern-pair button::before {content:"";border:5px solid transparent;border-left:8px solid currentColor;border-right:none}
+#pattern-right {margin-right:8px}
+#pattern-result {font-size:14px;font-weight:600}
+#pattern-diff {margin:10px 0 0;display:grid;gap:5px;max-height:30vh;overflow:auto;scrollbar-width:thin}
+#pattern-diff>div {background:#f6f6fb;border-radius:10px;padding:5px 7px 5px 13px}
+#pattern-diff strong {font-weight:600;color:#5141bf;margin-right:6px}
+#pattern-diff span {flex:1 1 230px;line-height:1.7}
+#pattern-diff button {font-size:13px;min-height:35px;flex-shrink:0}
+#pattern-tools {margin-top:5px}
+#pattern-tools summary {min-height:36px;font-size:13px;color:#5443c5}
+#pattern-tools summary::after {content:"";border:solid currentColor;border-width:0 1.5px 1.5px 0;width:6px;height:6px;transform:translateY(-2px) rotate(45deg)}
+#pattern-tools[open] summary::after {transform:translateY(2px) rotate(225deg)}
+#pattern-tools .pattern-edit {font-size:13px;padding:4px 0}
+#pattern-name {width:172px;border:1px solid var(--line);border-radius:8px}
+#pattern-rename {background:var(--ink);color:white}
+#pattern-rename:hover:not(:disabled) {background:#383951}
+#pattern-hint,#pattern-status {color:#286d67;font-size:13px;line-height:1.65}
+#pattern-hint {color:#8c4e03}
+@container (max-width:930px) {
+  #pattern-result {flex-basis:100%}
+  #pattern-right {margin-right:0}
+}
+@container (max-width:690px) {
+  #patterns-panel .pattern-pair {display:grid;grid-template-columns:minmax(0,1fr) auto;font-size:13px}
+  #patterns-panel select {width:100%;flex:1}
+  #pattern-result {grid-column:1/-1;font-size:13px}
+  #pattern-members {flex-basis:100%}
+  #pattern-name {flex:1 1 52%}
+}
+@container (max-width:525px) {
+  #patterns-panel :is(button,select,input) {min-height:41px;padding:5px 7px}
+  #pattern-diff>div {padding:8px;font-size:13px}
+  #pattern-diff span {flex:1 1 67%}
+  #pattern-diff button {flex:1 1 45%}
+  #pattern-tools button {flex:auto}
+}
+@media(max-width:620px) {#patterns-panel {padding:10px}}

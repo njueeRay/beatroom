@@ -1,7 +1,7 @@
 'use strict';
 
 // Bounds are recording seconds. Beat references are suggestions after a score edit.
-function createPhrases({load, save, snapshot, apply}) {
+function createPhrases({load, save, snapshot, apply, changed}) {
   const panel = get('phrase-panel');
   const field = id => get('phrase-' + id);
   const kinds = ['前奏', '主歌', '预副歌', '副歌', '间奏', '桥段', '尾奏', 'A', 'B'];
@@ -230,6 +230,7 @@ function createPhrases({load, save, snapshot, apply}) {
     }
     data = next;
     renderSaved();
+    changed();
     return true;
   }
   function store(section, copy = false) {
@@ -251,12 +252,7 @@ function createPhrases({load, save, snapshot, apply}) {
         anchors:unchanged ? old.anchors : references(item)});
     }
     const next = {...data, [key]:[...list.filter(row => row !== old), item]};
-    if (section) {
-      next.clips = data.clips.map(row => {
-        if (contains(item, row.start)) return {...row, sectionId:item.id};
-        return row.sectionId === item.id ? {...row, sectionId:null} : row;
-      });
-    }
+    if (section) next.clips = linkClips(item);
     if (!commit(next)) return;
     editing = item;
     field('name').value = name;
@@ -433,5 +429,16 @@ function createPhrases({load, save, snapshot, apply}) {
     showFine(false);
     renderSelection();
   }
-  return {init, refresh, range, fromBookmark};
+  function linkClips(item) {
+    return data.clips.map(row => {
+      if (contains(item, row.start)) return {...row, sectionId:item.id};
+      return row.sectionId === item.id ? {...row, sectionId:null} : row;
+    });
+  }
+  function addSection({start, end, name}) {
+    const item = {id:crypto.randomUUID(), start, end, name};
+    return commit({sections:[...data.sections,item], clips:linkClips(item)});
+  }
+  const sections = () => data.sections.map(row => ({...row})).sort(byTime);
+  return {init, refresh, range, fromBookmark, sections, addSection};
 }

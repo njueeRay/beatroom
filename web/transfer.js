@@ -10,7 +10,8 @@
   function shown() {
     const practice = external?.practice ?? preview?.practice;
     const phrases = practice?.phrases ?? preview?.practice?.phrases;
-    return {practice:phrases ? {...practice,phrases} : practice, stems:external?.stems ?? preview?.stems};
+    const memory = practice?.memory ?? preview?.practice?.memory;
+    return {practice:practice ? {...practice, phrases, memory} : practice, stems:external?.stems ?? preview?.stems};
   }
   const bytes = n => n < 1024 ** 2 ? Math.ceil(n / 1024) + ' KiB' :
     n < 1024 ** 3 ? (n / 1024 ** 2).toFixed(1) + ' MiB' : (n / 1024 ** 3).toFixed(1) + ' GiB';
@@ -94,7 +95,8 @@
       p.loop ? '循环 ' + clock(p.range.start) + '–' + clock(p.range.end) : '未循环',
       p.countIn ? '开启预备拍' : '', p.gridView ? '方格谱' : '五线谱',
       (p.bookmarks?.length || 0) + ' 个书签',
-      p.phrases ? p.phrases.sections.length + ' 个段落 · ' + p.phrases.clips.length + ' 个片段' : ''
+      p.phrases ? p.phrases.sections.length + ' 个段落 · ' + p.phrases.clips.length + ' 个片段' : '',
+      p.memory ? '含背谱练习记录' : ''
     ].filter(Boolean).join(' · ') + settings;
   }
 
@@ -131,7 +133,9 @@
     const state = shown();
     const origin = external && state.practice?.phrases ?
       (external.practice?.phrases ? ' · 使用附加文件中的片段' : ' · 保留备份中的片段') : '';
-    $('resume').textContent = (external ? '已附加旧进度 · ' : '') + describe(state) + origin;
+    const memory = external && state.practice?.memory ?
+      (external.practice?.memory ? ' · 使用附加文件中的背谱记录' : ' · 保留备份中的背谱记录') : '';
+    $('resume').textContent = (external ? '已附加旧进度 · ' : '') + describe(state) + origin + memory;
     $('apply').hidden = !state.stems;
     $('preference').textContent = '将此浏览器的所有歌曲切换为「' + pref(state.stems) + '」';
     $('stems').checked = false;
@@ -201,7 +205,7 @@
     showState();
     if (!file) return update();
     work('正在核对旧版进度…', async () => {
-      if (file.size > 256 * 1024) throw new Error('进度文件过大。');
+      if (file.size > 4 * 1024 * 1024) throw new Error('进度文件过大。');
       let old;
       try { old = JSON.parse(await file.text()); }
       catch { throw new Error('进度文件应为 JSON。'); }

@@ -5,8 +5,14 @@ function createWorkshop() {
   let ready = false;
   let loaded;
   const host = get('workshop');
-  const controls = [...host.querySelectorAll('button[aria-controls]')];
-  const phrases = createPhrases({load, save, snapshot, apply});
+  const controls = [...host.querySelectorAll('.workshop-bar button[aria-controls]')];
+  const phrases = createPhrases({load, save, snapshot, apply, changed:() => memory.refresh()});
+  // The transport and saved clips must remain usable during a partial static update.
+  const available = [typeof createPatterns,typeof createLayers,typeof createSections,typeof createSongMemory]
+    .every(type => type === 'function');
+  const noop = () => {};
+  const memory = available ? createSongMemory({phrases, manual:() => display(get('show-phrases'))}) :
+    {init:noop, refresh:noop, editing:noop, position:noop, bar:bar=>bar, events:events=>events};
   const bridge = createDrillBridge({pause, range: () => phrases.range() ?? (loop ? selectedLoop() : null)});
 
   function load() {
@@ -74,6 +80,7 @@ function createWorkshop() {
       '循环  ' + seconds(start) + ' – ' + seconds(end) + ' 秒' : '先选一句，或直接从当前小节开始';
     phrases.refresh();
     bridge.refresh();
+    memory.refresh();
   }
 
   function display(target) {
@@ -89,6 +96,11 @@ function createWorkshop() {
     host.hidden = false;
     phrases.init();
     bridge.init();
+    if (available) memory.init();
+    else {
+      get('show-memory').disabled = true;
+      showMessage('背谱组件加载不完整，请刷新重试。其他练习可继续。');
+    }
     ready = true;
     for (const button of controls) {
       button.onclick = () => display(button.getAttribute('aria-expanded') === 'false' ? button : null);
@@ -104,5 +116,5 @@ function createWorkshop() {
     });
     refresh();
   }
-  return {init, refresh, fromBookmark:phrases.fromBookmark};
+  return {init, refresh, memory, fromBookmark:phrases.fromBookmark};
 }

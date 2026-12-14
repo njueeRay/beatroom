@@ -99,6 +99,7 @@ function createRounds() {
   }
 
   function seek(time) {
+    if (audition && Math.abs(audition.start - time) > GUARD) audition = null;
     if (session) eligible = Math.abs(session.range.start - time) <= GUARD;
   }
 
@@ -175,6 +176,24 @@ function createRounds() {
     if (audio.paused) requestPlay();
     sync();
     return true;
+  }
+
+  function listen(start, end) {
+    if (play.disabled || !validRange({start,end})) return;
+    exit();
+    coach.exitLesson();
+    coach.stopAudio();
+    loop = true;
+    audition = exactLoop = {start,end};
+    alignLoopSelectors(exactLoop);
+    jump(start);
+    updateLoopUI();
+    coach.activateDemo();
+    if (transition) {
+      transition.resume = true;
+      transition.withCount = false;
+      updatePlay();
+    } else requestPlay();
   }
 
   function cue(mode) {
@@ -282,5 +301,5 @@ function createRounds() {
     sync();
   }
 
-  return {init, sync, seek, trackChanged, wrap, exit, practiceState, monitor, applyMonitor};
+  return {init, sync, seek, trackChanged, wrap, listen, exit, practiceState, monitor, applyMonitor};
 }

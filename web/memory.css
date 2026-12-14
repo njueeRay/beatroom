@@ -1,0 +1,74 @@
+/* The score and pulse share one transport and one count-in overlay. */
+.memory-nav {display:flex;gap:5px;padding:10px 16px 0;flex-wrap:wrap}
+.memory-nav button {height:33px;padding:0 14px;border:0;border-radius:7px;font-size:14px;color:var(--soft)}
+.memory-nav button:hover {color:var(--accent)}
+.memory-nav button[aria-expanded=true] {font-weight:650}
+#recall-panel {padding:14px 18px 18px;display:grid;gap:14px}
+#recall-panel>div,#recall-modes {display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+#recall-panel :is(select,button) {min-height:36px;border-radius:9px;padding:0 13px;font-size:14px;max-width:100%}
+#recall-panel select {text-overflow:ellipsis;width:min(230px,100%)}
+#recall-panel label,#recall-hint {font-size:13px;color:var(--soft)}
+#recall-panel label {display:flex;align-items:center;gap:6px;margin-left:5px}
+#recall-panel input {accent-color:var(--accent);margin:0}
+#recall-panel button[aria-pressed=true] {background:#292541;color:#fff;border-color:#292541}
+#recall-start {background:var(--accent);color:white;border-color:var(--accent)}
+#recall-start:hover {background:#5241cf}
+.studio .sheet-tools button#restore-layer {flex:none;height:29px;width:auto;padding:0 10px;background:#fff2d8;border:1px solid #f5ddae;color:#8c4e03;font-size:12px}
+.sheet-tools:has(#restore-layer:not([hidden])) {flex-wrap:wrap}
+.sheet-tools:has(#restore-layer:not([hidden])) #position {flex:none}
+body.recalling:not(.focused) .music {height:clamp(405px,calc(100dvh - 525px),800px)}
+body.recalling #practice-rail {height:auto}
+body.recalling #practice-rail .coach-box {grid-row:auto}
+body.recalling #start-lesson {display:none}
+body.recalling :is(#score,#score-note,.lyric-box,.view-switch,#display,#legend) {display:none}
+body.recalling .sheet-tools #focus {margin-left:auto}
+body.recalling .music-foot {justify-content:flex-end}
+#recall-stage {
+  background:radial-gradient(ellipse at 50% 116%,#433775 0,transparent 62%),#201e36;
+  color:#faf9ff;display:flex;flex-flow:column;flex:1;min-width:0;overflow:auto;
+  padding:clamp(14px,2vw,28px);gap:12px;isolation:isolate;
+}
+#recall-stage header,#recall-stage footer {display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+#recall-stage header {font-size:14px;color:#c8c2ee;justify-content:space-between}
+#recall-level {display:flex;align-items:center;gap:9px}
+#recall-level::before {content:"";background:#ffc56b;border-radius:50%;width:7px;height:7px}
+#recall-next {font-weight:600;color:#ffcf84;overflow-wrap:anywhere}
+.recall-center {text-align:center;margin:auto 0;padding:15px 0;overflow-wrap:anywhere}
+#recall-title {font-size:clamp(28px,3vw,50px);letter-spacing:.015em;line-height:1.35;text-wrap:balance}
+#recall-detail {font-size:clamp(16px,1.4vw,23px);color:#cec8f1;margin:12px auto 0;line-height:1.6;max-width:42em}
+#recall-measure {width:min(420px,100%);margin:auto;padding:10px;border-radius:12px;background:#fff;color:#1c2036}
+#recall-measure .grid {margin:0}
+#recall-measure .notation {display:block;width:100%;height:auto}
+#recall-pulse {display:flex;max-width:420px;justify-content:center;gap:9px;margin:26px auto 0}
+#recall-pulse i {flex:1;max-width:48px;height:7px;background:#726c92;border-radius:6px}
+#recall-pulse i.on {background:#ffbc63;box-shadow:0 0 20px #ffbc6361}
+#recall-stage footer {justify-content:center}
+#recall-stage footer button {height:38px;background:transparent;color:white;border:1px solid #7a749b;padding:0 15px;border-radius:9px}
+#recall-stage footer #recall-peek {background:#fff;color:#292541;border-color:transparent}
+#recall-stage footer button:hover,#recall-stage footer #recall-peek:hover {background:#e1daff;color:#292541}
+#recall-stage button:focus-visible {outline:3px solid #ffbc63;outline-offset:3px}
+@media(max-width:850px) {
+  #workshop-range {display:none}
+  .workshop-bar button {padding:0 7px}
+  .sheet-tools:has(#restore-layer:not([hidden])) h2 {display:none}
+}
+@media(max-width:620px) {
+  .workshop-bar button {padding:0 2px}
+  .workshop-bar .ui-icon {display:none}
+  .memory-nav {padding:9px 9px 0;gap:2px}
+  .memory-nav button {padding:0 6px;flex:1;font-size:13px}
+  #recall-panel {padding:12px}
+  #recall-panel :is(select,button) {padding:0 9px;font-size:13px}
+  #recall-modes {display:grid;grid-template-columns:1fr 1fr;flex:1 0 100%;gap:6px}
+  #recall-panel select {width:100%}
+  #recall-stage footer {gap:6px}
+  #recall-stage footer button {padding:0 8px;font-size:13px}
+  #recall-stage {padding:11px;gap:5px}
+  #recall-pulse {margin-top:18px}
+  body.recalling:not(.focused) .music {height:clamp(405px,54dvh,600px)}
+  #recall-stage header {font-size:12px}
+}
+@media(max-width:375px) {
+  .workshop-bar button,.memory-nav button {font-size:12px;padding:0 2px}
+  #recall-stage footer button {padding:0 5px;font-size:12px}
+}

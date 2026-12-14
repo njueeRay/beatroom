@@ -14,6 +14,10 @@
   <link rel="stylesheet" href="/phrases.css">
   <link rel="stylesheet" href="/rounds.css">
   <link rel="stylesheet" href="/bridge.css">
+  <link rel="stylesheet" href="/patterns.css">
+  <link rel="stylesheet" href="/layers.css">
+  <link rel="stylesheet" href="/sections.css">
+  <link rel="stylesheet" href="/memory.css">
   <script src="/shell.js" defer></script>
   <script src="/coach.js" defer></script>
   <script src="/studio.js" defer></script>
@@ -26,6 +30,10 @@
   <script src="/phrases.js" defer></script>
   <script src="/rounds.js" defer></script>
   <script src="/bridge.js" defer></script>
+  <script src="/patterns.js" defer></script>
+  <script src="/layers.js" defer></script>
+  <script src="/sections.js" defer></script>
+  <script src="/memory.js" defer></script>
   <script src="/workshop.js" defer></script>
   <script src="/app.js" defer></script>
 </head>
@@ -179,16 +187,46 @@
         <button id="show-phrases" data-icon="slice" aria-expanded="false" aria-controls="phrase-panel">选段保存</button>
         <button id="show-rounds" data-icon="rise" aria-expanded="false" aria-controls="rounds-panel">跟练与提速</button>
         <button id="show-bridge" data-icon="drumstick" aria-expanded="false" aria-controls="bridge-panel">拆练动作</button>
+        <button id="show-memory" data-icon="memory" aria-expanded="false" aria-controls="memory-panel">背谱练习</button>
         <span id="workshop-range"></span>
       </div>
       <div id="phrase-panel" hidden></div>
       <div id="rounds-panel" hidden></div>
       <div id="bridge-panel" hidden></div>
+      <div id="memory-panel" hidden>
+        <div class="memory-nav" role="group" aria-label="背谱练习">
+          <button id="show-patterns" aria-controls="patterns-panel" aria-expanded="true">找规律</button>
+          <button id="show-layers" aria-controls="layers-panel" aria-expanded="false">简化谱</button>
+          <button id="show-sections" aria-controls="sections-panel" aria-expanded="false">分段建议</button>
+          <button id="show-recall" aria-controls="recall-panel" aria-expanded="false">试着背</button>
+        </div>
+        <div id="patterns-panel"></div>
+        <div id="layers-panel" hidden></div>
+        <div id="sections-panel" hidden></div>
+        <div id="recall-panel" hidden>
+          <div>
+            <div id="recall-modes" role="group" aria-label="谱面提示">
+              <button data-recall="full" aria-pressed="true">全谱</button>
+              <button data-recall="pattern" aria-pressed="false">鼓型与变化</button>
+              <button data-recall="text" aria-pressed="false">段落与歌词</button>
+              <button data-recall="blind" aria-pressed="false">隐谱</button>
+            </div>
+            <label><input id="recall-warning" type="checkbox"> 提前一小节提醒换段</label>
+          </div>
+          <div>
+            <select id="recall-entry" aria-label="从哪一段开始"></select>
+            <button id="recall-start">从这里连打</button>
+            <button id="recall-join">循环练衔接</button>
+            <span id="recall-hint"></span>
+          </div>
+        </div>
+      </div>
     </section>
     <div id="workspace">
       <section class="score-sheet music" aria-labelledby="score-heading">
         <header class="sheet-tools">
           <h2 id="score-heading">动态鼓谱</h2>
+          <button id="restore-layer" title="还原完整转录" hidden></button>
           <button id="position" aria-live="off" title="回到当前小节"></button>
           <div class="view-switch">
             <button id="staff-view" aria-pressed="true" data-icon="score">五线谱</button>
@@ -215,6 +253,22 @@
         </header>
         <div class="score-frame">
           <div id="score" aria-label="可交互的鼓谱"></div>
+          <section id="recall-stage" aria-label="背谱跟练" hidden>
+            <header><span id="recall-level"></span><span id="recall-next"></span></header>
+            <div class="recall-center">
+              <div id="recall-cue">
+                <strong id="recall-title" dir="auto"></strong>
+                <p id="recall-detail" dir="auto"></p>
+              </div>
+              <div id="recall-measure" hidden></div>
+              <div id="recall-pulse" aria-hidden="true"></div>
+            </div>
+            <footer>
+              <button id="recall-peek">看这一节</button>
+              <button id="recall-return" title="回到当前小节开头，播放不中断">回本节首拍</button>
+              <button id="recall-exit">恢复全谱</button>
+            </footer>
+          </section>
           <div id="counter" hidden role="status"><small>预备</small><b></b><div></div><button id="cancel-count">取消</button></div>
         </div>
         <div class="music-foot">
