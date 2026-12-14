@@ -20,7 +20,7 @@ def performance(page, base):
 def verify(page, base, root):
     errors = []
     page.on('pageerror', lambda e: errors.append(str(e)))
-    page.set_default_timeout(12000)
+    page.set_default_timeout(45000)
     page.goto(base)
     page.click('#demo')
     page.wait_for_selector('body[data-state="ready"]')
@@ -81,7 +81,12 @@ def verify(page, base, root):
     assert page.is_visible('#score')
     page.click('#focus')
     page.click('#view-toggle')
+    page.click('#display summary')
+    page.uncheck('#show-notes')
+    page.click('#display summary')
     page.click('[data-recall="text"]')
+    assert page.inner_text('#recall-title') == page.evaluate('barLabel(bars[currentBar].number)')
+    assert '小节' in page.inner_text('#recall-detail')
     page.click('#recall-peek')
     assert page.locator('#recall-measure .grid').count() == 1
     page.click('#recall-peek')

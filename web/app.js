@@ -427,6 +427,7 @@ function renderScore() {
   annotationNodes = new Map();
   activeLyricIds = [];
   get('now-lyric').hidden = true;
+  get('now-lyric').textContent = '';
   const visibleText = kind => printMode
     ? query.get(kind === 'lyric' ? 'lyrics' : 'notes') !== '0'
     : get(kind === 'lyric' ? 'show-lyrics' : 'show-notes').checked;
