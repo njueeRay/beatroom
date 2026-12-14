@@ -18,6 +18,9 @@
   <link rel="stylesheet" href="/layers.css">
   <link rel="stylesheet" href="/sections.css">
   <link rel="stylesheet" href="/memory.css">
+  <link rel="stylesheet" href="/revisions.css">
+  <link rel="stylesheet" href="/audition.css">
+  <link rel="stylesheet" href="/compare.css">
   <script src="/shell.js" defer></script>
   <script src="/coach.js" defer></script>
   <script src="/studio.js" defer></script>
@@ -35,6 +38,9 @@
   <script src="/sections.js" defer></script>
   <script src="/memory.js" defer></script>
   <script src="/workshop.js" defer></script>
+  <script src="/revisions.js" defer></script>
+  <script src="/audition.js" defer></script>
+  <script src="/compare.js" defer></script>
   <script src="/app.js" defer></script>
 </head>
 <body data-state="loading">
@@ -101,7 +107,25 @@
       <p id="message" role="status" hidden></p>
     </section>
     <div class="tool-panels">
+      <section id="revisions-panel" aria-label="谱面修订" hidden>
+        <div class="revision-line">
+          <strong id="revision-label"></strong>
+          <button id="revision-undo" title="撤销 (Ctrl+Z)" disabled>撤销</button>
+          <button id="revision-redo" title="重做 (Ctrl+Shift+Z)" disabled>重做</button>
+          <button id="revision-history" aria-expanded="false" aria-controls="revision-versions">修订历史</button>
+          <button id="revision-copy">另存副本</button>
+        </div>
+        <div id="revision-feedback" role="status"></div>
+        <div id="revision-conflict" hidden></div>
+        <div id="revision-recovery" hidden></div>
+        <div id="revision-versions" hidden>
+          <label>与当前谱对照 <select id="revision-select"></select></label>
+          <p id="revision-diff" aria-live="polite"></p>
+          <button id="revision-restore" disabled>恢复为草稿</button>
+        </div>
+      </section>
       <section id="review-panel" class="edit-panel" aria-label="审校鼓谱" hidden>
+        <div id="audition-panel"></div>
         <h3>待核点</h3>
         <form id="review-form" class="edit-fields">
           <label>位置（秒） <input id="review-time" type="number" min="0" step="0.001" required></label>
@@ -118,6 +142,8 @@
             <button id="regroup-apply" type="button">应用分组</button>
           </div>
         </div>
+        <button id="compare-toggle" type="button" aria-controls="compare-panel" aria-expanded="false">与重新识别的谱对照</button>
+        <div id="compare-panel" hidden></div>
         <div class="edit-footer">
           <p id="review-status" role="status"></p>
           <div class="score-actions">

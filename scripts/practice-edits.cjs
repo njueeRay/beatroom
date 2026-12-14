@@ -209,6 +209,9 @@ function saveEdits(file, input, timeline) {
       fs.mkdirSync(path.dirname(backup), {recursive: true});
       // Publish the previous complete file atomically before replacing it.
       if (!fs.existsSync(backup)) fs.linkSync(file, backup);
+      else if (!fs.lstatSync(backup).isFile() || !fs.readFileSync(backup).equals(fs.readFileSync(file))) {
+        throw new EditError(503, '修订备份与当前版本不一致。原文件已保留，请先另存副本。');
+      }
     }
     fs.renameSync(temporaryFile, file);
     return saved;

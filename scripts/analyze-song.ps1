@@ -3,6 +3,7 @@ param(
     [Parameter(Mandatory)][string]$AudioPath,
     [ValidateRange(0,65535)][int]$Port = 0,
     [switch]$ReportStages,
+    [switch]$Reanalysis,
     [string]$OutputDirectory,
     [int]$OwnerPid
 )
@@ -25,6 +26,7 @@ $projects = Join-Path $root 'data'
 $null = New-Item -Path $projects -ItemType Directory -Force
 $target = Join-Path $projects $hash
 $standalone = !$OutputDirectory
+if ($Reanalysis -and $standalone) { throw '重分析必须指定独立的输出目录。' }
 if ($standalone) {
     $null = & node (Join-Path $PSScriptRoot 'diagnostics.cjs')
     if ($LASTEXITCODE -ne 0) { throw '分析环境未就绪，请先运行 node scripts/diagnostics.cjs 检查。' }
@@ -72,7 +74,7 @@ try {
 $server = $timing = $null
 try {
     Assert-Running
-    if (Test-Path -LiteralPath $target) { throw '已有同一内容的项目，未做覆盖。' }
+    if (!$Reanalysis -and (Test-Path -LiteralPath $target)) { throw '已有同一内容的项目，未做覆盖。' }
     if (Test-Path -LiteralPath $destination) { throw '临时输出目录必须为新目录。' }
     $null = New-Item -Path $destination -ItemType Directory
     # DrumLab writes workdir next to app.py. Keep both the selected engine

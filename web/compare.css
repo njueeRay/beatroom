@@ -1,0 +1,28 @@
+#compare-toggle {margin:4px 0}
+#compare-panel {container-type:inline-size;min-width:0;padding:14px;margin:6px 0 14px;border-radius:12px;background:#f6f6fb;overflow-wrap:anywhere}
+#compare-panel :is(select,button) {min-height:38px;max-width:100%;min-width:0;font-size:13px}
+#compare-panel p {font-size:13px;line-height:1.6;margin:0}
+#compare-panel p:not(:empty):not(.compare-row>p) {margin-top:6px}
+#compare-panel .compare-row {display:flex;flex-wrap:wrap;align-items:center;gap:7px}
+#compare-panel .compare-row>p {flex:1 1 190px}
+#compare-panel #compare-error, #compare-panel #compare-reason {color:#88420b}
+#compare-panel #compare-result {color:#5040bd}
+#compare-panel #compare-source {margin-bottom:12px}
+#compare-detail {padding:10px 0 0}
+#compare-place {margin-right:auto;font-size:14px}
+#compare-count {font-size:13px;color:var(--soft)}
+#compare-panel .compare-pair {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:8px 0}
+#compare-panel .compare-pair button {justify-content:flex-start;text-align:left;white-space:normal;flex-wrap:wrap;gap:5px 14px;min-height:54px}
+#compare-panel .compare-pair button[aria-pressed=true] {border-color:#8273e8;background:#ece9ff}
+#compare-panel .compare-pair b {color:#5040bd}
+#compare-panel .compare-pair b::before {content:'';display:inline-block;border:5px solid transparent;border-left:8px solid currentColor;vertical-align:middle;margin:0 2px 2px 0}
+#compare-panel #compare-apply {color:var(--accent);border-color:#bcaffc}
+@container (max-width:520px) {
+  #compare-panel :is(select,button) {min-height:42px;padding:6px 9px}
+  #compare-panel .compare-pair {grid-template-columns:minmax(0,1fr)}
+  #compare-panel .compare-row>p, #compare-place {flex-basis:100%}
+  #compare-panel .compare-row>button {flex:1 1 auto}
+  #compare-select {order:3}
+  #compare-select, #compare-filter {width:100%}
+}
+@media(max-width:620px) {#compare-panel {padding:10px}}

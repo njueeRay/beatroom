@@ -10,6 +10,8 @@ const {installDemo} = require('./demo.cjs');
 const {diagnose} = require('./diagnostics.cjs');
 const {createCatalog} = require('./catalog.cjs');
 const {createTransfer} = require('./transfer.cjs');
+const {createReanalysis} = require('./reanalysis.cjs');
+const {handleRevisions} = require('./revisions.cjs');
 
 const root = path.resolve(__dirname, '..');
 const sampleId = '9ed241644c86c0422f8e308051b17894ec3f42d9e7e234b43e167f88fe46ca85';
@@ -21,7 +23,9 @@ if (!projectIdPattern.test(defaultProjectId) || !Number.isInteger(port) || port 
 
 const webDir = path.join(root, 'web');
 const importer = createImporter(root, sampleId, port);
+const reanalysis = createReanalysis(root, importer);
 const catalog = createCatalog(root, {sampleId, busy: async id => {
+  if (reanalysis.busy(id)) return true;
   const job = await importer.status();
   return job && !['done','failed','cancelled'].includes(job.phase) && (!job.projectId || job.projectId === id);
 }});
@@ -213,6 +217,12 @@ async function handleRequest(req, res) {
 
 async function handleProject(req, res, url, query, context) {
   const {projectId, projectDir, editFile, readJson, project, title, artist} = context;
+  if (url === '/api/reanalysis' || url === '/api/reanalysis/cancel') {
+    return reanalysis.handle(req, res, url, query, context, sendJson);
+  }
+  if (['/api/revisions', '/api/revisions/validate', '/api/revisions/copy'].includes(url)) {
+    return handleRevisions(req, res, url, context, expectedHost, sendJson);
+  }
   if (req.method === 'PUT' && url === '/api/edits') {
     try {
       const request = await readEditRequest(req, expectedHost);
