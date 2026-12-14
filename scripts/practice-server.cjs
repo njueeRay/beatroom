@@ -5,7 +5,11 @@ const {EditError, backupPath, loadEdits, readEditRequest, saveEdits} = require('
 const {buildMidi, buildMusicXml} = require('./score-export.cjs');
 const {buildPdf} = require('./practice-pdf.cjs');
 const {createImporter, projectIdPattern} = require('./practice-import.cjs');
-const {getWaveform} = require('./practice-waveform.cjs');
+const {getWaveform, readLayout} = require('./practice-waveform.cjs');
+const {installDemo} = require('./demo.cjs');
+const {diagnose} = require('./diagnostics.cjs');
+const {createCatalog} = require('./catalog.cjs');
+const {createTransfer} = require('./transfer.cjs');
 
 const root = path.resolve(__dirname, '..');
 const sampleId = '9ed241644c86c0422f8e308051b17894ec3f42d9e7e234b43e167f88fe46ca85';
@@ -17,6 +21,11 @@ if (!projectIdPattern.test(defaultProjectId) || !Number.isInteger(port) || port 
 
 const webDir = path.join(root, 'web');
 const importer = createImporter(root, sampleId, port);
+const catalog = createCatalog(root, {sampleId, busy: async id => {
+  const job = await importer.status();
+  return job && !['done','failed','cancelled'].includes(job.phase) && (!job.projectId || job.projectId === id);
+}});
+const transfer = createTransfer(root);
 const customEditDir = process.env.DRUM_PRACTICE_EDIT_DIR;
 if (customEditDir && !path.isAbsolute(customEditDir)) {
   throw new Error('DRUM_PRACTICE_EDIT_DIR 必须是绝对路径。');
@@ -28,7 +37,7 @@ function getProject(projectId) {
   const editFile = path.join(customEditDir ? path.join(customEditDir, projectId) : projectDir, 'edits.json');
   const readJson = name => JSON.parse(fs.readFileSync(path.join(projectDir, name), 'utf8').replace(/^\uFEFF/, ''));
   const project = readJson('project.json');
-  const title = projectId === sampleId ? 'Sax, Rock, and Roll' : path.parse(project.sourceName).name;
+  const title = catalog.title(projectId, projectId === sampleId ? 'Sax, Rock, and Roll' : path.parse(project.sourceName).name);
   return {projectId, projectDir, editFile, readJson, project, title, artist: projectId === sampleId ? 'Kevin MacLeod' : ''};
 }
 
@@ -137,6 +146,9 @@ async function exportScore(req, res, format, query, context) {
 }
 
 async function handleRequest(req, res) {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Content-Security-Policy', "frame-ancestors 'none'");
+  res.setHeader('Referrer-Policy', 'no-referrer');
   const [url, search] = (req.url || '/').split('?', 2);
   const query = new URLSearchParams(search);
   const privateRoute = url.startsWith('/api/') || url.startsWith('/audio/');
@@ -145,10 +157,27 @@ async function handleRequest(req, res) {
     return sendJson(res, 403, {error: '请从本机练习页发起请求。'});
   }
   if (privateRoute) res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+  if (url.startsWith('/api/catalog/')) return catalog.handle(req, res, url, query, sendJson);
+  if (url.startsWith('/api/transfer/')) return transfer.handle(req, res, url, query, sendJson);
+  if (url === '/api/diagnostics' && req.method === 'GET') return sendJson(res, 200, await diagnose(root));
+  if (url === '/api/demo' && req.method === 'POST') {
+    req.resume();
+    const projectId = await installDemo(root);
+    await catalog.restore(projectId);
+    return sendJson(res, 200, {projectId});
+  }
+  if (url === '/api/import/cancel' && req.method === 'POST') {
+    req.resume();
+    try { return sendJson(res, 200, {job: await importer.cancel(query.get('id'))}); }
+    catch (error) {
+      if (error.status !== 409) throw error;
+      return sendJson(res, 409, {error: error.message});
+    }
+  }
   if (url === '/api/import' || url === '/api/library') {
     if (url === '/api/import' && req.method === 'POST') return importer.upload(req, (status, value) => sendJson(res, status, value));
     if (req.method === 'GET') return sendJson(res, 200, url === '/api/library'
-      ? {projects: await importer.list(), defaultProjectId} : {job: await importer.status()});
+      ? {projects: await catalog.decorate(await importer.list()), defaultProjectId} : {job: await importer.status()});
     return sendJson(res, 405, {error: '这个地址不支持该请求方式。'});
   }
   if (privateRoute) {
@@ -156,6 +185,10 @@ async function handleRequest(req, res) {
     if (query.getAll('song').length > 1 || !projectIdPattern.test(projectId)) {
       req.resume();
       return sendJson(res, 400, {error: '无效的歌曲项目编号。'});
+    }
+    if (catalog.isTrashed(projectId)) {
+      req.resume();
+      return sendJson(res, 404, {error: '这首歌在回收区，可以在曲库恢复。'});
     }
     let context;
     try { context = getProject(projectId); }
@@ -166,7 +199,11 @@ async function handleRequest(req, res) {
     return handleProject(req, res, url, query, context);
   }
   if (req.method !== 'GET' && req.method !== 'HEAD') return sendJson(res, 405, {error: '这个地址不支持该请求方式。'});
-  const filename = url === '/' ? 'index.html' : url.slice(1);
+  const index = url === '/' || url === '/index.html';
+  const home = index && !query.has('song') && !query.has('print') &&
+    (query.has('home') || query.has('demo') || !process.argv[2] || catalog.isTrashed(defaultProjectId) ||
+     !fs.existsSync(path.join(root, 'data', defaultProjectId, 'project.json')));
+  const filename = home ? 'start.html' : index ? 'index.html' : url.slice(1);
   const mime = webTypes[path.extname(filename)];
   if (mime && /^[a-z0-9._-]+$/i.test(filename)) {
     return sendFile(req, res, path.join(webDir, filename), `${mime}; charset=utf-8`);
@@ -225,8 +262,20 @@ async function handleProject(req, res, url, query, context) {
       }
       const suffix = query.has('song') ? `?song=${projectId}` : '';
       const tracks = {original: `/audio/input.wav${suffix}`, drums: `/audio/drums.wav${suffix}`, backing: `/audio/drumless.wav${suffix}`};
+      await Promise.all(Object.entries(tracks).map(async ([key, src]) => {
+        const file = path.join(projectDir, path.basename(src.split('?')[0]));
+        let handle;
+        try {
+          const stat = await fs.promises.lstat(file);
+          if (!stat.isFile()) throw new Error();
+          handle = await fs.promises.open(file);
+          const {frames, sampleRate} = await readLayout(handle, stat.size);
+          if (!sampleRate || Math.abs(frames / sampleRate - project.durationSeconds) > 0.1) delete tracks[key];
+        } catch { delete tracks[key]; }
+        finally { await handle?.close(); }
+      }));
       return sendJson(res, 200, {
-        title, artist,
+        title, artist, demo: project.demo === true,
         projectId, durationSeconds: project.durationSeconds, estimatedBpm: project.estimatedBpm,
         timeline, events: readJson('events.json').events, tracks, edits,
         annotationSchemaVersion: 1, reviewSchemaVersion: 1, stickingSchemaVersion: 1,

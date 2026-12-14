@@ -1,6 +1,8 @@
 # 依赖与素材说明
 
-本仓库不包含下列分析引擎、模型、音频、分轨或第三方谱面。不同依赖与权重需要分别核对授权。
+《夜航》由本项目的合成器在本机生成。电钢琴、贝斯、鼓声与练习提示来自同一份原创编排，不加载第三方采样。首页的军鼓和城市插画由页面内的矢量图形构成。文档中的两幅截图仅展示该示范和实际跟练界面。
+
+本仓库不包含下列分析引擎、模型、第三方录音、分轨或第三方谱面。不同依赖与权重需要分别核对授权。
 
 - [DrumLab](https://github.com/DomekRomek/DrumLab) 是独立调用的分析服务，参考版本的入口带有 AGPL-3.0-or-later 标识。有关许可请查看其 [上游说明](https://github.com/DomekRomek/DrumLab/blob/32d2a56a70bfcf7dfe1d1ef6782daa0790d5edbf/LICENSE.md)。
 - [Demucs](https://github.com/facebookresearch/demucs) 用于音源分离。[ADTOF-pytorch](https://github.com/xavriley/ADTOF-pytorch) 用于鼓击候选识别。[Beat This](https://github.com/CPJKU/beat_this) 用于节拍与小节首拍定位。仓库没有代为授予任何模型的再分发权。

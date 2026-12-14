@@ -28,4 +28,5 @@ jobs:
           done
           python -m compileall -q scripts tests
       - name: Run isolated service tests
-        run: node --test tests/service/studio.test.cjs
+        shell: bash
+        run: node --test tests/service/*.test.cjs

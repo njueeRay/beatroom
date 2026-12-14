@@ -39,7 +39,7 @@
   const link = (key, id, href, logo, text) => `<a id="${id}" href="${href}" ${key===page?'aria-current="page"':''}>${icon(logo)}${text}</a>`;
   const mark = `<svg width="34" height="34" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="11" fill="#6555df"/><path d="M7.4 19v3m5.3-9v12M18 8.5v19m5.3-16v12m5.3-9v3" transform="translate(3 0) skewX(-10)" stroke="white" stroke-linecap="round" stroke-width="3.1"/></svg>`;
   nav.innerHTML = `<div class="shell room-bar">
-    <a class="room-brand" href="/library.html" aria-label="Beatroom 曲库">${mark}<span>Beatroom</span></a>
+    <a class="room-brand" href="/?home=1" aria-label="Beatroom 首页">${mark}<span>Beatroom</span></a>
     <nav aria-label="练习模式">${link('song','drill-song-link','/'+suffix,'score','歌曲跟练')}${link('drills','drills-link','/drills.html'+suffix,'drills','基本功')}${link('library','library-link','/library.html','library','我的曲库')}</nav>
     <a id="nav-import" href="${page==='library'?'#import-file':'/library.html#import'}" aria-label="导入歌曲">${icon('plus')}<span>导入歌曲</span></a>
   </div>`;

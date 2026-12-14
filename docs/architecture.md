@@ -4,10 +4,13 @@
 
 | 入口 | 职责 |
 | --- | --- |
+| `web/start.*`、`scripts/demo.cjs` | 首练入口和示范曲合成，按用户请求在工作线程内生成 |
 | `web/index.html`、`app.js`、`studio.js`、`coach.js` | 播放、编辑、时间同步、预备拍和分步练习 |
 | `web/library.*`、`web/drills.*`、`web/drill-library.js` | 曲库、导入、基本功与示范 |
 | `scripts/practice-server.cjs`、`practice-import.cjs` | 本机请求、任务状态、分段读取、项目完整性检查 |
-| `scripts/analyze-song.ps1`、`build-timeline.py` | 外部模型调用和逐拍时间轴 |
+| `scripts/diagnostics.cjs`、`analyze-song.ps1`、`build-timeline.py` | 本机能力、外部模型调用和逐拍时间轴 |
+| `scripts/catalog.cjs`、`practice-waveform.cjs` | 曲目属性、回收、WAV 布局与下载 |
+| `scripts/transfer.cjs`、`export-legacy.cjs`、`web/transfer.*`、`web/legacy.html` | 按曲目流式备份、校验、恢复到独立副本和主动导出旧进度 |
 | `scripts/practice-edits.cjs`、`score-export.cjs`、`practice-pdf.cjs` | 校验、修订、备份、谱面与演奏文件 |
 | `tests/service/` | 无歌曲依赖的隔离集成测试 |
 
@@ -16,7 +19,13 @@
 | 请求 | 结果 |
 | --- | --- |
 | GET `/api/library` | 已完成项目与默认项目 ID |
+| POST `/api/demo` | 建立或恢复合成曲，重入时保留现有修订 |
+| GET `/api/diagnostics` | 检查本机分析、存储和 PDF 能力，独立报告可选项 |
 | POST、GET `/api/import` | 提交音频字节、读取导入阶段 |
+| POST `/api/import/cancel?id=…` | 仅取消对应编号的当前任务 |
+| GET `/api/catalog/{overview,tracks,download}`、POST `/api/catalog/edit` | 目录视图、分轨、显示名、收藏或回收状态 |
+| POST `/api/transfer/export`、GET `/api/transfer/download` | 准备备份，凭短时单次凭据流式下载 |
+| POST `/api/transfer/{inspect,state,restore}` | 校验预览、旧进度检查、复核后恢复 |
 | GET `/api/project`、`/api/waveform` | 谱面和音轨描述、原曲峰值概览 |
 | GET `/audio/{file}` | 音频分段读取 |
 | PUT `/api/edits` | 按修订号保存，冲突时拒绝过期写入 |

@@ -50,7 +50,7 @@ async function readLayout(file, size) {
       if (!channels || channels > 32 || !stride || stride !== channels * bits / 8) {
         throw new Error('WAV 声道或帧宽无效');
       }
-      layout = {stride, width: bits / 8, read: sampleReader(fmt.readUInt16LE(0), bits)};
+      layout = {stride, sampleRate: fmt.readUInt32LE(4), width: bits / 8, read: sampleReader(fmt.readUInt16LE(0), bits)};
     }
     if (name === 'data' && layout && length && length % layout.stride === 0) {
       return {...layout, start: position, frames: length / layout.stride};
@@ -106,4 +106,4 @@ async function getWaveform(filename) {
   return pending;
 }
 
-module.exports = {getWaveform};
+module.exports = {getWaveform, readLayout};

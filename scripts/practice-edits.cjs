@@ -139,6 +139,21 @@ function validateEdits(input, timeline) {
   return {events, bars, annotations, reviewMarkers, sticking};
 }
 
+// An analysis must also be editable and portable. Bar zero may precede the first detected beat.
+function validateAnalysis(timeline, events, duration) {
+  const bars = timeline?.bars;
+  if (!Number.isFinite(duration) || duration <= 0 || !Number.isFinite(timeline?.durationSeconds) ||
+      Math.abs(timeline.durationSeconds - duration) >= 0.001 || !Array.isArray(bars) ||
+      ![0, 1].includes(bars[0]?.number) || bars.length > 5000 ||
+      !bars.every(bar => typeof bar?.timeSignature === 'string' &&
+        /^([1-9]|[12]\d|3[0-2])\/4$/.test(bar.timeSignature) && Array.isArray(bar.beats) &&
+        bar.beats.length <= 32 && (bar.number === 0 || bar.beats[0] === bar.start)) ||
+      !events || !instruments.every(key => Array.isArray(events[key]) && events[key].length <= 50000)) {
+    invalid('时间轴、拍号或鼓点数据不完整。');
+  }
+  validateEdits({revision: 0, bars, events}, timeline);
+}
+
 function backupPath(file, revision) {
   return path.join(path.dirname(file), 'revisions', `edits-r${revision}.json`);
 }
@@ -231,4 +246,4 @@ async function readEditRequest(req, expectedHost) {
   }
 }
 
-module.exports = {EditError, backupPath, loadEdits, readEditRequest, saveEdits};
+module.exports = {EditError, backupPath, loadEdits, readEditRequest, saveEdits, validateAnalysis, validateEdits};

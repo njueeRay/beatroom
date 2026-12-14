@@ -427,7 +427,7 @@ function renderScore() {
   const visibleText = kind => printMode
     ? query.get(kind === 'lyric' ? 'lyrics' : 'notes') !== '0'
     : get(kind === 'lyric' ? 'show-lyrics' : 'show-notes').checked;
-  const lyrics = draft.annotations.filter(item => item.kind === 'lyric');
+  const lyrics = draft.annotations.filter(item => item.kind === 'lyric' || project.demo && item.kind === 'note');
   let nextLyricTime = duration;
   lyricSpans = lyrics.map(item => ({ ...item }));
   for (let i = lyricSpans.length - 1; i >= 0; i--) {
@@ -663,9 +663,15 @@ function renderBookmarks() {
 
 function restorePractice() {
   let saved;
-  try { saved = JSON.parse(localStorage.getItem(practiceKey)); }
-  catch { return; }
-  if (!saved) return;
+  try {
+    const raw = localStorage.getItem(practiceKey);
+    if (raw === null) return;
+    saved = JSON.parse(raw);
+    if (!saved || typeof saved !== 'object' || Array.isArray(saved)) throw new Error();
+  } catch {
+    get('practice-status').textContent = '本机练习进度暂不可读，已按默认设置打开。';
+    return;
+  }
   bookmarks = Array.isArray(saved.bookmarks) ? saved.bookmarks.filter(item =>
     item && typeof item.name === 'string' && item.name.length <= 60 &&
     validPoint(item.start) && (item.end === null || validRange(item))
@@ -762,9 +768,8 @@ function seekAnnotation(time) {
 }
 
 function refreshLyrics(time) {
-  const next = get('show-lyrics').checked
-    ? lyricSpans.filter(item => item.start <= time && time < item.end)
-    : [];
+  const next = lyricSpans.filter(item => item.start <= time && time < item.end &&
+    get(item.kind === 'note' ? 'show-notes' : 'show-lyrics').checked);
   if (next.length === activeLyricIds.length && next.every((row, i) => row.id === activeLyricIds[i])) return;
   for (const id of activeLyricIds) annotationNodes.get(id)?.classList.remove('is-active');
   activeLyricIds = next.map(row => row.id);
@@ -783,12 +788,18 @@ function updatePlay() {
 
 function requestPlay() {
   audio.play().catch((error) => {
-    if (error.name !== 'AbortError') showMessage('无法播放这条音轨。请检查本地 WAV 文件。');
+    if (error.name === 'NotAllowedError') {
+      showMessage('浏览器阻止了声音。请允许本站播放声音，然后');
+      const retry = document.createElement('button');
+      retry.textContent = '重新播放';
+      retry.onclick = () => { showMessage(); requestPlay(); };
+      get('message').append(retry);
+    } else if (error.name !== 'AbortError') showMessage('无法播放这条音轨。请检查本地 WAV 文件。');
   });
 }
 
 function togglePlay() {
-  if (!project) return;
+  if (!project || play.disabled) return;
   if (coach.count.cancel()) return;
   coach.activateDemo();
   if (transition) { transition.resume = !transition.resume; transition.withCount=transition.resume; updatePlay(); return; }
@@ -1485,6 +1496,10 @@ async function init() {
   if (printMode) document.body.dataset.mode = 'print';
   try {
     const response = await fetch(`/api/project${songQuery}`, { cache: 'no-store' });
+    if (!printMode && [400,404].includes(response.status)) {
+      location.replace('/library.html?missing=1');
+      return;
+    }
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     project = await response.json();
     if (songQuery) get('drills-link').href = `/drills.html${songQuery}`;
@@ -1509,7 +1524,7 @@ async function init() {
     get('project-meta').textContent = [
       project.artist, clockText(duration), `${bars.length - Number(hasIntro)} 小节${hasIntro ? ' + 开头片段' : ''}`,
       Number.isFinite(estimated) && estimated > 0 ? `约 ${Math.round(estimated)} BPM` : '',
-      printMode ? '自动拍点' : '',
+      project.demo ? '本机合成示范' : printMode ? '自动拍点' : '',
       printMode ? `修订号 ${revision()}` : '',
     ].filter(Boolean).join(' · ');
     get('sample-credit').hidden = project.projectId !== '9ed241644c86c0422f8e308051b17894ec3f42d9e7e234b43e167f88fe46ca85';
@@ -1524,13 +1539,18 @@ async function init() {
       document.body.dataset.state = 'ready';
       return;
     }
+    get('song-backup').href = '/transfer.html?song=' + project.projectId;
+    if (project.demo) {
+      get('cue-title').textContent = '跟练提示';
+      get('score-note').textContent = '鼓谱与示范同源生成。先跟 1、3 拍踩底鼓，熟悉后切换去鼓伴奏。';
+    }
     seek.max = duration;
     get('total').textContent = clockText(duration);
     for (const select of [loopStart, loopEnd]) {
       select.replaceChildren(...bars.map(({ number }) => new Option(barLabel(number), number)));
     }
     tracks.forEach((button) => { button.disabled = !project.tracks[button.dataset.track]; });
-    play.disabled = seek.disabled = false;
+    play.disabled = seek.disabled = !Object.keys(project.tracks).length;
     coach.init();
     studio.init();
     bindOverlay();
@@ -1570,7 +1590,9 @@ async function init() {
     }
     const resume = restorePractice();
     bindBookmarks();
-    selectTrack(resume?.track ?? 'original');
+    const preferred = resume?.track ?? 'original';
+    selectTrack(project.tracks[preferred] ? preferred : Object.keys(project.tracks)[0]);
+    if (play.disabled) showMessage('未找到可用音轨。可以查看谱面，或从曲库恢复备份。');
     jump(resume?.time ?? studio.firstTime());
     if (!resume) {coach.selectPair(); updateLoopUI();}
     studio.reveal(true);
@@ -1579,7 +1601,11 @@ async function init() {
   } catch (error) {
     document.body.dataset.state = 'error';
     get('project-title').textContent = '项目无法打开';
-    showMessage(`读取失败（${error.message}）。请确认本地服务已打开正确的曲目目录。`);
+    showMessage(`读取失败（${error.message}）。请检查歌曲是否已移入回收区。`);
+    const back = document.createElement('a');
+    back.href = '/library.html';
+    back.textContent = '返回曲库';
+    get('project-meta').replaceChildren(back);
   }
 }
 

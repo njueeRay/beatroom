@@ -1,0 +1,23 @@
+name: 改善练习体验
+description: 从一次具体练习说起。
+title: "[建议] "
+body:
+  - type: textarea
+    id: when
+    attributes:
+      label: 哪个动作打断了练习
+      placeholder: 刚打完一小节加花，想直接接上下一小节的底鼓……
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: 怎样知道改动有用
+      description: 请写一个可重复的节奏例子和理想结果，避免上传私人歌曲或谱面。
+    validations:
+      required: true
+  - type: textarea
+    id: current
+    attributes:
+      label: 目前如何处理
+      description: 可以附上手脚配合、设备或屏幕大小等背景。
