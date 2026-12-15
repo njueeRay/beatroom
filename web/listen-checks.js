@@ -171,6 +171,8 @@ function createListeningGuide({listen, stop}) {
     </div>
     <p id="check-feedback" role="status"></p>`;
   get('audition-status').parentElement.before(host);
+  const clock = typeof createClockReview==='function' && typeof DrumClock!=='undefined'
+    ? createClockReview({listen,stop}) : null;
   const selector = host.querySelector('select');
   const feedback = get('check-feedback');
   const skipped = new Set();
@@ -188,6 +190,7 @@ function createListeningGuide({listen, stop}) {
     get('check-mark').disabled = draft.reviewMarkers.some(r=>r.time===active.time);
   }
   function refresh() {
+    clock?.refresh();
     const old = selector.value;
     tips = listeningChecks(draft.bars,draft.events).filter(t=>!skipped.has(key(t)));
     host.hidden = !tips.length;

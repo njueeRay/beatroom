@@ -10,7 +10,7 @@ const {randomUUID} = require('node:crypto');
 const {listeningChecks} = require('../web/listen-checks.js');
 const {basis} = require('./reference.cjs');
 
-const usage = 'song-review.cjs --port 8793 (--audio FILE | --song ID) [--out FILE] [--send]\n' +
+const usage = 'song-review.cjs --port 8793 (--audio FILE | --song ID) [--out FILE] [--send | --guide FILE]\n' +
   'song-review.cjs --port 8793 --submit FILE';
 const assert = (test, message) => { if (!test) throw new Error(message); };
 const pause = ms=>new Promise(resolve=>setTimeout(resolve,ms));
@@ -55,7 +55,15 @@ async function fromFile(api,file) {
     fs.rmdirSync(folder);
   }
 }
-function proposals(score, hints) {
+async function soundChecks(buffer,events) {
+  const {drumEvidence}=require('./drum-evidence.cjs');
+  const {attackReview}=require('./attack-review.cjs');
+  const hints=await drumEvidence(buffer,events);
+  // Secondary attacks and possible bleed are listening cues only.
+  const attacks=(await attackReview(buffer,events)).filter(row=>row.to!=='snare');
+  return {hints,attacks};
+}
+function proposals(score, hints, attacks=[]) {
   const items = [];
   const seen = new Set();
   function add(item) {
@@ -79,15 +87,19 @@ function proposals(score, hints) {
         score.events[suggest].some(t=>Math.abs(t-time)<=.03)) continue;
     add({time,from:drum,to:suggest,reason});
   }
+  for (const {time,reason} of attacks) {
+    if (time>=0 && time<score.bars.at(-1).end && !items.some(r=>Math.abs(r.time-time)<.03)) add({time,reason});
+  }
   const rank=item=>item.to ? 0 : item.merge ? 1 : 2;
   return items.sort((a,b)=>rank(a)-rank(b)||a.time-b.time);
 }
 async function run(argv) {
   const {values:v} = parseArgs({args:argv, options:{
     port:{type:'string',default:'8793'},audio:{type:'string'},song:{type:'string'},out:{type:'string'},
-    submit:{type:'string'},send:{type:'boolean'},help:{type:'boolean'},
+    submit:{type:'string'},send:{type:'boolean'},help:{type:'boolean'},guide:{type:'string'},
   }});
   if (v.help) return console.log(usage);
+  assert(!v.guide || (!v.submit && !v.send),usage);
   assert([v.audio,v.song,v.submit].filter(Boolean).length===1 && !(v.submit && (v.send||v.out)),usage);
   assert(/^\d{4,5}$/.test(v.port) && +v.port>=1024 && +v.port<=65535,'无效端口。');
   const base='http://127.0.0.1:'+Number(v.port);
@@ -118,7 +130,19 @@ async function run(argv) {
   if (!review) {
     const state=await api(endpoint);
     assert(basis(id,score)===state.basis,'谱面已变化，请重试。');
-    let hints=[];
+    if (v.guide) {
+      assert(fs.statSync(v.guide).size<=1024*1024,'参考文件超过 1 MiB。');
+      const guide=JSON.parse(fs.readFileSync(v.guide,'utf8').replace(/^\uFEFF/,''));
+      const data=await api('/api/reference/check'+query,{method:'POST',headers:{'content-type':'application/json'},
+        body:JSON.stringify({projectId:id,revision:score.revision,previous:state.previous,preview:true,guide})});
+      assert(data.alignment && data.preview,'当前版本不支持参考谱对照。');
+      // Keep the read-only report distinct from a replaceable listening sheet.
+      const report={title:p.title,url,stored:false,notice:data.notice,
+        alignment:data.alignment,review:data.review};
+      if (v.out) fs.writeFileSync(v.out,JSON.stringify(report,null,2)+'\n',{flag:'wx'});
+      return console.log(JSON.stringify(report,null,2));
+    }
+    let hints=[],attacks=[];
     if (p.tracks.drums && !p.demo) {
       try {
         const r=await fetch(base+'/audio/drums.wav'+query,{redirect:'error',signal:AbortSignal.timeout(60000)});
@@ -127,11 +151,10 @@ async function run(argv) {
           await r.body?.cancel();
           throw new Error('鼓轨缺失或超过 256 MiB。');
         }
-        const {drumEvidence} = require('./drum-evidence.cjs');
-        hints=await drumEvidence(Buffer.from(await r.arrayBuffer()),score.events);
+        ({hints,attacks}=await soundChecks(Buffer.from(await r.arrayBuffer()),score.events));
       } catch (error) {warning='未使用音色线索。'+error.message;}
     } else if (!p.tracks.drums) warning='无分离鼓轨，仅检查谱面。';
-    const suggestions = proposals(score,hints);
+    const suggestions = proposals(score,hints,attacks);
     const local = suggestions.slice(0,100);
     review={...(state.review ?? {version:1,projectId:id,revision:score.revision,basis:state.basis,
       sources:[],items:local}),previous:state.previous};
@@ -158,7 +181,7 @@ async function run(argv) {
     return api(endpoint,{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify(review)});
   }
 }
-module.exports={run,proposals,importSong};
+module.exports={run,proposals,importSong,soundChecks};
 if (require.main===module) run(process.argv.slice(2)).catch(err=>{
   console.error(err.cause?.code==='ECONNREFUSED'?'请先打开本机 Beatroom 并核对端口。':err.message);
   process.exitCode=1;

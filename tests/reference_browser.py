@@ -104,6 +104,33 @@ def check(page, base, root):
     page.set_input_files('#ref-input', sheet)
     expect(page.locator('#ref-message')).to_contain_text('变化')
     assert not page.evaluate('dirty')
+    # A template is tied to this saved score. It can be previewed before
+    # there is a saved listening sheet, without creating one as a side effect.
+    page.click('#ref-guide summary')
+    with page.expect_download() as download:
+        page.click('#ref-template')
+    guide = root / 'guide.json'
+    download.value.save_as(guide)
+    template = json.loads(guide.read_bytes())
+    assert not template['confirmed'] and template['projectId'] == song
+    tied = cli + ['--song', song, '--guide', guide]
+    report = root / 'report.json'
+    checked = json.loads(subprocess.check_output(tied + ['--out', report]))
+    assert checked == json.loads(report.read_bytes())
+    assert subprocess.run(cli + ['--submit', report], capture_output=True).returncode == 1
+    assert not checked['stored'] and checked['alignment']['suggested'] == 0
+    assert subprocess.run(tied + ['--send'], capture_output=True).returncode == 1
+    page.set_input_files('#ref-json', guide)
+    expect(page.locator('#ref-summary')).to_contain_text('仅对照段落')
+    expect(page.locator('#ref-adopt')).to_be_hidden()
+    expect(page.locator('#ref-calibrate')).to_be_hidden()
+    page.click('#ref-preview')
+    stale = dict(template, basis=data['basis'])
+    guide.write_text(json.dumps(stale), encoding='utf8')
+    page.set_input_files('#ref-json', guide)
+    expect(page.locator('#ref-message')).to_contain_text('不匹配')
+    assert not (directory / 'reference-r2.json').exists()
+    assert not page.evaluate('dirty')
     page.click('#ref-scan')
     expect(page.locator('#ref-scan')).to_be_hidden()
     assert (directory / 'reference-r2.json').exists()

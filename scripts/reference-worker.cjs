@@ -2,21 +2,25 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const {Worker,isMainThread,parentPort,workerData} = require('node:worker_threads');
-const {proposals} = require('./song-review.cjs');
-const {drumEvidence} = require('./drum-evidence.cjs');
+const {proposals,soundChecks} = require('./song-review.cjs');
 const {EditError} = require('./practice-edits.cjs');
 
-async function analyze({dir,score,demo}) {
-  let hints=[], warning='';
+async function analyze({dir,score,demo,guide}) {
+  let hints=[], attacks=[], warning='', buffer;
   if (!demo) {
     const wav = path.join(dir,'drums.wav');
     try {
       const stat=fs.lstatSync(wav);
       if (!stat.isFile() || stat.size>256*1024*1024) throw new Error();
-      hints=await drumEvidence(fs.readFileSync(wav),score.events);
+      buffer=fs.readFileSync(wav);
+      if (!guide) ({hints,attacks}=await soundChecks(buffer,score.events));
     } catch {warning='未读取分离鼓轨，仅检查拍表和谱面。';}
   }
-  const items=proposals(score,hints);
+  if (guide) {
+    try {return await require('./score-guide.cjs').alignGuide(guide,score,buffer);}
+    catch (err) {return {error:err.message};}
+  }
+  const items=proposals(score,hints,attacks);
   return {items:items.slice(0,100),omitted:Math.max(0,items.length-100),warning};
 }
 if (!isMainThread) analyze(workerData).then(data=>parentPort.postMessage(data));

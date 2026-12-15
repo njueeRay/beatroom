@@ -18,7 +18,7 @@ RUNTIME = {'analyze-song.ps1', 'build-timeline.py', 'catalog.cjs', 'demo.cjs', '
            'export-legacy.cjs', 'practice-edits.cjs', 'practice-import.cjs', 'practice-pdf.cjs',
            'practice-server.cjs', 'practice-waveform.cjs', 'reanalysis.cjs', 'revisions.cjs',
            'score-export.cjs', 'start-practice.ps1', 'transfer.cjs', 'reference.cjs', 'song-review.cjs',
-           'first-onset.py', 'drum-evidence.cjs', 'reference-worker.cjs'}
+           'first-onset.py', 'drum-evidence.cjs', 'reference-worker.cjs', 'score-guide.cjs', 'attack-review.cjs'}
 START = r"""@echo off
 setlocal
 cd /d "%~dp0" || exit /b 1

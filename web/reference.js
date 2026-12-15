@@ -40,6 +40,7 @@ function createReferencePanel(player) {
   host.innerHTML=`
     <summary>交叉复核 <span id="ref-count"></span></summary>
     <p id="ref-intro">可用本机工具对照鼓轨和参考资料。只把确认的改动放进草稿。</p>
+    <button type="button" id="ref-attached" hidden>对照随曲参考谱</button>
     <button type="button" id="ref-scan" hidden>检查本机鼓轨与节奏</button>
     <div id="ref-mode" hidden>
       <span id="ref-source"></span>
@@ -57,12 +58,23 @@ function createReferencePanel(player) {
         <button type="button" id="ref-next" aria-pressed="false">建议谱</button>
       </div>
       <div class="ref-actions">
+        <button type="button" id="ref-calibrate" hidden>按参考谱试分节</button>
         <button type="button" id="ref-adopt">放入草稿</button>
         <button type="button" id="ref-keep">保留原样</button>
       </div>
       <p id="ref-guard"></p>
     </div>
     <details id="ref-sources" hidden><summary>查看全部来源</summary><div></div></details>
+    <details id="ref-guide">
+      <summary>用参考谱对照录音</summary>
+      <p>下载本曲模板，交给本机助手，附上乐谱、歌名和演奏版本。助手标出谱面与录音的对应小节后，选择填好的 JSON 文件。只预览，原单不变。</p>
+      <div class="ref-actions">
+        <button type="button" id="ref-template">下载模板</button>
+        <button type="button" id="ref-match">选择参考谱</button>
+        <input type="file" id="ref-json" accept=".json" hidden>
+      </div>
+    </details>
+    <p id="ref-summary" hidden></p>
     <p id="ref-message" role="status"></p>
     <div class="ref-actions">
       <button type="button" id="ref-read">刷新复核单</button>
@@ -93,6 +105,10 @@ function createReferencePanel(player) {
   }
   function cite(source) {
     const box=document.createElement('div');
+    if (source.kind==='local') {
+      box.textContent='本机参考谱 · '+source.title+' · '+source.note;
+      return box;
+    }
     const a=document.createElement('a');
     a.target='_blank';
     a.rel='noreferrer noopener';
@@ -108,8 +124,14 @@ function createReferencePanel(player) {
     el('body').hidden=outdated || !state.review?.items.length;
     el('intro').hidden=!outdated && Boolean(state.review?.items.length);
     el('intro').textContent=outdated?'修订已更新。请用新修订重新复核。':
+      !state.review && state.hasGuide?'这首歌附有参考资料。先对照一段，或独立检查鼓轨。':
       state.review?'没有待听位置。':'先检查已保存的谱。需要与公开资料比较时，可让本地 Codex 补充来源。';
     el('scan').hidden=outdated || Boolean(state.review);
+    el('guide').hidden=outdated || Boolean(state.preview);
+    el('attached').hidden=outdated || !state.hasGuide || Boolean(state.preview);
+    el('attached').disabled=pending || dirty || saving || calibrationPending;
+    el('template').disabled=el('match').disabled=pending || dirty || saving || calibrationPending;
+    el('summary').hidden=outdated || !state.alignment;
     el('scan').disabled=pending || saving || calibrationPending || dirty;
     if (!el('scan').hidden && (dirty || calibrationPending)) el('intro').textContent='请完成校准并保存草稿后再检查。';
     el('sources').hidden=outdated || !state.review?.sources.length;
@@ -130,6 +152,8 @@ function createReferencePanel(player) {
     el('next').disabled=!next || pending || saving || calibrationPending;
     el('adopt').disabled=el('next').disabled || protectedRow();
     el('keep').disabled=pending || inherited();
+    el('calibrate').hidden=!section()?.calibrate || Boolean(row.to);
+    el('calibrate').disabled=dirty || saving || pending || calibrationPending || protectedRow();
     el('guard').textContent=inherited()?'原单已选保留。请返回原单取消后再试。':
       protectedRow()?'已记为保留原样。再点可取消。':
       blocked || (row.merge?'只改分组，后续节号减一。请听第三拍是否需要重数。':'先对听三种声音。放入草稿后可撤销。');
@@ -138,11 +162,15 @@ function createReferencePanel(player) {
   function display(data) {
     kept.clear();
     if (data.preview) {
-      state.review.items.forEach((row,i)=>{
+      state.review?.items.forEach((row,i)=>{
         if (feedback[i]==='keep') kept.add(identity(row));
       });
     }
     state=data;
+    const a=data.alignment;
+    el('summary').textContent=!a?'':!a.total?'仅对照段落与拍号，未提供逐击鼓谱。':
+      '参考谱 · '+a.sections.length+' 段，'+a.total+' 处中已对上 '+a.matched+
+      ' 处，列出 '+a.shown+' 处可试听补击。';
     const rows=state.review?.items ?? [];
     const sources=state.review?.sources ?? [];
     feedbackKey=practiceKey+'/reference/'+data.previous+(data.preview?'/preview/'+data.preview:'');
@@ -154,7 +182,9 @@ function createReferencePanel(player) {
     const measures=baseDraft().bars;
     selector.replaceChildren(...rows.map((row,i)=>{
       const b=measures.find(b=>row.time<b.end);
-      return new Option(b.number+' 节 · '+clockText(row.time)+' · '+title(row),String(i));
+      const span=!row.to && a?.sections.find(s=>s.begin===row.time);
+      const text=span?'谱 '+span.first+'–'+(span.stop-1)+' 节'+(span.calibrate?' · 可试分节':''):title(row);
+      return new Option(b.number+' 节 · '+clockText(row.time)+' · '+text,String(i));
     }));
     if (!data.preview && rows.length && savedHash===data.previous) selector.selectedIndex=savedIndex;
     el('count').textContent=rows.length?rows.length+' 处':'';
@@ -204,6 +234,20 @@ function createReferencePanel(player) {
     remember(feedback[selector.value]==='keep'?'':'keep');
     refresh();
   };
+  const section=()=>!item()?.to && state?.alignment?.sections.find(s=>s.begin===item()?.time);
+  el('calibrate').onclick=()=>{
+    const detail=section();
+    if (!detail?.calibrate || dirty || saving || pending || calibrationPending || protectedRow()) return;
+    player.stop();
+    const origin=state,row=item();
+    const current=()=>state===origin && revision()===origin.revision && row===item() &&
+      section()===detail && !dirty && !pending && !protectedRow();
+    const verify=async()=>{
+      const latest=await request();
+      return current() && latest.basis===origin.basis && latest.previous===origin.previous;
+    };
+    document.dispatchEvent(new CustomEvent('beatroom-align',{detail:{...detail,current,verify}}));
+  };
   el('locate').onclick=locate;
   selector.onchange=()=>{player.stop();say('');refresh();locate();};
   for (const mode of ['drums','current','next']) el(mode).onclick=()=>{
@@ -224,7 +268,7 @@ function createReferencePanel(player) {
     pending=true;
     try {
       const latest=await request();
-      if (row!==item() || latest.previous!==state.previous || protectedRow()) {
+      if (row!==item() || latest.previous!==state.previous || latest.basis!==state.basis || protectedRow()) {
         throw new Error('建议已变化或已选保留，请刷新复核单。');
       }
       const {next,blocked}=change();
@@ -234,7 +278,7 @@ function createReferencePanel(player) {
     } catch (error) {say(error.message);}
     finally {pending=false;refresh();}
   };
-  async function scan(preview) {
+  async function scan(preview,guide,attached=false) {
     if (pending || dirty || saving || calibrationPending) return;
     player.stop();
     if (preview) {
@@ -246,7 +290,8 @@ function createReferencePanel(player) {
     say('正在本机核对鼓轨与拍表…');
     try {
       const data=await request({method:'POST',headers:{'content-type':'application/json'},
-        body:JSON.stringify({projectId:project.projectId,revision:revision(),preview,previous:state.previous})},'/check');
+        body:JSON.stringify({projectId:project.projectId,revision:revision(),preview,previous:state.previous,guide,attached})},'/check');
+      if ((guide || attached) && !data.alignment) throw new Error('当前服务不支持参考谱。请重新打开应用。');
       if (preview && !data.preview) throw new Error('当前服务不支持对照预览。请重新打开应用。');
       display(data);
       if (item() && !dirty && !calibrationPending) locate();
@@ -254,6 +299,32 @@ function createReferencePanel(player) {
     } catch (error) {say(error.message);}
     finally {pending=false;refresh();}
   }
+  el('attached').onclick=()=>scan(true,undefined,true);
+  el('template').onclick=()=>{
+    if (!state || state.revision!==revision()) return say('请刷新复核单。');
+    const bars=baseDraft().bars.filter(b=>b.number>0 && b.beats.length);
+    if (bars.length<2) return say('需要至少两处能对齐的小节首拍。');
+    const template={version:1,projectId:project.projectId,basis:state.basis,confirmed:false,
+      source:{kind:'local',title:project.title,note:'请填写谱面出处和版本。核对同版及两端首拍后才设置 confirmed。'},
+      spans:[{first:1,stop:2,meter:bars[0].beats.length,start:bars[0].number,end:bars[1].number,step:1,hits:[]}]};
+    const link=document.createElement('a');
+    link.href=URL.createObjectURL(new Blob([JSON.stringify(template,null,2)],{type:'application/json'}));
+    link.download='beatroom-guide.json';
+    link.click();
+    setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+  };
+  el('match').onclick=()=>el('json').click();
+  el('json').onchange=async event=>{
+    const file=event.target.files[0];
+    event.target.value='';
+    if (!file) return;
+    if (file.size>1024*1024) return say('参考文件超过 1 MiB。');
+    try {
+      const guide=JSON.parse((await file.text()).replace(/^\uFEFF/,''));
+      if (!guide || typeof guide!=='object') throw new Error();
+      await scan(true,guide);
+    } catch {say('请使用填好的参考谱 JSON 文件。');}
+  };
   el('scan').onclick=()=>scan(false);
   el('preview').onclick=async()=>{
     if (!state.preview) return scan(true);

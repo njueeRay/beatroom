@@ -25,6 +25,7 @@ function validate(input, projectId, score) {
   check(input.version===1 && Array.isArray(input.sources) && input.sources.length<=12 &&
     Array.isArray(input.items) && input.items.length<=100);
   const sources = input.sources.map(row=>{
+    if (row?.kind==='local') return {kind:'local',title:label(row.title,100),note:label(row.note,280)};
     check(row && ['arrangement','recording','metadata'].includes(row.kind));
     const url = URL.parse(label(row.url,500));
     check(url?.protocol==='https:' && !url.username && !url.password && url.href.length<=500);
@@ -73,32 +74,48 @@ async function handleReference(req,res,context,host,send,stillActive,generate) {
     }
     catch {throw new EditError(409,'本机复核单与当前谱不符，请先核对备份。');}
   }
+  const attachedFile=path.join(projectDir,'guide-r'+score.revision+'.json');
+  const attached=fs.lstatSync(attachedFile,{throwIfNoEntry:false});
+  const hasGuide=attached?.isFile() && attached.size<=1024*1024;
   let notice='';
   if (generate) {
     const preview=input?.preview===true;
+    let guide=input?.guide;
+    if (input?.attached===true) {
+      check(!guide && preview && hasGuide,'没有可用的随曲参考谱。');
+      try {guide=JSON.parse(fs.readFileSync(attachedFile,'utf8').replace(/^\uFEFF/,''));}
+      catch {throw new EditError(400,'无法读取随曲参考谱。');}
+    }
+    if (guide!==undefined) {
+      check(preview && guide && typeof guide==='object','参考谱只能用于预览。');
+      if (guide.projectId!==projectId || guide.basis!==basis(projectId,score)) {
+        throw new EditError(409,'参考谱与歌曲或已保存的版本不匹配，请重新下载模板。');
+      }
+    }
     if (input?.projectId!==projectId || input.revision!==score.revision ||
-        (preview ? !review || input.previous!==hash(review) : review)) {
+        (preview ? (!review && !guide) || input.previous!==(review?hash(review):null) : review)) {
       throw new EditError(409,'已有复核结果或修订已变化，请刷新复核单。');
     }
     const result=await require('./reference-worker.cjs').inspect({
-      dir:projectDir,score:{events:score.events,bars:score.bars},demo:context.project.demo===true,
+      dir:projectDir,score:{events:score.events,bars:score.bars},demo:context.project.demo===true,guide,
     });
+    if (result.error) throw new EditError(400,result.error);
     const latest=loadEdits(editFile,timeline);
     const current=fs.lstatSync(file,{throwIfNoEntry:false});
-    const unchanged = preview
+    const unchanged = preview && stat
       ? current?.isFile() && current.size===stat.size && fs.readFileSync(file,'utf8')===savedText
       : !current;
     if (!stillActive() || (latest?.revision ?? 0)!==score.revision || !unchanged) {
       throw new EditError(409,'复核时谱面有变化，请重新打开。');
     }
-    notice=result.warning+(result.omitted?'仅列出前 100 处。':'');
+    notice=result.warning+(result.omitted?'仅列出前 100 处。可分段核对。':'');
     input={projectId,revision:score.revision,version:1,basis:basis(projectId,score),previous:null,
-      items:result.items,sources:[]};
+      items:result.items,sources:result.sources??[]};
     if (preview) {
       // Prior decisions and cited sources stay attached to the persisted sheet.
       const fresh=validate(input,projectId,score);
       return send(res,200,{basis:input.basis, revision:score.revision, review:fresh,
-        previous:hash(review), preview:hash(fresh), notice});
+        previous:review?hash(review):null, preview:hash(fresh), notice, alignment:result.alignment});
     }
   }
   if (req.method!=='GET') {
@@ -111,6 +128,6 @@ async function handleReference(req,res,context,host,send,stillActive,generate) {
       fs.renameSync(temp,file);
     } finally {fs.rmSync(temp,{force:true});}
   }
-  return send(res,200,{basis:basis(projectId,score),revision:score.revision,review,notice,previous:review ? hash(review) : null});
+  return send(res,200,{basis:basis(projectId,score),revision:score.revision,review,notice,hasGuide:Boolean(hasGuide),previous:review ? hash(review) : null});
 }
 module.exports = {basis,validate,handleReference};
