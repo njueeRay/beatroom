@@ -5,6 +5,8 @@ from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
 import re
+import posixpath
+from urllib.parse import unquote, urlsplit
 import subprocess
 from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 
@@ -77,6 +79,20 @@ def files_at_head():
     return ref, files
 
 
+def check_document_links(files):
+    # Links to tests or tooling can work in the repository but break in the ZIP.
+    for name, data in files.items():
+        if not name.endswith('.md'):
+            continue
+        for url in re.findall(r'\]\(([^)]+)\)', data.decode('utf-8')):
+            parts = urlsplit(url)
+            if parts.scheme or parts.netloc or not parts.path:
+                continue
+            target = posixpath.normpath(posixpath.join(posixpath.dirname(name), unquote(parts.path)))
+            if target not in files:
+                raise ValueError(f'Missing packaged link from {name}: {url}')
+
+
 def build(version, archive, destination):
     if not re.fullmatch(r'v\d+\.\d+\.\d+(?:-(?:alpha|beta|rc)\.\d+)?', version):
         raise ValueError('Expected vMAJOR.MINOR.PATCH or a pre-release')
@@ -99,6 +115,7 @@ def build(version, archive, destination):
         '升级前请在旧版本里保存并导出整曲备份。Back up songs, close old tabs and stop the old app before upgrading.\n'
         '中文 README.md  |  English docs/english.md  |  docs/download.md\n').encode('utf-8-sig')
     files['BUILD.txt'] = f'Beatroom {version}\nCommit {ref}\nRuntime {NODE}\n'.encode()
+    check_document_links(files)
     files['MANIFEST.sha256'] = ''.join(f'{sha256(data).hexdigest()}  {name}\n'
         for name, data in sorted(files.items())).encode()
     prefix = f'Beatroom-{version}-windows-x64'
