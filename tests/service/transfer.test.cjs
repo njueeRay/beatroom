@@ -50,7 +50,9 @@ async function serve(t, root, options) {
     });
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  t.after(() => server.close());
+  // A failed temp-directory cleanup must not leave the test worker listening.
+  server.unref();
+  t.after(() => new Promise(resolve => server.close(resolve)));
   return async (route, data, status = 200) => {
     const binary = Buffer.isBuffer(data);
     const result = await fetch('http://127.0.0.1:' + server.address().port + '/api/transfer/' + route, data && {
