@@ -4,7 +4,7 @@
 
 ## 先检查
 
-在项目根目录的 PowerShell 中运行以下命令。
+在项目根目录的 PowerShell 中运行以下命令。便携包用户将本文中的 `node` 换成 `.\runtime\node.exe`。例如 `.\runtime\node.exe scripts/diagnostics.cjs`。文末的源码测试需在 Git 检出中执行。
 
 ```powershell
 node scripts/diagnostics.cjs

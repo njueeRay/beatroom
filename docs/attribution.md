@@ -10,3 +10,7 @@ Beatroom 的原创代码、文档与自制练习素材按 [Apache-2.0](../LICENS
 - [Demucs](https://github.com/facebookresearch/demucs) 用于音源分离。[ADTOF-pytorch](https://github.com/xavriley/ADTOF-pytorch) 用于鼓击候选识别。[Beat This](https://github.com/CPJKU/beat_this) 用于节拍与小节首拍定位。仓库没有代为授予任何模型的再分发权。
 - 内置练习为短节奏格示例。基本功名称和分类可对照 [Percussive Arts Society](https://pas.org/rudiments/)。
 - 部分回归测试使用 Kevin MacLeod 的《Sax, Rock, and Roll》（ISRC USUAN1100086），取 00:12 至 00:42，转换为 44.1 kHz 双声道 PCM WAV。[曲目资料](https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100086) · [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)。测试仅保留样本匹配标识，音乐需另行获取。
+
+## Windows 便携包
+
+[Node.js 22.24.0](https://nodejs.org/dist/v22.24.0/) 来自官方 Windows x64 ZIP。便携包原样保留 `node.exe` 和随附的完整 `LICENSE`，位于 `runtime/`。上游及所含组件按文件内各自的许可分发。浏览器、分析服务、Python 环境和模型需自行准备。

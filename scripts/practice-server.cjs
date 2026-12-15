@@ -15,8 +15,13 @@ const {handleRevisions} = require('./revisions.cjs');
 
 const root = path.resolve(__dirname, '..');
 const sampleId = '9ed241644c86c0422f8e308051b17894ec3f42d9e7e234b43e167f88fe46ca85';
-const defaultProjectId = process.argv[2] || sampleId;
-const port = Number(process.argv[3] || 8791);
+const portable = process.argv[2] === '--portable';
+// An inherited test override must never redirect edits or disable backups in the portable app.
+if (portable) delete process.env.DRUM_PRACTICE_EDIT_DIR;
+const explicitProject = !portable && process.argv[2];
+const defaultProjectId = explicitProject || sampleId;
+// Keep browser progress separate from the development server.
+const port = Number(process.argv[3] || (portable ? 8793 : 8791));
 if (!projectIdPattern.test(defaultProjectId) || !Number.isInteger(port) || port < 1024 || port > 65535) {
   throw new Error('请输入有效的项目 SHA-256 和本机端口。');
 }
@@ -205,7 +210,7 @@ async function handleRequest(req, res) {
   if (req.method !== 'GET' && req.method !== 'HEAD') return sendJson(res, 405, {error: '这个地址不支持该请求方式。'});
   const index = url === '/' || url === '/index.html';
   const home = index && !query.has('song') && !query.has('print') &&
-    (query.has('home') || query.has('demo') || !process.argv[2] || catalog.isTrashed(defaultProjectId) ||
+    (query.has('home') || query.has('demo') || !explicitProject || catalog.isTrashed(defaultProjectId) ||
      !fs.existsSync(path.join(root, 'data', defaultProjectId, 'project.json')));
   const filename = home ? 'start.html' : index ? 'index.html' : url.slice(1);
   const mime = webTypes[path.extname(filename)];
@@ -233,7 +238,9 @@ async function handleProject(req, res, url, query, context) {
         return sendJson(res, error.status, {error: error.message, revision: error.revision});
       }
       console.error('保存修订失败', error);
-      return sendJson(res, 500, {error: '无法写入修订文件，请检查磁盘和目录权限。'});
+      return sendJson(res, 500, {error: portable
+        ? '无法保存，请检查空间、写入权限及磁盘是否支持硬链接。建议使用本机 NTFS 目录。'
+        : '无法写入修订文件，请检查磁盘和目录权限。'});
     }
   }
   if (req.method !== 'GET' && req.method !== 'HEAD') {
@@ -309,4 +316,21 @@ const server = http.createServer((req, res) => {
   });
 });
 
-server.listen(port, '127.0.0.1', () => console.log(`本地动态鼓谱：http://127.0.0.1:${port}/`));
+server.on('error', error => {
+  console.error(error.code === 'EADDRINUSE'
+    ? `端口 ${port} 已被使用。请先检查是否已启动 Beatroom，关闭先前的服务后再试。`
+    : '服务启动失败，请检查本机网络与目录权限。' + (error.code || ''));
+  process.exitCode = 1;
+});
+
+server.listen(port, '127.0.0.1', () => {
+  const home = `http://${expectedHost}/`;
+  console.log('本地动态鼓谱：' + home);
+  if (!portable || process.platform !== 'win32' || process.env.BEATROOM_NO_OPEN === '1') return;
+  // Open only after our own bind succeeds. Never send the user to an unknown listener.
+  const {execFile} = require('node:child_process');
+  const opener = path.join(process.env.SystemRoot, 'System32', 'rundll32.exe');
+  execFile(opener, ['url.dll,FileProtocolHandler', home], {windowsHide:true}, error => {
+    if (error) console.warn('请在浏览器打开 ' + home);
+  });
+});

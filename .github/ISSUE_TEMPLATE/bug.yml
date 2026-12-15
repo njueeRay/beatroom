@@ -2,11 +2,27 @@ name: 报告故障或谱面问题
 description: 说明最小复现步骤和具体拍位。安全问题请通过 Security 私下报告。
 title: "[问题] "
 body:
+  - type: markdown
+    attributes:
+      value: |
+        此处内容公开。请勿上传录音、歌词、备份或完整日志。
+        如涉及文件泄露或越权访问，请改用仓库的 **Security → Report a vulnerability** 私下报告。
+  - type: dropdown
+    id: distribution
+    attributes:
+      label: 启动方式
+      options:
+        - Windows x64 便携 ZIP（Beatroom.cmd）
+        - 源码（自行安装 Node.js）
+        - 其他或不确定
+    validations:
+      required: true
   - type: input
     id: environment
     attributes:
       label: 运行环境
-      description: 系统、浏览器、Node.js 版本、程序版本或提交
+      description: 系统与浏览器版本。便携包请查看 BUILD.txt 第一行，源码请补充提交与 Node.js 版本。
+      placeholder: Windows 11，Chrome，Beatroom v0.8.0
     validations:
       required: true
   - type: textarea
@@ -14,14 +30,14 @@ body:
     attributes:
       label: 如何重现
       description: 尽量使用《夜航》或自制节奏，注明小节、拍位、音轨、速度及循环范围。
-      placeholder: 在第 4 小节切换到只听鼓，速度调至 75%……
+      placeholder: 《夜航》→ 试练过门 → 只听鼓，75% 循环第 4 小节末拍到第 5 小节首拍……
     validations:
       required: true
   - type: textarea
     id: effect
     attributes:
       label: 预期结果和实际结果
-      description: 若是识别差异，请说明原鼓轨听到什么、谱面显示什么。
+      description: 若是识别差异，请说明原鼓轨听到什么、谱面显示什么。若是启动或导入失败，写明卡在哪一步和脱敏后的报错。
     validations:
       required: true
   - type: checkboxes

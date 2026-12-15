@@ -116,9 +116,10 @@ async function freePort() {
   return port;
 }
 
-async function startServer(dir, id, port) {
+async function startServer(dir, id, port, settings = {}) {
   const proc = spawn(process.execPath, ['scripts/practice-server.cjs', id, String(port)], {
-    cwd: dir, windowsHide: true, env: {...process.env, DRUM_PRACTICE_EDIT_DIR: ''}, stdio: ['ignore', 'pipe', 'inherit'],
+    cwd: dir, windowsHide: true, env: {...process.env, DRUM_PRACTICE_EDIT_DIR: '', ...settings},
+    stdio: ['ignore', 'pipe', 'inherit'],
   });
   const exit = once(proc, 'exit');
   const stop = async () => {
@@ -128,6 +129,26 @@ async function startServer(dir, id, port) {
   await Promise.race([once(proc.stdout, 'data'), exit.then(() => { throw new Error('隔离服务提前退出'); })]);
   return stop;
 }
+
+test('便携启动进入首页，忽略外部测试目录，在自身目录创建示范曲', async t => {
+  let stop;
+  const dir = await sandbox(t, () => stop?.());
+  for (const part of ['scripts', 'web']) {
+    await fs.cp(path.join(root, part), path.join(dir, part), {recursive: true});
+  }
+  const port = await freePort();
+  const url = 'http://127.0.0.1:' + port;
+  stop = await startServer(dir, '--portable', port, {
+    BEATROOM_NO_OPEN: '1', DRUM_PRACTICE_EDIT_DIR: 'unusable-relative-path',
+  });
+  assert.match(await (await fetch(url)).text(), /id="trial"/);
+  const response = await fetch(url + '/api/demo', {method: 'POST'});
+  assert.equal(response.status, 200);
+  const {projectId} = await response.json();
+  const file = path.join(dir, 'data', projectId, 'edits.json');
+  assert.equal(JSON.parse(await fs.readFile(file, 'utf8')).revision, 1);
+  assert.match(await (await fetch(url)).text(), /id="trial"/);
+});
 
 async function poll(url, phases) {
   for (let n = 0; n < 120; n++) {
