@@ -23,6 +23,7 @@
   <link rel="stylesheet" href="/compare.css">
   <link rel="stylesheet" href="/paper.css">
   <link rel="stylesheet" href="/engrave.css">
+  <link rel="stylesheet" href="/printing.css">
   <link rel="stylesheet" href="/deck.css">
   <script src="/shell.js" defer></script>
   <script src="/coach.js" defer></script>
@@ -46,9 +47,12 @@
   <script src="/listen-checks.js" defer></script>
   <script src="/audition.js" defer></script>
   <script src="/compare.js" defer></script>
+  <script src="/reference.js" defer></script>
+  <link rel="stylesheet" href="/reference.css">
   <script src="/paper.js" defer></script>
   <script src="/voices.js" defer></script>
   <script src="/engrave.js" defer></script>
+  <script src="/printing.js" defer></script>
   <script src="/deck.js" defer></script>
   <script src="/app.js" defer></script>
 </head>
@@ -82,6 +86,10 @@
         </section>
       </div>
     </aside>
+    <div class="print-toolbar" hidden>
+      <span><b>A4 打印预览</b><span id="print-layout"></span></span>
+      <button id="print-now" class="play" type="button" disabled>打印或另存为 PDF</button>
+    </div>
     <header class="project">
       <span id="song-art" class="record-cover" aria-hidden="true"></span>
       <div class="identity">
@@ -99,21 +107,31 @@
         <details id="exports" class="pop">
           <summary data-icon="export">导出</summary>
           <section class="export-panel pop-card" aria-labelledby="export-heading">
-        <h3 id="export-heading">导出完整谱面</h3>
-        <div class="score-actions">
-          <button id="export-midi" aria-label="下载 MIDI" type="button" disabled>MIDI</button>
-          <button id="export-musicxml" aria-label="下载 MusicXML" type="button" disabled>MusicXML</button>
-          <button id="export-pdf" aria-label="下载 PDF" type="button" disabled>PDF</button>
-          <button id="export-print" aria-label="打印谱面" type="button" disabled>打印谱面</button>
-        </div>
-        <div id="export-text-options" class="annotation-visibility" hidden>
-          <label><input id="export-lyrics" type="checkbox" checked> 导出歌词</label>
-          <label><input id="export-notes" type="checkbox" checked> 导出练习提示</label>
-          <label><input id="export-sticking" type="checkbox" checked> 导出左右手</label>
-        </div>
-        <a id="song-backup" href="/transfer.html">备份练习资料与音轨 ↗</a>
-        <p id="export-status" role="status"></p>
-      </section>
+            <button type="button" id="print-close" aria-label="关闭导出" data-icon="close"></button>
+            <h3 id="export-heading">导出完整谱面</h3>
+            <p id="export-status" role="status"></p>
+            <div id="export-text-options" class="annotation-visibility" hidden>
+              <label><input id="export-lyrics" type="checkbox" checked> 歌词</label>
+              <label><input id="export-notes" type="checkbox" checked> 练习提示</label>
+              <label><input id="export-sticking" type="checkbox" checked> 左右手</label>
+            </div>
+            <fieldset id="print-settings">
+              <legend>PDF 与打印 · A4</legend>
+              <button type="button" id="print-reset">恢复默认</button>
+              <label>每行小节<select id="print-bars"></select></label>
+              <label>音符大小<select id="print-size"></select></label>
+              <p id="print-summary" role="status"></p>
+              <div class="score-actions">
+                <button id="export-print" aria-label="打印预览" type="button" disabled>打印预览</button>
+                <button id="export-pdf" aria-label="下载 PDF" class="play" type="button" disabled>下载 PDF</button>
+              </div>
+            </fieldset>
+            <div class="score-actions">
+              <button id="export-midi" aria-label="下载 MIDI" type="button" disabled>MIDI</button>
+              <button id="export-musicxml" aria-label="下载 MusicXML" type="button" disabled>MusicXML</button>
+            </div>
+            <a id="song-backup" href="/transfer.html">备份练习资料与音轨 ↗</a>
+          </section>
         </details>
       </div>
     </header>
@@ -163,6 +181,7 @@
         </div>
       </section>
       <section id="review-panel" class="edit-panel" aria-label="审校鼓谱" hidden>
+        <details id="reference" hidden></details>
         <div id="audition-panel"></div>
         <h3>待核点</h3>
         <form id="review-form" class="edit-fields">
@@ -407,9 +426,6 @@
 
         </section>
       </aside>
-    </div>
-    <div class="print-toolbar" hidden>
-      <button id="print-now" aria-label="打印或另存为 PDF" type="button" disabled>打印或另存为 PDF</button>
     </div>
   </main>
 </body>

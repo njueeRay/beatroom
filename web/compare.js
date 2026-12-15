@@ -138,7 +138,7 @@ const DrumComparison = (() => {
       : hit.signature + (hit.first ? ' 首拍' : ' 拍点');
     return name + ' · ' + hit.time.toFixed(3) + ' 秒';
   }
-  return {kinds, differences, stage, describe};
+  return {kinds, differences, stage, describe, protection};
 })();
 
 if (typeof module !== 'undefined') module.exports = DrumComparison;
@@ -428,5 +428,5 @@ function createComparison({apply, listen, stop}) {
         : summary + '。已放入草稿，点「保存谱面」后生效。';
     };
   }
-  return {init, refresh};
+  return {init, refresh, locks};
 }

@@ -142,7 +142,7 @@ async function exportScore(req, res, format, query, context) {
         return sendJson(res, 409, {error: '谱面已有较新的修订，请重新载入后导出。', revision: latest});
       }
       console.error('PDF 生成失败', error);
-      return sendJson(res, 503, {error: `无法生成 PDF。可使用「打印谱面」另存为 PDF。 ${error.message}`});
+      return sendJson(res, 503, {error: `无法生成 PDF。可使用「打印预览」另存为 PDF。 ${error.message}`});
     }
   } else {
     bytes = format === 'midi' ? buildMidi(score) : Buffer.from(buildMusicXml(score), 'utf8');
@@ -172,6 +172,9 @@ async function handleRequest(req, res) {
   if (url.startsWith('/api/catalog/')) return catalog.handle(req, res, url, query, sendJson);
   if (url.startsWith('/api/transfer/')) return transfer.handle(req, res, url, query, sendJson);
   if (url === '/api/diagnostics' && req.method === 'GET') return sendJson(res, 200, await diagnose(root));
+  if (url === '/api/capabilities' && req.method === 'GET') {
+    return sendJson(res,200,{app:'Beatroom',reference:1});
+  }
   if (url === '/api/demo' && req.method === 'POST') {
     req.resume();
     const projectId = await installDemo(root);
@@ -244,6 +247,10 @@ async function handleRequest(req, res) {
 
 async function handleProject(req, res, url, query, context) {
   const {projectId, projectDir, editFile, readJson, project, title, artist} = context;
+  if (url === '/api/reference' || url === '/api/reference/check') {
+    return require('./reference.cjs').handleReference(req,res,context,expectedHost,sendJson,
+      () => !catalog.isTrashed(projectId),url.endsWith('/check'));
+  }
   if (url === '/api/reanalysis' || url === '/api/reanalysis/cancel') {
     return reanalysis.handle(req, res, url, query, context, sendJson);
   }

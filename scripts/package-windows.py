@@ -17,7 +17,8 @@ TOP = {'LICENSE', 'NOTICE', 'README.md', 'CHANGELOG.md', 'SUPPORT.md', 'SECURITY
 RUNTIME = {'analyze-song.ps1', 'build-timeline.py', 'catalog.cjs', 'demo.cjs', 'diagnostics.cjs',
            'export-legacy.cjs', 'practice-edits.cjs', 'practice-import.cjs', 'practice-pdf.cjs',
            'practice-server.cjs', 'practice-waveform.cjs', 'reanalysis.cjs', 'revisions.cjs',
-           'score-export.cjs', 'start-practice.ps1', 'transfer.cjs'}
+           'score-export.cjs', 'start-practice.ps1', 'transfer.cjs', 'reference.cjs', 'song-review.cjs',
+           'first-onset.py', 'drum-evidence.cjs', 'reference-worker.cjs'}
 START = r"""@echo off
 setlocal
 cd /d "%~dp0" || exit /b 1

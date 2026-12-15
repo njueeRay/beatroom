@@ -67,6 +67,7 @@ let exportBusy = false;
 let annotationEditor;
 let audition;
 let comparison;
+let referencePanel;
 let revisions;
 let lyricSpans = [];
 let annotationNodes = new Map();
@@ -313,9 +314,9 @@ function drawSticking(parent, x, instruments, refs, byHit) {
 // A resize changes the spaces between hits, never the shapes themselves.
 // Keep the existing SVG, event targets and focus until the voices change.
 const staffLayouts = new WeakMap();
-function renderStaff(container, bar, index, byHit) {
-  const marker = index === 0 || (index - (printMode ? 0 : paperOffset(index))) % paperColumns === 0 ||
-    bars[index - 1].timeSignature !== bar.timeSignature;
+function renderStaff(container, bar, index, byHit, printLine) {
+  const first = printLine ? index === printLine.start : (index - paperOffset(index)) % paperColumns === 0;
+  const marker = first || index === 0 || bars[index - 1].timeSignature !== bar.timeSignature;
   const split = stemStyle === 'split';
   const height = split ? 96 : 77;
   const top = byHit.size ? -5 : 17;
@@ -387,7 +388,7 @@ function renderStaff(container, bar, index, byHit) {
       for (const place of items) place(point);
     });
   }
-  arrange(printMode ? printWidth : engraving.width(), marker);
+  arrange(printLine ? printLine.width : engraving.width(), marker);
   if (!printMode) staffLayouts.set(node, arrange);
   node.append(notes);
   container.append(node);
@@ -455,12 +456,11 @@ function renderGrid(container, bar, byHit) {
   return beats;
 }
 
-let paperColumns, printWidth;
+let paperColumns;
 function renderScore() {
-  if (printMode) {
-    paperColumns = 3;
-    printWidth = minimumStaffWidth(bars, stemStyle);
-  } else engraving.layout();
+  const plan = printMode ? printPlan(bars, query) : null;
+  if (printMode) get('print-layout').textContent = plan.summary;
+  else engraving.layout();
   autoScroll = false;
   const fragment = document.createDocumentFragment();
   const textByBar = new Map();
@@ -496,8 +496,15 @@ function renderScore() {
     if (!reviewByBar.has(index)) reviewByBar.set(index, []);
     reviewByBar.get(index).push(item);
   }
-  let printRow;
+  let printRow, printLine, lineIndex = 0;
   graphics = bars.map((bar, index) => {
+    if (plan?.rows[lineIndex]?.start === index) {
+      printLine = plan.rows[lineIndex++];
+      printRow = document.createElement('div');
+      printRow.className = 'print-system';
+      printRow.style.setProperty('--print-bars', printLine.columns);
+      fragment.append(printRow);
+    }
     const node = document.createElement('div');
     node.className = 'measure';
     node.dataset.measure = bar.number;
@@ -531,7 +538,7 @@ function renderScore() {
     }
     node.prepend(label);
     const shown = practiceBar(bar, index);
-    const beats = gridView ? renderGrid(node, shown, byHit) : renderStaff(content, shown, index, byHit);
+    const beats = gridView ? renderGrid(node, shown, byHit) : renderStaff(content, shown, index, byHit, printLine);
     const texts = textByBar.get(index);
     if (texts) {
       const annotations = document.createElement('div');
@@ -570,14 +577,8 @@ function renderScore() {
       seekAnnotation(selected ? bar.beats[Number(selected.dataset.beat) - 1] : bar.start);
     });
     if (!printMode) node.addEventListener('keydown', (event) => navigateMeasure(event, index));
-    if (printMode) {
-      if (index % 3 === 0) {
-        printRow = document.createElement('div');
-        printRow.className = 'print-system';
-        fragment.append(printRow);
-      }
-      printRow.append(node);
-    } else fragment.append(node);
+    if (printMode) printRow.append(node);
+    else fragment.append(node);
     return { node, beats, content };
   });
   score.replaceChildren(fragment);
@@ -1087,13 +1088,14 @@ function savedFilename(response, type) {
   return `${project.title || '鼓谱'}-r${revision()}.${suffix}`;
 }
 
-function exportQuery() {
+function exportQuery(type) {
   return new URLSearchParams({
     song: project.projectId,
     revision: revision(),
     lyrics: get('export-lyrics').checked ? '1' : '0',
     notes: get('export-notes').checked ? '1' : '0',
     stems: stemStyle,
+    ...(type === 'pdf' && {printBars:get('print-bars').value, printSize:get('print-size').value}),
     ...(project.stickingSchemaVersion === 1 && {sticking: get('export-sticking').checked ? '1' : '0'}),
   });
 }
@@ -1106,10 +1108,10 @@ async function downloadScore(type) {
   let notice;
   let kind = '';
   try {
-    const response = await fetch(`/api/export/${type}?${exportQuery()}`, { cache: 'no-store' });
+    const response = await fetch(`/api/export/${type}?${exportQuery(type)}`, { cache: 'no-store' });
     if (response.status === 409) throw new Error('谱面已在另一个页面更新。请重新加载后再导出。');
     if (!response.ok) {
-      if (type === 'pdf') throw new Error('无法生成 PDF。请用「打印谱面」另存为 PDF。');
+      if (type === 'pdf') throw new Error('无法生成 PDF。请用「打印预览」另存为 PDF。');
       const message = await response.json().catch(() => null);
       throw new Error(message?.error ?? `无法导出（HTTP ${response.status}）`);
     }
@@ -1134,10 +1136,11 @@ async function downloadScore(type) {
 }
 
 function bindExport() {
+  bindPrintLayout();
   exportButtons.forEach(([type, button]) => button.addEventListener('click', () => downloadScore(type)));
   exportPrint.addEventListener('click', () => {
     const printer = document.createElement('a');
-    printer.href = `/?print=1&${exportQuery()}`;
+    printer.href = `/?print=1&${exportQuery('pdf')}`;
     printer.target = '_blank';
     printer.rel = 'noopener';
     printer.click();
@@ -1177,6 +1180,7 @@ function markDirty(text = '修改尚未保存。') {
 function refreshComparison() {
   if (!reviewPanel.hidden) {
     audition?.refresh();
+    referencePanel?.refresh();
     if (!get('compare-panel').hidden) comparison?.refresh();
   }
 }
@@ -1790,6 +1794,7 @@ async function init() {
     if (printMode) {
       document.title = `${project.title || '鼓谱'} · ${revisionLabel()}`;
       renderScore();
+      document.querySelector('.project').append(get('legend'));
       const printNow = get('print-now');
       printNow.closest('.print-toolbar').hidden = false;
       printNow.disabled = false;
@@ -1884,6 +1889,10 @@ async function init() {
     deck.init();
     paper.ready();
     studio.reveal(true);
+    if (audition && get('reference')) {
+      referencePanel = createReferencePanel(audition);
+      referencePanel.load(query.get('review')==='1');
+    }
     if (!project.recoveryRequired && /^\d+$/.test(query.get('practice') ?? '')) {
       paper.open('practice');
       coach.openAt(query.get('practice'));

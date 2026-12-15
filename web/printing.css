@@ -1,0 +1,80 @@
+/* Export settings have their own density, independent of practice zoom. */
+.paper .song-tools #exports .pop-card {width:min(336px,calc(100vw - 32px));padding:15px 18px}
+.paper #exports #export-text-options {display:flex;gap:0 14px;margin:2px 0 8px}
+.paper #exports #export-status {margin-top:0}
+.paper #exports .score-actions {margin:10px 0}
+.paper #print-settings {
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:6px 12px;
+  position:relative;
+  min-width:0;
+  margin:0;
+  padding:14px 0;
+  border:0;
+  border-block:1px solid var(--line);
+}
+.paper #print-settings legend {font-size:14px;font-weight:650;padding:0 10px 0 0}
+.paper #print-settings #print-reset {
+  position:absolute;right:0;top:-33px;
+  padding:0 0 0 10px;border:0;background:#fffdf8;color:var(--rust);font-size:13px
+}
+.paper #print-settings label {display:block;color:var(--soft)}
+.paper #print-settings select {width:100%;margin:4px 0 0;color:var(--ink);font-size:15px;font-weight:600}
+.paper #print-settings :is(#print-summary,.score-actions) {grid-column:1/-1;margin:0}
+.paper #print-settings .score-actions button {min-width:0;padding-inline:5px}
+.paper #exports #song-backup {display:inline-block;padding:7px 0;text-decoration:underline;text-underline-offset:3px}
+#print-close {display:none;position:absolute;top:4px;right:6px;width:44px;border:0;background:transparent}
+.paper #exports #export-heading {padding:0;margin:0 0 6px;border:none}
+@media (max-width:1000px) {
+  .paper .song-tools #exports .pop-card {
+    position:fixed;right:4vw;top:calc(var(--nav-height) + 4px);bottom:auto;
+    max-height:calc(100dvh - var(--nav-height) - var(--deck-height) - 8px);
+  }
+  #print-close,.paper #print-close .ui-icon {display:inline-flex}
+}
+body[data-mode=print] .print-toolbar {
+  display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap;
+  padding:12px 0;margin:0 0 20px;border-bottom:1px solid var(--line)
+}
+#print-layout {display:block;color:var(--soft);font-size:14px;margin-top:4px}
+body[data-mode=print] .shell {width:min(186mm,calc(100% - 24px))}
+body[data-mode=print] .project {padding:0 0 12px;break-after:avoid}
+body[data-mode=print] .identity h1 {font-size:20pt;line-height:1.25}
+body[data-mode=print] .identity p {font-size:9pt;overflow-wrap:anywhere}
+body[data-mode=print] .music {padding:0;border:none}
+body[data-mode=print] .music-foot {display:none}
+body[data-mode=print] .legend {margin:8px 0 0;font-size:8pt;gap:5px 14px}
+body[data-mode=print] .print-system {
+  grid-template-columns:repeat(var(--print-bars), minmax(0, 1fr));
+  border-top:1px solid var(--line);
+  padding:5px 0 6px;
+}
+body[data-mode=print] .measure {border:none}
+@supports (grid-template-rows:subgrid) {
+  body[data-mode=print] .print-system {grid-template-rows:auto auto auto}
+  body[data-mode=print] .measure {display:grid;grid-row:span 3;grid-template-rows:subgrid}
+}
+body[data-mode=print] .bar-name {font-size:7.5pt;margin:0 3px 1px;font-weight:650}
+body[data-mode=print] .print-timing {font-size:7pt;font-weight:400;color:var(--soft)}
+body[data-mode=print] .measure-annotation {font-size:8.5pt;line-height:1.5}
+body[data-mode=print] .measure-annotations {padding:3px 8px 0 3px;grid-template-columns:minmax(0,1fr)}
+body[data-mode=print] .notation .beat {pointer-events:none}
+@media screen {
+  body[data-mode=print] #workspace {overflow:auto}
+  body[data-mode=print] .music {width:186mm}
+}
+@media print {
+  :root {background:white}
+  body[data-mode=print] .print-system:nth-last-child(2) {break-after:avoid}
+  body[data-mode=print] .print-system {padding:3px 0 4px}
+  body[data-mode=print] .shell {width:100%}
+  body[data-mode=print] .print-toolbar {display:none}
+  @page {
+    @bottom-right {
+      content:counter(page) " / " counter(pages);
+      font:8pt "Segoe UI",sans-serif;
+      color:#635c54;
+    }
+  }
+}

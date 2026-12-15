@@ -20,7 +20,8 @@ const sha = data => crypto.createHash('sha256').update(data).digest();
 
 async function temp(t) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'beatroom-transfer-'));
-  t.after(() => fs.rm(root, {recursive: true, force: true}));
+  // Windows can briefly retain directory handles after a streamed read.
+  t.after(() => fs.rm(root, {recursive: true, force: true, maxRetries:5, retryDelay:150}));
   return root;
 }
 

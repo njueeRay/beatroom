@@ -16,6 +16,9 @@
 | `scripts/catalog.cjs`、`practice-waveform.cjs` | 曲目属性、回收、WAV 布局与下载 |
 | `scripts/transfer.cjs`、`export-legacy.cjs`、`web/transfer.*`、`web/legacy.html` | 按曲目流式备份、校验、恢复到独立副本和主动导出旧进度 |
 | `scripts/practice-edits.cjs`、`score-export.cjs`、`practice-pdf.cjs` | 校验、修订、备份、谱面与演奏文件 |
+| `scripts/first-onset.py`、`drum-evidence.cjs` | 曲首判峰与鼓轨音色对照，参见[实测误差](benchmark.md) |
+| `scripts/song-review.cjs`、`reference.cjs`、`reference-worker.cjs`、`web/reference.js` | [复核单](cross-check.md)的命令行入口、版本校验、后台检查、试听及草稿 |
+| `web/printing.js`、`printing.css` | [打印预览和 PDF](printing.md)共用分行和大小 |
 | `tests/service/` | 无歌曲依赖的隔离集成测试 |
 
 ## 本机接口
@@ -26,6 +29,9 @@
 | POST `/api/demo` | 建立或恢复合成曲，重入时保留现有修订 |
 | GET `/api/diagnostics` | 检查本机分析、存储和 PDF 能力，独立报告可选项 |
 | POST、GET `/api/import` | 提交音频字节、读取导入阶段 |
+| GET `/api/capabilities` | 校验本机服务类型和复核能力 |
+| GET、PUT `/api/reference?song=…` | 按已保存修订读取或替换复核单，旧谱和旧单不能覆盖新单 |
+| POST `/api/reference/check?song=…` | 在工作线程分析鼓轨和节奏，生成该修订的首份复核单 |
 | POST `/api/import/cancel?id=…` | 仅取消对应编号的当前任务 |
 | GET `/api/catalog/{overview,tracks,download}`、POST `/api/catalog/edit` | 目录视图、分轨、显示名、收藏或回收状态 |
 | POST `/api/transfer/history` | 按歌曲预检历史份数和容量，返回当前修订、历史编号、可选上限和校验值 |

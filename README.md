@@ -55,6 +55,8 @@ node scripts/practice-server.cjs
 
 分析上限为每首 300 MiB，本机 CPU 一次处理一首。机器可能漏掉弱音、认错鼓件或拆错小节。可在「校谱」里查看[建议复听与实测误差](docs/benchmark.md)。《夜航》的声音和谱由同一份编排生成，不能用它衡量真实录音转录准确率。练习轮数只反映播放过程，软件没有监听或给你的演奏打分。
 
+[在本机交叉复核初稿](docs/cross-check.md) · [调整 PDF 每行小节数和音符大小](docs/printing.md)
+
 ## 参与和排障
 
 遇到问题，先看[常见问题](SUPPORT.md)。如果能用《夜航》复现，请告诉我们**哪一小节、哪一拍、哪条音轨、什么速度**。详情见[贡献说明](CONTRIBUTING.md)和[行为准则](CODE_OF_CONDUCT.md)。

@@ -48,10 +48,31 @@ def benchmark(ref, events, bars=None):
     return report
 
 
+def review_trial(reference, events, audio):
+    """Apply all timbre hints in memory only, so even harmful suggestions count."""
+    script = """
+    const fs = require('node:fs');
+    const {drumEvidence} = require('./scripts/drum-evidence.cjs');
+    const events = JSON.parse(fs.readFileSync(0,'utf8'));
+    drumEvidence(fs.readFileSync(process.argv[1]), events).then(hints => {
+      process.stdout.write(JSON.stringify(hints));
+    });
+    """
+    hints = json.loads(subprocess.check_output(
+        ['node', '-e', script, '--', str(audio.resolve())], cwd=ROOT, input=json.dumps(events).encode()))
+    projection = {name: list(hits) for name, hits in events.items()}
+    for item in hints:
+        projection[item['drum']].remove(item['time'])
+        projection[item['suggest']].append(item['time'])
+    return dict(suggestions=hints,
+                simulated=benchmark(reference, {k: sorted(v) for k, v in projection.items()}))
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('events', type=Path)
     parser.add_argument('--timeline', type=Path)
+    parser.add_argument('--drums', type=Path, help='Simulate accepting all review hints from this drum stem.')
     parser.add_argument('--reference', type=Path, help='Default is the built-in Night Ride score.')
     args = parser.parse_args()
     data = json.loads(args.events.read_bytes())
@@ -59,4 +80,7 @@ if __name__ == '__main__':
                  json.loads(subprocess.check_output(['node', '-p',
                             "JSON.stringify(require('./scripts/demo.cjs').score())"], cwd=ROOT)))
     measures = json.loads(args.timeline.read_bytes())['bars'] if args.timeline else None
-    print(json.dumps(benchmark(reference, data['events'], measures), indent=2))
+    report = benchmark(reference, data['events'], measures)
+    if args.drums:
+        report['reviewTrial'] = review_trial(reference, data['events'], args.drums)
+    print(json.dumps(report, indent=2))

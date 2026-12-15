@@ -118,6 +118,31 @@ try {
     $null = Invoke-RestMethod "$base/api/adtof/run" -NoProxy -Method Post -ContentType 'application/json' -Body '{"source":"stem","device":"cpu","fps":100}'
     Wait-AnalysisJob 'adtof'
 
+    # Check frame zero while the disposable engine still has its activation
+    # cache. Submit one complete pick before requesting any of the exports.
+    $pickState = Invoke-RestMethod "$base/api/state" -NoProxy -TimeoutSec 10
+    $added = @()
+    if ($pickState.acts.fps -eq 100 -and $pickState.acts.key -match '^[0-9a-f]{16,40}_fps100$') {
+        $cache = Join-Path $sandbox "workdir/acts/$($pickState.acts.key)/activations.npy"
+        $thresholds = $pickState.pick.thresholds | ConvertTo-Json -Compress
+        $check = $thresholds | & $python (Join-Path $PSScriptRoot 'first-onset.py') $cache
+        if ($LASTEXITCODE -ne 0) { throw '首帧分析失败。' }
+        $channels = $check | ConvertFrom-Json -NoEnumerate
+        if ($channels.Count) {
+            $pick = Invoke-RestMethod "$base/api/events" -NoProxy -TimeoutSec 10
+            foreach ($name in $channels) {
+                if (!$pick.events.$name.Count -or $pick.events.$name[0] -gt 0.05) {
+                    $pick.events.$name = @(0.0) + $pick.events.$name
+                    $added += $name
+                }
+            }
+            if ($added.Count) {
+                $body = @{events = $pick.events} | ConvertTo-Json -Depth 4 -Compress
+                $null = Invoke-RestMethod "$base/api/events/update" -NoProxy -Method Post -ContentType 'application/json' -Body $body -TimeoutSec 15
+            }
+        }
+    }
+
     $outputs = [ordered]@{
         'input.wav' = 'api/audio/input'
         'drums.wav' = 'api/audio/drums'
@@ -150,6 +175,7 @@ try {
         projectId = $hash
         sourceName = $source.Name
         engine = @{ name = 'DrumLab'; version = $state.version; separator = 'htdemucs'; transcriber = 'ADTOF'; device = 'cpu' }
+        firstFrameRecovered = $added
         durationSeconds = $state.input.duration
         estimatedBpm = $state.acts.tempo
         files = @($outputs.Keys) + 'timeline.json'
