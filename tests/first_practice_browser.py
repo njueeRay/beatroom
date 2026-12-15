@@ -8,13 +8,13 @@ from tempfile import TemporaryDirectory
 import json
 import os
 import shutil
-import socket
 import subprocess
 import time
 import urllib.request
 
 from playwright.sync_api import sync_playwright
 
+from browser_port import browser_port
 from song_tools import open_practice
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -24,9 +24,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def isolated_server(directory):
     for name in ('scripts', 'web'):
         shutil.copytree(ROOT / name, directory / name)
-    with socket.socket() as sock:
-        sock.bind(('127.0.0.1', 0))
-        port = sock.getsockname()[1]
+    port = browser_port()
     base = f'http://127.0.0.1:{port}'
     env = {k: v for k, v in os.environ.items() if not k.startswith(('BEATROOM_', 'DRUM_PRACTICE_'))}
     proc = subprocess.Popen(['node', 'scripts/practice-server.cjs', 'a' * 64, str(port)],
