@@ -6,7 +6,6 @@ import http.client
 import json
 import os
 import shutil
-import socket
 import subprocess
 import tempfile
 import time
@@ -17,6 +16,8 @@ from pathlib import Path
 from urllib.request import urlopen
 
 from playwright.sync_api import expect, sync_playwright
+
+from browser_port import browser_port
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -30,9 +31,7 @@ def local_server(directory):
         shutil.copyfile(source, directory / "scripts" / source.name)
     env = {key: value for key, value in os.environ.items()
            if not key.startswith(("BEATROOM_", "DRUM_PRACTICE_"))}
-    with closing(socket.socket()) as probe:
-        probe.bind(("127.0.0.1", 0))
-        port = probe.getsockname()[1]
+    port = browser_port()
     server = subprocess.Popen(
         ["node", "scripts/practice-server.cjs", "a" * 64, str(port)],
         cwd=directory, env=env,

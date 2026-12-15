@@ -6,13 +6,15 @@ Beatroom lets you loop a difficult transition, hear the drum part, then play wit
 
 ## Try it without a model
 
-From the project root, use Node.js 22.14.0 and desktop Chrome.
+**Windows x64** — [Download the release](https://github.com/njueeRay/beatroom/releases) ending in `windows-x64.zip`. Compare its SHA-256 with SHA256SUMS.txt. Extract all files to a new writable local NTFS folder. Double-click **Beatroom.cmd** and keep the terminal open. The player opens at `http://127.0.0.1:8793/`. Node.js is included. Use desktop Chrome or Edge. The launcher is unsigned.
+
+**From source** — With Node.js 22 and desktop Chrome, run this in the project root and open `http://127.0.0.1:8791/`.
 
 ```sh
 node scripts/practice-server.cjs
 ```
 
-1. Open `http://127.0.0.1:8791/` on the same computer. Click **打开示范曲** to generate the eight-bar demo and its score locally.
+1. Click **打开示范曲** to generate the eight-bar demo and its score locally.
 2. Click **试练过门** above the score. This selects the last beat of bar 4 and the first beat of bar 5 at 75% speed (60 BPM). It keeps your current track. Press Play at the bottom to start.
 3. Count “four and one and.” Play two snare hits, land the crash with the kick, then return to the hi-hat. The loop covers 11.25–12.75 seconds of the original recording. Click **循环重来** to start it again.
 4. Open **练习** (Practice) at the top right. Choose **跟练与提速** → **听一次** to hear the part. Use **我来打** to try it with the backing track. Under **拆练动作**, click **练这个动作** for a related drill. **回到原曲** returns to your position.
@@ -34,6 +36,8 @@ Open **练习** → **背谱练习** → **找规律** and listen to beat four o
 ## Bring your own music
 
 Separating audio and transcribing a WAV or MP3 require a [separate Windows setup](analysis.md). Open **校谱** (Score tools) → **审校鼓谱** to compare the generated score with the recording. Use **编辑谱面** to correct hits and **歌词与提示** to add cues. Save your changes, then use **校谱** → **导出** for PDF, MIDI or MusicXML. The player counts completed loops. It does not grade your performance.
+
+Before upgrading, save edits and export full backups with progress. Close old tabs and stop the old server. Extract to a separate directory and restore a copy. Keep the old folder for rollback. The two ports use separate browser storage.
 
 Named phrases and bookmarks live in your browser. Include them in a [song backup](transfer.md) before moving devices. Keep the server on loopback and keep recordings, lyrics and backups out of public issues.
 

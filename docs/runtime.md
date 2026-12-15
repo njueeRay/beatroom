@@ -2,6 +2,7 @@
 
 | 场景 | 所需环境 | 可用范围 |
 | --- | --- | --- |
+| [便携版](download.md) | Windows x64、本机 NTFS 可写目录、Chrome 或 Edge | 自带 Node.js 22.24.0，默认端口 8793。首次使用无需分析模型 |
 | 干净检出 | Node.js 22.14、现代 Chromium | 本机合成示范曲、基本功、备份恢复和隔离服务测试 |
 | 已有曲目 | 本机服务和完整项目目录 | 动态谱、三轨、选段、校对与导出 |
 | 新曲分析 | Windows、PowerShell 7、Git、Python、FFprobe、独立分析服务和模型 | WAV 或 MP3，单文件上限 300 MiB |
