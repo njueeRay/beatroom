@@ -16,6 +16,11 @@
   const bytes = n => n < 1024 ** 2 ? Math.ceil(n / 1024) + ' KiB' :
     n < 1024 ** 3 ? (n / 1024 ** 2).toFixed(1) + ' MiB' : (n / 1024 ** 3).toFixed(1) + ' GiB';
   const clock = n => Math.floor(n / 60) + ':' + String(Math.floor(n % 60)).padStart(2, '0');
+  function position(n) {
+    const millis = Math.round(n * 1000);
+    const fraction = String(millis % 1000).padStart(3, '0').replace(/0+$/, '');
+    return clock(millis / 1000) + (fraction ? '.' + fraction : '');
+  }
   const pref = stems => stems === 'split' ? '分向符干' : '统一朝上';
   const track = {original: '原曲', drums: '鼓轨', backing: '伴奏'};
 
@@ -35,6 +40,7 @@
     $('picker').classList.toggle('compact', Boolean(preview));
     $('confirm').textContent = preview && !preview.media ? '校验音轨并恢复副本' : '恢复为新副本';
     $('preview').hidden = !preview;
+    $('migration').hidden = Boolean(preview) || !$('done').hidden;
   }
 
   async function work(message, action) {
@@ -70,6 +76,7 @@
     $('restore-tab').setAttribute('aria-pressed', String(!backup));
     $('backup').hidden = !backup;
     $('restore').hidden = backup;
+    if (backup) $('cover').hidden = !$('song').value;
     notify('');
   }
 
@@ -91,8 +98,9 @@
   function describe({practice: p, stems}) {
     const settings = stems ? ' · ' + pref(stems) : '';
     if (!p) return '无已保存进度' + settings;
-    return [clock(p.time), track[p.track], Math.round(Number(p.speed) * 100) + '%',
-      p.loop ? '循环 ' + clock(p.range.start) + '–' + clock(p.range.end) : '未循环',
+    return [Number.isFinite(p.time) && clock(p.time), track[p.track],
+      Number(p.speed) > 0 && Math.round(Number(p.speed) * 100) + '%',
+      p.loop && p.range ? '循环 ' + position(p.range.start) + '–' + position(p.range.end) : '未循环',
       p.countIn ? '开启预备拍' : '', p.gridView ? '方格谱' : '五线谱',
       (p.bookmarks?.length || 0) + ' 个书签',
       p.phrases ? p.phrases.sections.length + ' 个段落 · ' + p.phrases.clips.length + ' 个片段' : '',
@@ -110,8 +118,12 @@
 
   function localDetails() {
     const song = $('song').value;
+    $('cover').hidden = !song;
     $('cover').dataset.tone = String(parseInt(song.slice(0, 2), 16) % 5);
-    try { $('current').textContent = song && $('personal').checked ? describe(personal()) : ''; }
+    try {
+      $('current').textContent = !song ? '' : $('personal').checked ? describe(personal())
+        : '本次不附加浏览器练习进度、片段、书签和偏好。';
+    }
     catch { $('current').textContent = '未能读取进度。请检查浏览器存储，或取消附带进度。'; }
     update();
   }
@@ -144,7 +156,7 @@
   function showPreview() {
     const p = preview;
     $('title').textContent = p.title + (p.favorite ? ' ★' : '');
-    $('summary').textContent = [p.media ? '含原曲、鼓轨和伴奏' : '轻量练习资料', clock(p.duration),
+    $('summary').textContent = [p.media ? '含原曲、鼓轨和伴奏' : '轻量练习资料，不含音轨', clock(p.duration),
       p.demo ? '合成示范' : '', '备份格式 v' + p.version, '已通过校验'].filter(Boolean).join(' · ');
     $('stats').replaceChildren();
     for (const [label, value] of Object.entries({
@@ -247,8 +259,17 @@
   $('song').onchange = $('personal').onchange = localDetails;
   $('save').onclick = save;
   $('file').onchange = e => inspect(e.target.files[0]);
-  $('picker').ondragover = e => e.preventDefault();
-  $('picker').ondrop = e => { e.preventDefault(); inspect(e.dataTransfer.files[0]); };
+  for (const type of ['dragover', 'drop']) document.addEventListener(type, event => {
+    if (event.dataTransfer?.types.includes('Files')) event.preventDefault();
+  });
+  $('picker').ondrop = event => {
+    event.preventDefault();
+    if (event.dataTransfer.files.length !== 1) {
+      notify('每次只恢复一份备份，请选择一个 .beatroom 文件。', true);
+      return;
+    }
+    inspect(event.dataTransfer.files[0]);
+  };
   $('confirm').onclick = restore;
   $('legacy').onchange = attach;
   $('remove').onclick = () => { $('legacy').value = ''; attach(); notify(''); };

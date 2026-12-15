@@ -169,3 +169,29 @@ function drillActions(exercise, step, lead = 'R') {
   }
   return actions;
 }
+
+// The same count is spoken over the grid and the short passage from a song.
+function drillCount(exercise, step) {
+  const n = exercise.subdivisions;
+  const index = step % ((exercise.beats ?? 4) * n);
+  if (exercise.meter === '6/8') return String(index + 1);
+  const part = index % n;
+  if (!part) return String(1 + Math.floor(index / n));
+  return ({2:['和'], 3:['哒','哒'], 4:['e','和','a'], 6:['哒','哒','和','哒','哒']})[n][part - 1];
+}
+
+// One exercise can solve several problems. Keep catalogue IDs and saved groups stable.
+const DRILL_FOCUS = [
+  ['pulse', '跟不上拍子', '拍子不稳 节拍 节奏不稳 赶拍 抢拍 丢拍 休止 停顿 数拍',
+    item => ['quarter', 'eighth', 'rests'].includes(item.id)],
+  ['balance', '左右手不均匀', '左右手不协调 左手弱 右手弱 连打 双击 轻重 交替 反弹',
+    item => item.id === 'alternating' || ['roll', 'diddle'].includes(item.group)],
+  ['feet', '手脚配不上', '手脚不协调 手脚配合 手脚分离 底鼓不稳 脚跟不上 肢体独立',
+    item => !!item.drums.kick || !!item.drums.pedal],
+  ['landing', '加花后接不回来', '加花 过门接首拍 换鼓 回拍 接回第一拍 回主歌',
+    item => item.group === 'fill'],
+  ['feel', '切分和摇摆不稳', '反拍 切分音 弱拍 长短 摇摆 后半拍',
+    item => ['pop-sync', 'shuffle', 'half-shuffle', 'funk', 'jazz-swing', 'songo-intro', 'bossa'].includes(item.id)],
+  ['grace', '轻重音分不开', '装饰音 弱音 轻击 倚音 重音',
+    item => ['flam', 'drag'].includes(item.group)],
+];

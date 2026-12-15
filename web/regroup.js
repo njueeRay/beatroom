@@ -8,14 +8,21 @@
     const right = bars[leftIndex + 1];
     const complete = bar => bar?.number > 0 && supportedCount(bar.beats.length) &&
       bar.timeSignature === `${bar.beats.length}/4` && bar.beats[0] === bar.start;
-    if (!complete(left) || !complete(right) || left.end !== right.start) return null;
-    return { left, right, beats: [...left.beats, ...right.beats] };
+    if (!complete(left) || !right || left.end !== right.start) return null;
+    // The recognizer can leave the final beat in its own truncated bar.
+    // Only offer a manual join when the resulting meter matches the tail's label.
+    const tail = leftIndex === bars.length - 2 && right.number === left.number + 1 &&
+      right.beats.length === 1 && right.start === right.beats[0] && right.end > right.start &&
+      right.timeSignature === `${left.beats.length + 1}/4`;
+    if (!complete(right) && !tail) return null;
+    return { left, right, tail, beats: [...left.beats, ...right.beats] };
   }
 
   function options(bars, leftIndex) {
     const pair = pairAt(bars, leftIndex);
     if (!pair) return { merge: false, splits: [] };
     const total = pair.beats.length;
+    if (pair.tail) return { merge: supportedCount(total), splits: [] };
     const splits = [];
     for (let leftCount = 2; supportedCount(leftCount); leftCount++) {
       const rightCount = total - leftCount;

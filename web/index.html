@@ -56,8 +56,29 @@
       <button id="practice-tools" aria-controls="practice-drawer" aria-expanded="false" data-icon="down">练习</button>
       <button id="notation-tools" aria-controls="notation-drawer" aria-expanded="false" data-icon="down">校谱</button>
     </div>
-    <div id="practice-drawer" class="paper-drawer" hidden></div>
-    <div id="notation-drawer" class="paper-drawer" hidden></div>
+    <aside id="practice-drawer" class="paper-drawer" aria-labelledby="practice-tools" hidden>
+      <div class="tool-scroll">
+        <section id="loop-guide" aria-label="跟练当前选段" hidden>
+          <strong id="loop-guide-title"></strong>
+          <div>
+            <button id="loop-listen" data-icon="headphones">听原鼓</button>
+            <button id="loop-play" data-icon="drumstick">我来打</button>
+            <button id="loop-restart" data-icon="loop">再来</button>
+          </div>
+        </section>
+      </div>
+    </aside>
+    <aside id="notation-drawer" class="paper-drawer" aria-labelledby="notation-tools" hidden>
+      <div class="tool-scroll">
+        <section id="notation-help" aria-label="校谱指南">
+          <h2>从当前小节开始</h2>
+          <p>先点谱上的拍位，再选一项操作。修改后可以撤销，保存后会留下修订记录。</p>
+          <button data-open="edit-toggle"><strong>编辑谱面</strong><span>加减鼓点、标注左右手或校准首拍</span></button>
+          <button data-open="annotations-toggle"><strong>歌词与提示</strong><span>导入 LRC，或给某一拍加一句提示</span></button>
+          <button data-open="review-toggle"><strong>审校鼓谱</strong><span>对照原鼓听一拍，检查拍号和重分组</span></button>
+        </section>
+      </div>
+    </aside>
     <header class="project">
       <span id="song-art" class="record-cover" aria-hidden="true"></span>
       <div class="identity">
@@ -176,7 +197,10 @@
           <label>小节 <select id="edit-bar"></select></label>
         </header>
         <div class="sticking-tools"><button id="sticking-toggle" type="button" aria-pressed="false">编辑左右手</button></div>
-        <div class="edit-matrix-wrap"><table id="edit-matrix" aria-label="十六分音符鼓击编辑"></table></div>
+        <div id="matrix-jump" role="group" aria-label="滚动到要编辑的拍位"></div>
+        <div class="edit-matrix-wrap" tabindex="0" role="region" aria-label="鼓击编辑，左右滚动查看每拍">
+          <table id="edit-matrix" aria-label="十六分音符鼓击编辑"></table>
+        </div>
         <div class="calibration">
           <div class="edit-fields">
             <label>首拍（秒）<input id="edit-first-beat" type="number" min="0" step="0.001"></label>

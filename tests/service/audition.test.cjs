@@ -21,6 +21,25 @@ test('a beat of context on each side follows played seconds across an uneven bar
   assert.equal(auditionWindow([],1), null);
 });
 
+test('only a matching final beat offers a manual join, keeping the recorded times', () => {
+  const pair = [
+    {number:8,start:21.02,end:23.26,beats:[21.02,21.76,22.52],timeSignature:'3/4'},
+    {number:9,start:23.26,end:24,beats:[23.26],timeSignature:'4/4'},
+  ];
+  const before = structuredClone(pair);
+  assert.deepEqual(DrumRegroup.options(pair,0),{merge:true,splits:[]});
+  assert.deepEqual(auditionPairs(pair),[]);
+  assert.deepEqual(DrumRegroup.apply(pair,0),[{
+    number:8,start:21.02,end:24,beats:[21.02,21.76,22.52,23.26],timeSignature:'4/4',
+  }]);
+  assert.deepEqual(pair,before);
+  assert.throws(() => DrumRegroup.apply(pair,0,2));
+  assert.throws(() => DrumRegroup.apply([...pair,pair[0]],0));
+  for (const change of [{start:23.27},{beats:[23.28]},{timeSignature:'2/4'},{number:10}]) {
+    assert.throws(() => DrumRegroup.apply([pair[0],{...pair[1],...change}],0));
+  }
+});
+
 test('no automatic change even for a genuine run of adjacent 2/4 bars', () => {
   const original = structuredClone(bars);
   const found = auditionPairs(bars);

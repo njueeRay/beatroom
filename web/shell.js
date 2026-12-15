@@ -39,11 +39,30 @@
     try { song = localStorage.getItem('studio/last-song'); } catch {}
   }
   const suffix = song && /^[a-f0-9]{64}$/.test(song) ? '?song='+song : '';
-  const link = (key, id, href, logo, text) => `<a id="${id}" href="${href}" ${key===page?'aria-current="page"':''}>${icon(logo)}${text}</a>`;
+  const main = document.querySelector('main');
+  if (main) {
+    if (!main.id) main.id = 'content';
+    main.tabIndex = -1;
+    const skip = document.createElement('a');
+    skip.href = '#' + main.id;
+    skip.className = 'skip-score';
+    skip.textContent = '跳到主要内容';
+    skip.addEventListener('click', event => {
+      event.preventDefault();
+      main.focus();
+    });
+    nav.before(skip);
+  }
+  const link = (key, id, href, logo, text) => `<a id="${id}" href="${href}" ${(key===page || (key==='song' && page==='home' && !suffix))?'aria-current="page"':''}>${icon(logo)}${text}</a>`;
   const mark = '<img width="34" height="34" src="/mark.svg" alt="">';
   nav.innerHTML = `<div class="shell room-bar">
     <a class="room-brand" href="/?home=1" aria-label="Beatroom 首页">${mark}<span>Beatroom</span></a>
-    <nav aria-label="练习模式">${link('song','drill-song-link','/'+suffix,'score','歌曲跟练')}${link('drills','drills-link','/drills.html'+suffix,'drills','基本功')}${link('library','library-link','/library.html',page==='song'?'arrow':'library',page==='song'?'曲库':'我的曲库')}</nav>
+    <nav aria-label="练习模式">
+      ${link('song','drill-song-link',suffix ? '/'+suffix : '/?home=1','score',
+        suffix ? (page==='drills' ? '回到原曲' : '歌曲跟练') : '首页')}
+      ${link('drills','drills-link','/drills.html'+suffix,'drills','基本功')}
+      ${link('library','library-link','/library.html',page==='song'?'arrow':'library',page==='song'?'曲库':'我的曲库')}
+    </nav>
     <a id="nav-import" href="${page==='library'?'#import-file':'/library.html#import'}" aria-label="导入歌曲">${icon('plus')}<span>导入歌曲</span></a>
   </div>`;
   document.querySelectorAll('[data-icon]').forEach(node => node.insertAdjacentHTML('afterbegin',icon(node.dataset.icon)));

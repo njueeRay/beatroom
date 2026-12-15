@@ -23,6 +23,7 @@
   const next = get('next');
   const lights = get('lights');
   const groupNames = new Map(DRILL_GROUPS);
+  const focusFor = value => DRILL_FOCUS.find(([id]) => value === id);
   const playLabel = play.querySelector('span');
   const muted = new Set();
   const instrumentLevels = new Map();
@@ -123,10 +124,10 @@
     currentFrame = '';
     const instruments = Object.keys(exercise.drums);
     const hasDoubleGrace = Object.values(exercise.technique ?? {}).some(hit => hit.grace.length > 1);
-    const slotWidth = exercise.technique ? (hasDoubleGrace ? 36 : 29) : 21;
-    const minWidth = measureSteps() * slotWidth + 64;
+    const slotWidth = exercise.technique ? (hasDoubleGrace ? 3 : 2.25) : 1.6;
+    const minWidth = measureSteps() * slotWidth + 4.75;
     // Only lay two bars side by side when their columns stay readable.
-    score.style.setProperty('--bar-width', `${Math.max(338, minWidth + 38)}px`);
+    score.style.setProperty('--bar-width', `${Math.max(19, minWidth)}rem`);
     score.classList.toggle('drill-pair', exercise.bars === 2);
     for (let bar = 0; bar < exercise.bars; bar++) {
       const table = document.createElement('table');
@@ -153,8 +154,7 @@
         const beat = Math.floor(index / exercise.subdivisions) + 1;
         button.type = 'button';
         button.dataset.step = step;
-        button.textContent = exercise.meter === '6/8' ? index + 1 :
-          onBeat ? beat : exercise.subdivisions === 2 ? '和' : '·';
+        button.textContent = drillCount(exercise, step);
         button.setAttribute('aria-label', `跳到第 ${bar + 1} 小节第 ${beat} 拍第 ${part + 1} 格`);
         th.classList.toggle('drill-beat-edge', onBeat);
         button.addEventListener('click', () => seekTo(step));
@@ -195,12 +195,12 @@
       }
       const scroll = document.createElement('div');
       scroll.className = 'drill-bar-scroll';
-      table.style.minWidth = `${minWidth}px`;
+      table.style.minWidth = `${minWidth}rem`;
       scroll.append(table);
       fragment.append(scroll);
     }
     score.classList.toggle('drill-short', exercise.bars === 1 && instruments.length === 1);
-    score.classList.toggle('drill-dense', exercise.bars > 1);
+    score.classList.toggle('drill-single', !exercise.technique && exercise.bars === 1 && instruments.length === 1);
     score.replaceChildren(fragment);
     syncMute();
   }
@@ -208,11 +208,12 @@
   function swapHand(value) { return value === 'R' ? 'L' : 'R'; }
 
   function renderMotion() {
-    if (!get('motion').open) return;
     const actions = drillActions(exercise, position, exercise.hands ? hand.value : 'R');
     const guide = get('limbs');
     guide.replaceChildren();
-    if (status.dataset.phase === 'count-in') {
+    const preparing = status.dataset.phase === 'count-in';
+    get('say').textContent = preparing ? status.dataset.count : drillCount(exercise, position);
+    if (preparing) {
       guide.textContent = '听预备拍';
       return;
     }
@@ -233,7 +234,7 @@
       button.type = 'button';
       button.textContent = '试听' + drumNames[id];
       button.onclick = async () => {
-        if (session) await togglePlayback();
+        if (session) togglePlayback();
         const request = ++startRequest;
         starting = false;
         stop();
@@ -257,6 +258,19 @@
     get('listen').replaceChildren(...buttons);
   }
 
+  function revealBar(viewport) {
+    const grid = get('score').getBoundingClientRect();
+    const controls = document.querySelector('.drill-controls').getBoundingClientRect();
+    const bottom = Math.min(innerHeight, controls.top) - 10;
+    // Only follow while the score is in view. Let someone browsing the index
+    // or reading the notes on a phone scroll away without forcing them back.
+    if (grid.bottom <= 0 || grid.top > bottom) return;
+    const bar = viewport.getBoundingClientRect();
+    if (bar.top >= 0 && bar.bottom <= bottom) return;
+    const target = grid.height < bottom ? grid : bar;
+    window.scrollBy(0, target.top - Math.max(0, (bottom - target.height) / 2));
+  }
+
   function show(phase, count = 0) {
     const frame = [phase, position, count, round].join('/');
     if (frame === currentFrame) return;
@@ -270,9 +284,9 @@
       'count-in': `预备 ${count} / ${beats()}`, playing: stepText,
     }[phase];
     status.dataset.phase = phase;
-    renderMotion();
     if (count) status.dataset.count = count;
     else delete status.dataset.count;
+    renderMotion();
     if (status.textContent !== text) status.textContent = text;
     playLabel.textContent = playing ? '暂停' : '播放';
     play.classList.toggle('is-playing', playing);
@@ -288,12 +302,14 @@
     seek.disabled = phase === 'count-in';
     const next = phase === 'count-in' ? [] : cells[position];
     if (active !== next) {
+      const previous = active[0]?.closest('.drill-bar-scroll');
       active.forEach(cell => cell.classList.remove('is-current'));
       active = next;
       active.forEach(cell => cell.classList.add('is-current'));
       if (phase !== 'count-in') {
         const cursor = active[0];
         const viewport = cursor.closest('.drill-bar-scroll');
+        if (phase === 'playing' && viewport !== previous) revealBar(viewport);
         if (viewport.scrollWidth > viewport.clientWidth) {
           const bounds = viewport.getBoundingClientRect();
           const beatBounds = cursor.getBoundingClientRect();
@@ -317,7 +333,8 @@
     const group = exercises.filter(item => item.group === exercise.group);
     get('category').textContent = groupNames.get(exercise.group);
     get('index').textContent = `${group.indexOf(exercise) + 1} / ${group.length}`;
-    get('name').textContent = exercise.number ? `PAS ${exercise.number} · ${exercise.name}` : exercise.name;
+    get('name').textContent = exercise.name;
+    if (exercise.number) get('category').textContent += ' · PAS ' + exercise.number;
     document.title = `${exercise.name} · Beatroom`;
     lights.replaceChildren(...Array.from({length: beats()}, () => document.createElement('i')));
     get('count').textContent = `${exercise.meter ?? '4/4'} 拍 · ${exercise.bars} 小节${exercise.english ? ` · ${exercise.english}` : ''}`;
@@ -337,7 +354,7 @@
     if (selected) {
       const top = selected.offsetTop;
       if (top < list.scrollTop || top + selected.offsetHeight > list.scrollTop + list.clientHeight) {
-        list.scrollTop = top - (list.clientHeight - selected.offsetHeight) / 2;
+        list.scrollTop = top - selected.offsetHeight * Math.floor(list.clientHeight / selected.offsetHeight / 2);
       }
     }
   }
@@ -479,6 +496,11 @@
 
   function seekTo(value) {
     if (session && currentStep() < session.lead) return;
+    if (!session) {
+      ++startRequest;
+      starting = false;
+      stop();
+    }
     position = value;
     round = 1;
     if (session) {
@@ -536,9 +558,10 @@
   }
 
   function updateBrowse() {
-    // Following the course moves from the first five exercises to grooves and fills.
-    // A text search narrows these arrows to the matching examples.
-    browsable = search.value.trim() && searchMatches.includes(exercise) ? searchMatches : exercises;
+    // A focused practice set follows its own matches. The default course continues
+    // from the first five exercises to grooves, fills and the numbered rudiments.
+    const focused = search.value.trim() || focusFor(filter.value);
+    browsable = focused && searchMatches.includes(exercise) ? searchMatches : exercises;
     const index = browsable.indexOf(exercise);
     prev.disabled = index === 0;
     next.disabled = index === browsable.length - 1;
@@ -557,7 +580,7 @@
       search.value = '';
       if (filter.value !== 'all') filter.value = item.group;
       renderList();
-    } else if (filter.value !== 'all' && search.value.trim()) filter.value = item.group;
+    }
     if (item !== exercise) {
       ++startRequest;
       starting = false;
@@ -575,30 +598,35 @@
   }
 
   function renderList() {
-    const query = search.value.trim().toLowerCase();
+    const query = search.value.normalize('NFKC').trim().toLowerCase();
     const term = query.replace(/^pas\s*#?\s*/i, '');
+    const focus = focusFor(filter.value);
     searchMatches = exercises.filter(item => {
       if (query === 'pas') return item.number != null;
       if (term) {
         if (/^#?\d+$/.test(term)) return item.number === Number(term.replace('#', ''));
-        return `${item.name} ${item.english ?? ''} ${groupNames.get(item.group)} ${item.meter ?? '4/4'} ${Object.keys(item.drums).map(id => drumNames[id]).join(' ')}`.toLowerCase().includes(term);
+        const words = [item.name, item.english, groupNames.get(item.group), item.meter ?? '4/4',
+          item.read, item.goal, ...Object.keys(item.drums).map(id => drumNames[id]),
+          ...DRILL_FOCUS.filter(([, , , match]) => match(item)).flatMap(([, title, tags]) => [title, tags])];
+        const corpus = words.join(' ').toLowerCase();
+        return term.split(/\s+/).every(word => corpus.includes(word));
       }
-      return filter.value === 'all' || item.group === filter.value;
+      return focus ? focus[3](item) : filter.value === 'all' || item.group === filter.value;
     });
-    get('results').textContent = searchMatches.length ? `${query ? '全库匹配 ' : ''}${searchMatches.length} 条` : '没有匹配项';
+    get('results').textContent = searchMatches.length ? `${query ? '匹配 ' : ''}${searchMatches.length} 条` : '无匹配';
     get('empty').hidden = !!searchMatches.length;
-    list.replaceChildren(...searchMatches.map((item, index) => {
+    list.replaceChildren(...searchMatches.map(item => {
       const button = document.createElement('button');
       button.type = 'button';
       button.dataset.drill = item.id;
       button.setAttribute('aria-pressed', String(item === exercise));
       const number = document.createElement('span');
       number.className = 'drill-number';
-      number.textContent = String(item.number ?? index + 1).padStart(2, '0');
+      number.textContent = String(exercises.indexOf(item) + 1).padStart(2, '0');
       const name = document.createElement('span');
       name.textContent = item.name;
       const sub = document.createElement('small');
-      sub.textContent = item.number ? `PAS · ${item.english}` : item.english || `${item.bars} 小节 · 每拍 ${item.subdivisions} 格`;
+      sub.textContent = item.number ? `PAS ${item.number} · ${item.english}` : item.english || `${item.bars} 小节 · 每拍 ${item.subdivisions} 格`;
       name.append(sub);
       if (item.number) button.setAttribute('aria-label', `PAS ${item.number} ${item.name} ${item.english}`);
       button.append(number, name);
@@ -614,9 +642,19 @@
     syncMute();
   });
   get('total').textContent = `${exercises.length} 条`;
-  filter.append(...DRILL_GROUPS.map(([id, name]) => new Option(name, id)), new Option('全部练习', 'all'));
+  for (const [label, choices] of [['按练习问题', DRILL_FOCUS], ['按类别', DRILL_GROUPS]]) {
+    const group = document.createElement('optgroup');
+    group.label = label;
+    group.append(...choices.map(([id, title]) => new Option(title, id)));
+    filter.append(group);
+  }
+  filter.prepend(new Option('全部练习', 'all'));
+  filter.value = 'intro';
   filter.addEventListener('change', () => { search.value = ''; renderList(); persist(); });
-  search.addEventListener('input', renderList);
+  search.addEventListener('input', () => {
+    if (search.value.trim()) filter.value = 'all';
+    renderList();
+  });
   get('reset').addEventListener('click', () => {
     search.value = '';
     renderList();
@@ -639,7 +677,12 @@
     persist();
   }
 
-  get('motion').addEventListener('toggle', renderMotion);
+  picker.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && !search.value) {
+      event.preventDefault();
+      focusExercise();
+    }
+  });
   play.addEventListener('click', togglePlayback);
   document.addEventListener('keydown', event => {
     if (event.defaultPrevented || event.repeat || event.key !== ' ' || event.target.closest('button, input, select, a, summary, [contenteditable]')) return;

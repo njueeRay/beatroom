@@ -1352,7 +1352,8 @@ function regroupChoices() {
   const choices = DrumRegroup.options(draft.bars, index);
   const previous = regroupMode.value;
   regroupMode.replaceChildren(
-    ...(choices.merge ? [new Option('合并为一小节', 'merge')] : []),
+    ...(choices.merge ? [new Option(bars[index+1].beats.length === 1
+      ? '接回末拍，合并为 ' + bars[index+1].timeSignature : '合并为一小节', 'merge')] : []),
     ...choices.splits.map(({leftCount, rightCount}) => {
       const boundary = [...bars[index].beats, ...bars[index + 1].beats][leftCount];
       return new Option(`${leftCount}/4 + ${rightCount}/4 · 分界 ${boundary.toFixed(3)} 秒`, leftCount);

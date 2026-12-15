@@ -196,7 +196,7 @@ function createDrillBridge({pause, range}) {
     const index = cursor < 0 ? -1 : cursor % steps.length;
     for (const [i, step] of steps.entries()) step.node.classList.toggle('active', i === index);
     const status = find('status');
-    if (index < 0) status.textContent = '预备 ' + Math.ceil(-cursor / subdivision);
+    if (index < 0) status.textContent = '预备 ' + (3 - Math.ceil(-cursor / subdivision)) + ' / 2';
     else {
       const grid = find('grid');
       const step = steps[index].node;
@@ -240,13 +240,11 @@ function createDrillBridge({pause, range}) {
     steps = [];
     for (let i = from; i < until; i++) {
       const bar = Math.floor(i / (4 * n)) + 1;
-      const beat = Math.floor(i / n) % 4 + 1;
-      const sub = i % n;
       const node = document.createElement('div');
       node.className = 'bridge-step';
       if (i === 4 * n) node.classList.add('landing');
       const count = document.createElement('b');
-      count.textContent = sub ? (n === 2 ? '和' : ['', 'e', '和', 'a'][sub]) : String(beat);
+      count.textContent = drillCount(exercise, i);
       node.append(count);
       const actions = drillActions(exercise, i);
       for (const {id, limb, side} of actions) {
@@ -333,15 +331,17 @@ function createDrillBridge({pause, range}) {
       </div>
       <div id="bridge-grid"></div>
       <div class="bridge-samples"><span>听单鼓</span><div id="bridge-listen"></div></div>
-      <div class="bridge-controls">
-        <button type="button" id="bridge-play" autofocus>跟练循环</button>
-        <label for="bridge-tempo" id="bridge-bpm"></label>
-        <input type="range" id="bridge-tempo" aria-label="练习速度 BPM" min="40" max="200" step="1">
-      </div>
-      <div class="bridge-bottom">
-        <span id="bridge-status" role="status"></span>
-        <span id="bridge-back"></span>
-      </div>`;
+      <footer class="bridge-player">
+        <div class="bridge-controls">
+          <button type="button" id="bridge-play" autofocus>跟练循环</button>
+          <label for="bridge-tempo" id="bridge-bpm"></label>
+          <input type="range" id="bridge-tempo" aria-label="练习速度 BPM" min="40" max="200" step="1">
+        </div>
+        <div class="bridge-bottom">
+          <span id="bridge-status" role="status"></span>
+          <span id="bridge-back"></span>
+        </div>
+      </footer>`;
     document.body.append(dialog);
     find('open').onclick = open;
     find('close').onclick = leave;

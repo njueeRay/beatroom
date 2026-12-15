@@ -1,0 +1,9 @@
+Beatroom
+Copyright 2026 Beatroom contributors
+
+Beatroom includes the original Night Ride practice arrangement and synthesizer.
+The Windows portable distribution includes an unmodified Node.js executable.
+See runtime/LICENSE for Node.js and its bundled third-party notices in that distribution.
+
+Analysis engines, model weights, personal recordings, and third-party test music
+are not distributed with Beatroom. See docs/attribution.md for sources.
