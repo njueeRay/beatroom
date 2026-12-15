@@ -1,6 +1,6 @@
 """Generate a measure timeline from individually timed beat and downbeat observations."""
 import argparse
-from bisect import bisect_left
+from bisect import bisect_left, bisect_right
 import json
 import math
 import os
@@ -81,29 +81,73 @@ def make_bar(number, start, end, beats, numerator):
     }
 
 
+def match_onsets(reference, detected, window=0.05):
+    """Maximize pairs, then minimize total absolute offset within the inclusive window."""
+    if not math.isfinite(window) or window < 0:
+        raise ValueError('Invalid matching tolerance.')
+    if any(not math.isfinite(t) for seq in (reference, detected) for t in seq):
+        raise ValueError('Invalid onset.')
+    # Crossing pairs can always be uncrossed without increasing absolute cost.
+    # A prefix tree over detections stores the best increasing chain ending
+    # before a given index. Only candidate pairs inside the window need space.
+    left = sorted(range(len(reference)), key=reference.__getitem__)
+    right = sorted(range(len(detected)), key=detected.__getitem__)
+    times = [detected[j] for j in right]
+    tree = [0] * (len(times) + 1)
+    scores = [(0, 0.)]
+    links = [None]
+
+    def best(end):
+        result = 0
+        while end:
+            if scores[tree[end]] > scores[result]:
+                result = tree[end]
+            end -= end & -end
+        return result
+
+    for i in left:
+        t = reference[i]
+        lo = bisect_left(times, t - window - 1e-9)
+        hi = bisect_right(times, t + window + 1e-9)
+        # Descending updates cannot extend a chain using the same reference twice.
+        for j in range(hi - 1, lo - 1, -1):
+            prev = best(j)
+            count, cost = scores[prev]
+            offset = abs(times[j] - t)
+            pos = len(scores)
+            scores.append((count + 1, cost - offset))
+            links.append((prev, i, right[j], offset))
+            k = j + 1
+            while k < len(tree):
+                if scores[pos] > scores[tree[k]]:
+                    tree[k] = pos
+                k += k & -k
+    pos = best(len(times))
+    used_left, used_right, errors = set(), set(), []
+    while pos:
+        pos, i, j, offset = links[pos]
+        used_left.add(i)
+        used_right.add(j)
+        errors.append(offset)
+    n, a, b = len(errors), len(left), len(right)
+    return dict(matches=n, missed=[v for i, v in enumerate(reference) if i not in used_left],
+                extra=[v for i, v in enumerate(detected) if i not in used_right],
+                reference=a, detected=b, toleranceMs=window * 1000,
+                precision=n / b if b else None, recall=n / a if a else None,
+                f1=2 * n / (a + b) if a + b else None,
+                meanAbsMs=round(1000 * sum(errors) / len(errors), 2) if errors else None,
+                maxAbsMs=round(1000 * max(errors), 2) if errors else None)
+
+
 def compare_onsets(reference, detected, tolerance=0.07):
-    reference, detected = sorted(reference), sorted(detected)
-    index_reference = index_detected = 0
-    errors = []
-    while index_reference < len(reference) and index_detected < len(detected):
-        offset = detected[index_detected] - reference[index_reference]
-        if offset < -tolerance:
-            index_detected += 1
-        elif offset > tolerance:
-            index_reference += 1
-        else:
-            errors.append(abs(offset))
-            index_reference += 1
-            index_detected += 1
-    matched = len(errors)
+    """Preserve the command-line report format while sharing the benchmark policy."""
+    stats = match_onsets(reference, detected, tolerance)
     return {
-        "reference": len(reference),
-        "detected": len(detected),
-        "matched": matched,
-        "f1": round(2 * matched / (len(reference) + len(detected)), 4)
-        if reference or detected else None,
-        "meanAbsoluteErrorMilliseconds": round(statistics.mean(errors) * 1000, 1)
-        if matched else None,
+        "reference": stats["reference"],
+        "detected": stats["detected"],
+        "matched": stats["matches"],
+        "f1": round(stats["f1"], 4) if stats["f1"] is not None else None,
+        "meanAbsoluteErrorMilliseconds": round(stats["meanAbsMs"], 1) if stats["matches"] else None,
     }
 
 

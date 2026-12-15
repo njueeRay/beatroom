@@ -1,6 +1,8 @@
 #reference {font-size:14px;border-block:1px solid var(--line);margin-bottom:16px;overflow-wrap:anywhere;color:var(--ink)}
 #reference summary {cursor:pointer;font-size:15px;font-weight:700;padding:12px 0}
 #ref-count {float:right;color:var(--rust)}
+#ref-mode {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;margin:0 0 10px;color:var(--soft)}
+#reference #ref-preview {font-size:14px;min-height:38px;padding:5px 10px}
 #reference #ref-scan {background:var(--ink);color:var(--paper);width:100%}
 #reference select {width:100%;min-width:0;max-width:100%;text-overflow:ellipsis}
 #ref-title {display:block;margin:14px 0 5px;font-size:17px}

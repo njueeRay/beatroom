@@ -41,6 +41,10 @@ function createReferencePanel(player) {
     <summary>交叉复核 <span id="ref-count"></span></summary>
     <p id="ref-intro">可用本机工具对照鼓轨和参考资料。只把确认的改动放进草稿。</p>
     <button type="button" id="ref-scan" hidden>检查本机鼓轨与节奏</button>
+    <div id="ref-mode" hidden>
+      <span id="ref-source"></span>
+      <button type="button" id="ref-preview">重新检查</button>
+    </div>
     <div id="ref-body" hidden>
       <select id="ref-position" aria-label="复核位置"></select>
       <strong id="ref-title"></strong>
@@ -70,8 +74,13 @@ function createReferencePanel(player) {
   const names={kick:'底鼓',snare:'军鼓',hihat:'踩镲',tom:'通鼓',cymbal:'其他镲'};
   const selector=el('position');
   const say=text=>{el('message').textContent=text;};
-  let state, pending=false, feedback={}, feedbackKey;
+  let state, pending=false, feedback={}, feedbackKey, savedIndex=0, savedHash;
   const item=()=>state?.review?.items[selector.selectedIndex];
+  // Row order and explanations can change across checks. Match the action.
+  const identity=row=>JSON.stringify([row.time,row.from,row.to,row.merge]);
+  const kept=new Set();
+  const inherited=()=>Boolean(state.preview && kept.has(identity(item())));
+  const protectedRow=()=>inherited() || feedback[selector.value]==='keep';
   const change=()=>referenceChange(item(),project,baseDraft(),draft,comparison.locks());
   function title(row) {
     if (row.merge) {
@@ -104,6 +113,11 @@ function createReferencePanel(player) {
     el('scan').disabled=pending || saving || calibrationPending || dirty;
     if (!el('scan').hidden && (dirty || calibrationPending)) el('intro').textContent='请完成校准并保存草稿后再检查。';
     el('sources').hidden=outdated || !state.review?.sources.length;
+    el('mode').hidden=outdated || !state.review;
+    el('source').textContent=state.preview?'本次检查 · 未覆盖原单':'已存复核单 · 修订 '+state.revision;
+    el('preview').textContent=state.preview?'返回原单':'重新检查';
+    el('preview').disabled=pending || saving || (!state.preview && (dirty || calibrationPending));
+    el('read').disabled=el('file').disabled=pending;
     if (outdated) el('count').textContent='需刷新';
     if (el('body').hidden) return;
     const row=item();
@@ -114,16 +128,24 @@ function createReferencePanel(player) {
     el('drums').disabled=!project.tracks.drums;
     el('next').hidden=el('adopt').hidden=!row.merge && !row.to && !row.from;
     el('next').disabled=!next || pending || saving || calibrationPending;
-    el('adopt').disabled=el('next').disabled || feedback[selector.value]==='keep';
-    el('guard').textContent=feedback[selector.value]==='keep'?'已记为保留原样。再点可取消。':
+    el('adopt').disabled=el('next').disabled || protectedRow();
+    el('keep').disabled=pending || inherited();
+    el('guard').textContent=inherited()?'原单已选保留。请返回原单取消后再试。':
+      protectedRow()?'已记为保留原样。再点可取消。':
       blocked || (row.merge?'只改分组，后续节号减一。请听第三拍是否需要重数。':'先对听三种声音。放入草稿后可撤销。');
-    el('keep').setAttribute('aria-pressed',String(feedback[selector.value]==='keep'));
+    el('keep').setAttribute('aria-pressed',String(protectedRow()));
   }
   function display(data) {
+    kept.clear();
+    if (data.preview) {
+      state.review.items.forEach((row,i)=>{
+        if (feedback[i]==='keep') kept.add(identity(row));
+      });
+    }
     state=data;
     const rows=state.review?.items ?? [];
     const sources=state.review?.sources ?? [];
-    feedbackKey=practiceKey+'/reference/'+data.previous;
+    feedbackKey=practiceKey+'/reference/'+data.previous+(data.preview?'/preview/'+data.preview:'');
     feedback={};
     try {
       const saved=JSON.parse(localStorage.getItem(feedbackKey));
@@ -134,6 +156,7 @@ function createReferencePanel(player) {
       const b=measures.find(b=>row.time<b.end);
       return new Option(b.number+' 节 · '+clockText(row.time)+' · '+title(row),String(i));
     }));
+    if (!data.preview && rows.length && savedHash===data.previous) selector.selectedIndex=savedIndex;
     el('count').textContent=rows.length?rows.length+' 处':'';
     el('sources').hidden=!sources.length;
     el('sources').querySelector('div').replaceChildren(...sources.map(cite));
@@ -149,6 +172,7 @@ function createReferencePanel(player) {
   async function load(open=false,file=null) {
     if (pending) return;
     pending=true;
+    refresh();
     try {
       if (file && file.size>1024*1024) throw new Error('复核单超过 1 MiB。');
       const body=file?await file.text():null;
@@ -200,7 +224,7 @@ function createReferencePanel(player) {
     pending=true;
     try {
       const latest=await request();
-      if (row!==item() || latest.previous!==state.previous || feedback[selector.value]==='keep') {
+      if (row!==item() || latest.previous!==state.previous || protectedRow()) {
         throw new Error('建议已变化或已选保留，请刷新复核单。');
       }
       const {next,blocked}=change();
@@ -210,18 +234,32 @@ function createReferencePanel(player) {
     } catch (error) {say(error.message);}
     finally {pending=false;refresh();}
   };
-  el('scan').onclick=async()=>{
+  async function scan(preview) {
     if (pending || dirty || saving || calibrationPending) return;
+    player.stop();
+    if (preview) {
+      savedHash=state.previous;
+      savedIndex=Math.max(0,selector.selectedIndex);
+    }
     pending=true;
     refresh();
     say('正在本机核对鼓轨与拍表…');
     try {
       const data=await request({method:'POST',headers:{'content-type':'application/json'},
-        body:JSON.stringify({projectId:project.projectId,revision:revision()})},'/check');
+        body:JSON.stringify({projectId:project.projectId,revision:revision(),preview,previous:state.previous})},'/check');
+      if (preview && !data.preview) throw new Error('当前服务不支持对照预览。请重新打开应用。');
       display(data);
-      say(data.notice || '已检查，谱面没有改动。');
+      if (item() && !dirty && !calibrationPending) locate();
+      say(data.notice || (preview?'仅预览本机判断，原单和来源仍保留。':'已检查，谱面没有改动。'));
     } catch (error) {say(error.message);}
     finally {pending=false;refresh();}
+  }
+  el('scan').onclick=()=>scan(false);
+  el('preview').onclick=async()=>{
+    if (!state.preview) return scan(true);
+    player.stop();
+    await load();
+    if (!state.preview && item() && !dirty && !calibrationPending) locate();
   };
   el('read').onclick=()=>{player.stop();load();};
   el('file').onclick=()=>el('input').click();

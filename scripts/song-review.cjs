@@ -69,8 +69,13 @@ function proposals(score, hints) {
       reason:tip.title+'。'+tip.detail});
   }
   for (const {time,drum,suggest,reason} of hints) {
-    if (!score.events[drum] || !score.events[suggest] || drum===suggest ||
-        score.events[drum].filter(t=>t===time).length!==1 ||
+    if (!score.events[drum] || score.events[drum].filter(t=>t===time).length!==1) continue;
+    if (suggest===null) {
+      // Leaving "from" on a listening cue would turn it into a deletion.
+      add({time,merge:false,reason});
+      continue;
+    }
+    if (!score.events[suggest] || drum===suggest ||
         score.events[suggest].some(t=>Math.abs(t-time)<=.03)) continue;
     add({time,from:drum,to:suggest,reason});
   }
@@ -139,7 +144,7 @@ async function run(argv) {
     if (v.out) fs.writeFileSync(v.out,JSON.stringify(review,null,2)+'\n',{flag:'wx'});
     console.log(JSON.stringify({title:p.title,projectId:id,revision:score.revision,reused:job?.reused,
       duration:p.durationSeconds,bpm:p.estimatedBpm,url,warning,stored:Boolean(state.review||v.send||job&&review.items.length),
-      omitted:suggestions.length-local.length,local,nearby:local.map(row=>{
+      reviewSource:state.review?'saved':'local',omitted:suggestions.length-local.length,local,nearby:local.map(row=>{
         const i=score.bars.findIndex(b=>b.end>row.time);
         const bar=score.bars[i];
         return {bar:bar.number,beats:bar.beats,events:Object.fromEntries(Object.entries(score.events)

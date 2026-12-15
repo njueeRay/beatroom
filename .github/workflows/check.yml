@@ -27,6 +27,11 @@ jobs:
             node --check "$file"
           done
           python -m compileall -q scripts tests
+      - name: Check onset and benchmark rules without an audio engine
+        shell: bash
+        run: |
+          python tests/first_onset.py
+          python tests/score_metrics.py
       - name: Run isolated service tests
         shell: bash
         run: node --test tests/service/*.test.cjs

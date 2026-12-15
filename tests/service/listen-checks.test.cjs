@@ -29,7 +29,8 @@ test('one pair of short bars, a missing entrance and two cymbals on a grid cell'
   events.hihat.push(11.99);
   const tips = listeningChecks(bars,events);
   assert.ok(tips.some(x=>x.kind==='entrance'));
-  assert.ok(tips.some(x=>x.kind==='pair' && x.mergeIndex === 3));
+  // A one-off fill differs from the surrounding bars. Offer a listen only.
+  assert.ok(tips.some(x=>x.kind==='pair' && x.number===4 && x.mergeIndex===undefined));
   assert.ok(tips.some(x=>x.kind==='unison' && x.time === 12));
   assert.ok(tips.every(x=>x.time>=0 && x.time<24));
   assert.deepEqual(listeningChecks([],{}),[]);

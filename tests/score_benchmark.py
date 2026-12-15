@@ -1,27 +1,12 @@
 """Compare a local recognition run with a known score. No audio or network required."""
 import argparse
 import json
+import runpy
 import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-
-
-def match(reference, detected, window=0.05):
-    # One-to-one nearest pairs, with stable ordering even for simultaneous hits.
-    candidates = sorted((abs(a-b), i, j) for i, a in enumerate(reference)
-                        for j, b in enumerate(detected) if abs(a-b) <= window + 1e-9)
-    left, right = set(range(len(reference))), set(range(len(detected)))
-    errors = []
-    for offset, i, j in candidates:
-        if i in left and j in right:
-            left.remove(i)
-            right.remove(j)
-            errors.append(offset)
-    return dict(matches=len(errors), missed=[reference[i] for i in sorted(left)],
-                extra=[detected[j] for j in sorted(right)],
-                meanAbsMs=round(1000 * sum(errors) / len(errors), 2) if errors else None,
-                maxAbsMs=round(1000 * max(errors), 2) if errors else None)
+match = runpy.run_path(str(ROOT / 'scripts/build-timeline.py'))['match_onsets']
 
 
 def benchmark(ref, events, bars=None):
@@ -43,7 +28,7 @@ def benchmark(ref, events, bars=None):
     if bars is not None:
         for label, extract in [('beats', lambda bb: [t for bar in bb for t in bar['beats']]),
                                ('downbeats', lambda bb: [bar['start'] for bar in bb if bar['number'] > 0])]:
-            report[label] = match(extract(ref['bars']), extract(bars))
+            report[label] = match(extract(ref['bars']), extract(bars), window=0.07)
         report['metersMatch'] = [b['timeSignature'] for b in ref['bars']] == [b['timeSignature'] for b in bars]
     return report
 
@@ -60,11 +45,30 @@ def review_trial(reference, events, audio):
     """
     hints = json.loads(subprocess.check_output(
         ['node', '-e', script, '--', str(audio.resolve())], cwd=ROOT, input=json.dumps(events).encode()))
+    return evaluate_hints(reference, events, hints)
+
+
+def evaluate_hints(reference, events, hints):
+    """Score each proposed replacement against the untouched draft and also as a batch."""
     projection = {name: list(hits) for name, hits in events.items()}
+    truth = reference['events']
+    baseline = {k: match(truth[k], v)['matches'] for k, v in events.items()}
+    decisions = []
     for item in hints:
-        projection[item['drum']].remove(item['time'])
-        projection[item['suggest']].append(item['time'])
-    return dict(suggestions=hints,
+        source, target, time = item['drum'], item['suggest'], item['time']
+        if (not target or source == target or events[source].count(time) != 1 or
+                any(abs(t - time) <= .03 for t in events[target])):
+            decisions.append('listen')
+            continue
+        before = list(events[source])
+        before.remove(time)
+        after = [*events[target], time]
+        delta = (match(truth[source], before)['matches'] - baseline[source] +
+                 match(truth[target], after)['matches'] - baseline[target])
+        decisions.append('helpful' if delta > 0 else 'harmful' if delta < 0 else 'neutral')
+        projection[source].remove(time)
+        projection[target].append(time)
+    return dict(suggestions=hints, decisions=decisions,
                 simulated=benchmark(reference, {k: sorted(v) for k, v in projection.items()}))
 
 

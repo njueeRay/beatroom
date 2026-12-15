@@ -1,0 +1,67 @@
+"""Run with python tests/score_metrics.py, no model or audio needed."""
+from itertools import combinations_with_replacement
+import runpy
+import unittest
+from score_benchmark import ROOT, benchmark, evaluate_hints, match
+
+
+def exhaustive(a, b):
+    if not a or not b:
+        return 0, 0
+    return max([exhaustive(a[1:], b)] + [
+        (count + 1, cost - abs(a[0] - t))
+        for i, t in enumerate(b) if abs(a[0] - t) <= 50
+        for count, cost in [exhaustive(a[1:], b[:i] + b[i+1:])]
+    ])
+
+
+class ScoreMetrics(unittest.TestCase):
+    def test_timing_and_counts(self):
+        row = match([.06, 0], [.105, .04])
+        self.assertEqual((row['matches'], row['meanAbsMs'], row['f1']), (2, 42.5, 1))
+        self.assertIsNone(match([], [])['f1'])
+        self.assertIsNone(match([], [0])['recall'])
+        self.assertIsNone(match([0], [])['precision'])
+        self.assertEqual(match([1, 1], [1])['missed'], [1])
+        self.assertEqual(match([.25], [.300001])['matches'], 0)
+        self.assertEqual(match([.25], [.30])['matches'], 1)
+        with self.assertRaises(ValueError):
+            match([float('nan')], [0])
+
+    def test_best_assignment_against_exhaustive_search(self):
+        samples = [p for n in range(4) for p in combinations_with_replacement([0, 40, 60, 105], n)]
+        for a in samples:
+            for b in samples:
+                count, cost = exhaustive(a, b)
+                row = match([t/1000 for t in a], [t/1000 for t in b])
+                self.assertEqual(row['matches'], count)
+                if count:
+                    self.assertEqual(row['meanAbsMs'], round(-cost/count, 2))
+
+    def test_beats_and_hits_have_separate_windows(self):
+        bars = lambda t: [dict(beats=[t], number=1, start=t, timeSignature='1/4')]
+        ref = dict(events={'tom':[0]}, bars=bars(0))
+        result = benchmark(ref, {'tom':[.06]}, bars(.07))
+        self.assertEqual(result['instruments']['tom']['matches'], 0)
+        self.assertEqual(result['beats']['matches'], 1)
+        self.assertEqual(result['downbeats']['matches'], 1)
+
+    def test_analyzer_reference_uses_nearest_among_optimal_assignments(self):
+        compare = runpy.run_path(str(ROOT / 'scripts/build-timeline.py'))['compare_onsets']
+        self.assertEqual(compare([1], [.94, 1.01]), dict(
+            reference=1, detected=2, matched=1, f1=.6667, meanAbsoluteErrorMilliseconds=10))
+        self.assertEqual(compare([1], [1.07])['matched'], 1)
+        self.assertEqual(compare([], [])['f1'], None)
+
+    def test_replacements_are_not_ground_truth(self):
+        ref = dict(events={'tom':[0], 'kick':[1]})
+        events = {'tom':[], 'kick':[0, 1, 2, 3]}
+        report = evaluate_hints(ref, events, [
+            dict(drum='kick', suggest='tom' if i < 3 else None, time=i) for i in range(4)])
+        self.assertEqual(report['decisions'], ['helpful','harmful','neutral','listen'])
+        self.assertEqual(report['simulated']['instruments']['kick']['extra'], [3])
+        self.assertEqual(events['kick'], [0, 1, 2, 3])
+
+
+if __name__ == '__main__':
+    unittest.main()

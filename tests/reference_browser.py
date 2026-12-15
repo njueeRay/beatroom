@@ -44,6 +44,38 @@ def check(page, base, root):
     expect(page.locator('#ref-adopt')).to_be_disabled()
     page.reload()
     expect(page.locator('#ref-keep')).to_have_attribute('aria-pressed', 'true')
+    persisted = directory / 'reference-r1.json'
+    before = persisted.read_bytes()
+    # A later check can put the same action in a different row. Its existing
+    # keep decision must still block adoption, even with a new explanation.
+    def reordered(route):
+        response = route.fetch()
+        payload = response.json()
+        rows = list(reversed(json.loads(before)['items']))
+        rows[1].update(reason='重新试听', source=None)
+        payload['review']['items'] = rows
+        payload['preview'] = 'c' * 64
+        route.fulfill(response=response, json=payload)
+    page.route('**/api/reference/check?*', reordered, times=1)
+    page.click('#ref-preview')
+    expect(page.locator('#ref-source')).to_contain_text('本次检查')
+    expect(page.locator('#ref-adopt')).to_be_enabled()
+    page.select_option('#ref-position', '1')
+    expect(page.locator('#ref-guard')).to_contain_text('原单已选保留')
+    expect(page.locator('#ref-keep')).to_be_disabled()
+    expect(page.locator('#ref-adopt')).to_be_disabled()
+    page.click('#ref-preview')
+    expect(page.locator('#ref-position')).to_have_value('0')
+    expect(page.locator('#ref-source')).to_contain_text('已存复核单')
+    page.click('#ref-preview')
+    expect(page.locator('#ref-source')).to_contain_text('本次检查')
+    expect(page.locator('#ref-intro')).to_contain_text('没有待听位置')
+    assert persisted.read_bytes() == before
+    page.click('#ref-preview')
+    expect(page.locator('#ref-source')).to_contain_text('已存复核单')
+    expect(page.locator('#ref-keep')).to_have_attribute('aria-pressed', 'true')
+    expect(page.locator('#ref-citation a')).to_have_attribute('href', 'https://example.org/score')
+    assert persisted.read_bytes() == before and saved.read_bytes() == old
     page.click('#ref-keep')
     page.click('#ref-adopt')
     page.wait_for_function('dirty && draft.events.cymbal.includes(0) && !draft.events.hihat.includes(0)')

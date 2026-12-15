@@ -31,7 +31,7 @@
 | POST、GET `/api/import` | 提交音频字节、读取导入阶段 |
 | GET `/api/capabilities` | 校验本机服务类型和复核能力 |
 | GET、PUT `/api/reference?song=…` | 按已保存修订读取或替换复核单，旧谱和旧单不能覆盖新单 |
-| POST `/api/reference/check?song=…` | 在工作线程分析鼓轨和节奏，生成该修订的首份复核单 |
+| POST `/api/reference/check?song=…` | 在工作线程分析鼓轨和节奏。提交 `projectId` 与 `revision` 可建首份复核单。已有单据时另传 `preview: true` 和原单 `previous`，仅返回本次结果及其 `preview` 摘要，保留原单与原摘要。修订或原单变化返回 409 |
 | POST `/api/import/cancel?id=…` | 仅取消对应编号的当前任务 |
 | GET `/api/catalog/{overview,tracks,download}`、POST `/api/catalog/edit` | 目录视图、分轨、显示名、收藏或回收状态 |
 | POST `/api/transfer/history` | 按歌曲预检历史份数和容量，返回当前修订、历史编号、可选上限和校验值 |

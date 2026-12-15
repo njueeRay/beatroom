@@ -26,7 +26,17 @@ test('cross-check binds each suggestion to a real event, source and saved versio
   assert.throws(()=>valid({items:[{time:0,merge:true,reason:'invalid 8/4'}]}));
 });
 
-test('valid adjacent short bars can be compared, corrections rank ahead of general cues',()=>{
+test('uncertain cymbal reports cannot turn into deletions or duplicate a listening cue',()=>{
+  const hint={time:0,drum:'hihat',suggest:null,reason:'Listen to the decay'};
+  const items=proposals(initial,[hint,hint]);
+  assert.equal(items.length,1);
+  const [row]=validate({...request,items},id,initial).items;
+  assert.equal(row.from,null);
+  assert.equal(row.to,null);
+  assert.equal(row.merge,false);
+});
+
+test('a two-bar excerpt is listen-only while explicit valid merges remain available',()=>{
   const bars = [{number:1,timeSignature:'2/4',start:0,end:1,beats:[0,.5]},
     {number:2,timeSignature:'2/4',start:1,end:2,beats:[1,1.5]}];
   const events = {kick:[0],hihat:[0,.5],cymbal:[.5],snare:[.5],tom:[]};
@@ -35,6 +45,9 @@ test('valid adjacent short bars can be compared, corrections rank ahead of gener
     {time:0,drum:'kick',suggest:'tom',reason:'test'}])};
   const data=validate(input,id,state);
   assert.equal(data.items[0].to,'tom');
-  assert.equal(data.items[1].merge,true);
+  assert.equal(data.items[1].merge,false);
+  assert.equal(data.items[1].time,0);
+  const explicit={...input,items:[{time:0,merge:true,reason:'Confirmed by ear'}]};
+  assert.equal(validate(explicit,id,state).items[0].merge,true);
   assert.equal(data.items[2].time,.5);
 });
