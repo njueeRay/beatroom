@@ -1,10 +1,12 @@
 # 在 Windows 上打开 Beatroom
 
+便携版自带《夜航》和基本功。新歌分析另需[本机引擎](analysis.md)。升级到 0.9 候选版前，请保存旧标签页的草稿并导出整曲备份，关闭旧页面后再换版本。旧页面缺少歌曲编号时会拒绝读取音轨和写入谱面。
+
 [下载发布包](https://github.com/njueeRay/beatroom/releases) · [从两拍开始](practice.md) · [分析自己的歌](analysis.md) · [English](english.md)
 
 ## 选对文件
 
-下载 v0.8.0 附件中的 **Beatroom-v0.8.0-windows-x64.zip** 和 **SHA256SUMS.txt**。GitHub 另列的 Source code 是源码，需要自己准备 Node.js。
+选择同一发行版本的 **Beatroom-版本号-windows-x64.zip** 和 **SHA256SUMS.txt**。GitHub 另列的 Source code 是源码，需要自己准备 Node.js。下方命令以 v0.8.0 为例，校验其他版本时请替换为实际文件名。
 
 准备 Windows x64、桌面 Chrome 或 Edge、一个本机可写的 NTFS 文件夹。便携包内含 Node.js，无需管理员权限。启动脚本没有代码签名。首次解压前，在下载目录打开 PowerShell 执行以下命令，逐字比较两行摘要，忽略大小写。若不相同，请停止并重新下载。
 

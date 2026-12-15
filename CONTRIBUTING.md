@@ -24,7 +24,7 @@
 node --test "tests/service/*.test.cjs"
 ```
 
-这些测试在隔离目录中运行，覆盖真实 WAV 解析、示范曲、导入中断、曲库、修订与迁移。模拟分析的测试只验证任务流程。请将真实模型结果与合成样本结果分开报告。
+这些测试在隔离目录中运行，覆盖真实 WAV 解析、示范曲、导入中断、曲库、修订与迁移。模拟分析的测试只验证任务流程。请将真实模型结果与合成样本结果分开报告。可用[两份原创样本](docs/benchmark.md)分别报告漏击、多击、疑似错分和首拍位置。
 
 浏览器回归使用 Python 3.10、Playwright 和本机 Chrome。请在独立 Python 环境中运行。
 
@@ -46,6 +46,10 @@ python tests/memory_browser.py
 python tests/audition_browser.py
 python tests/revisions_browser.py
 python tests/compare_browser.py
+python tests/listening_browser.py
+python tests/engraving_browser.py
+python tests/playback_browser.py
+python tests/return_song_browser.py
 ```
 
 脚本在临时服务中运行，从空库开始，验证主动播放、被阻止后重试、切轨、选段、书签和跨来源迁移。背谱回归还会检查切换提示时音频是否中断、手工判断能否重开、导出是否保留完整谱。曲库专项脚本支持 `python tests/catalog_browser.py --help`。其他依赖已有项目的测试应另行准备合法样本。

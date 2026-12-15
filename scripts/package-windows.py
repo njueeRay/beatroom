@@ -56,7 +56,8 @@ def files_at_head():
                    or filename in ('web/snare.png', 'web/mark.svg')
                    or re.fullmatch(r'docs/[a-z0-9-]+\.md', filename)
                    or re.fullmatch(r'docs/media/[a-z0-9-]+\.png', filename)
-                   or filename in ('docs/media/night-ride.mp3', 'docs/media/beatroom-mono.svg'))
+                   or filename in ('docs/media/night-ride.mp3', 'docs/media/beatroom-mono.svg',
+                                   'docs/media/beatroom-light.svg'))
         if not allowed or kind != 'blob' or mode not in ('100644', '100755'):
             raise ValueError('Review package input: ' + filename)
         files[filename] = oid
@@ -93,8 +94,8 @@ def build(version, archive, destination):
         '完整解压到本机 NTFS 可写新目录，双击 Beatroom.cmd。练习时保留终端窗口。\n'
         'Extract all files to a new writable local NTFS folder. Double-click Beatroom.cmd.\n'
         'http://127.0.0.1:8793/  |  Ctrl+C to stop\n\n'
-        '首次练习请选择「打开示范曲」。新歌分析需另装引擎和模型。\n'
-        'Choose 打开示范曲 to try Night Ride. Audio analysis requires separate tools.\n'
+        '首次练习请选择「试练过门」，再按播放。新歌分析需另装引擎和模型。\n'
+        'Choose 试练过门, then press Play. Audio analysis requires separate tools.\n'
         '升级前请在旧版本里保存并导出整曲备份。Back up songs, close old tabs and stop the old app before upgrading.\n'
         '中文 README.md  |  English docs/english.md  |  docs/download.md\n').encode('utf-8-sig')
     files['BUILD.txt'] = f'Beatroom {version}\nCommit {ref}\nRuntime {NODE}\n'.encode()

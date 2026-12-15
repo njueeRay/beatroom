@@ -4,6 +4,8 @@
 
 Beatroom lets you loop a difficult transition, hear the drum part, then play with the backing track. The interface is in Chinese. The project uses the [Apache License 2.0](../LICENSE). See [credits](attribution.md) for third-party components.
 
+**Check before downloading.** The portable app includes the demo, exercises and backup restore. Analyzing your own recording requires [separate tools](analysis.md). The development screenshots can differ from the [published version](../CHANGELOG.md).
+
 ## Try it without a model
 
 **Windows x64** — [Download the release](https://github.com/njueeRay/beatroom/releases) ending in `windows-x64.zip`. Compare its SHA-256 with SHA256SUMS.txt. Extract all files to a new writable local NTFS folder. Double-click **Beatroom.cmd** and keep the terminal open. The player opens at `http://127.0.0.1:8793/`. Node.js is included. Use desktop Chrome or Edge. The launcher is unsigned.
@@ -24,6 +26,10 @@ Click **练习** again to hide the tools. The numbered buttons below the score j
 The shortcut **试练过门** only appears in the demo when no loop is active and bars 4 and 5 both have four beats. On any song, select a bar and choose **练习** → **选段保存** → **过门接首拍** to practice the transition. Use **曲库** to return to the library. Press Ctrl+C in the terminal to stop the server.
 
 ![Two highlighted beats in the local demo](media/practice.png)
+
+## Read and replay a phrase
+
+Use **显示与分声部** (sliders above the score) to change staff size or request up to four bars per line. Zoom and playback speed are independent. Choose **鼓朝下、镲朝上** for separate drum and cymbal rhythms. Under **练习**, open **把这句接回原歌** to hear the original drums, practice the limbs, add neighboring beats and return without the score. Save one self-assessment in this browser. No microphone is used.
 
 ## Find a drill
 

@@ -28,7 +28,8 @@
 | POST、GET `/api/import` | 提交音频字节、读取导入阶段 |
 | POST `/api/import/cancel?id=…` | 仅取消对应编号的当前任务 |
 | GET `/api/catalog/{overview,tracks,download}`、POST `/api/catalog/edit` | 目录视图、分轨、显示名、收藏或回收状态 |
-| POST `/api/transfer/export`、GET `/api/transfer/download` | 准备备份，凭短时单次凭据流式下载 |
+| POST `/api/transfer/history` | 按歌曲预检历史份数和容量，返回当前修订、历史编号、可选上限和校验值 |
+| POST `/api/transfer/export`、GET `/api/transfer/download` | 核对历史选择，准备备份，凭短时单次凭据流式下载 |
 | POST `/api/transfer/{inspect,state,restore}` | 校验预览、旧进度检查、复核后恢复 |
 | GET `/api/project`、`/api/waveform` | 谱面和音轨描述、原曲峰值概览 |
 | GET `/audio/{file}` | 音频分段读取 |
@@ -40,7 +41,11 @@
 | POST `/api/reanalysis/cancel?id=…` | 仅取消当前曲目的指定候选任务 |
 | GET `/api/export/{pdf,midi,musicxml}` | 当前已保存版本的导出文件 |
 
-歌曲相关请求可用 `song` 查询参数定位项目。导出还需提供匹配的 `revision`。这些是应用内部接口。
+这些是应用内部接口。显式指定默认歌曲启动时，根地址会跳转到带 `?song=项目编号` 的页面。页面核对项目身份后才加载其余资源。音频、波形、修订、重新分析、打印和导出都要求唯一的 `song` 参数。旧脚本可用无编号的 GET `/api/project` 探测默认项目。无编号的写操作会被拒绝。
+
+保存谱面时，页面同时提交 `projectId` 和预期 `revision`。服务核对请求与曲目身份并在写锁内检查修订。导出也需提供匹配的 `revision`。若工作谱缺失但仍有历史，项目返回 `recoveryRequired`，只允许预览并另存独立副本，禁止按初稿首存。
+
+备份预检和导出用请求体中的 `song` 选择曲目。导出时的 `historySelection` 含预检的 `token` 和最近历史份数 `count`，修订列表变化会返回冲突。省略选择时要求全部打包，超限会明确失败。恢复后新增的原曲音轨摘要和来源提示仅写入本机项目清单，备份仍采用 BRP1 格式。
 
 ## 时间与修订
 
