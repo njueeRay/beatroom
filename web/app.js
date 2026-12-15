@@ -48,7 +48,6 @@ let transition;
 let frame;
 let duration = 0;
 let autoScroll = true;
-let staffWidth = 0;
 const editToggle = get('edit-toggle');
 const editPanel = get('edit-panel');
 const editBar = get('edit-bar');
@@ -88,7 +87,6 @@ const rounds = printMode ? null : createRounds();
 const workshop = printMode ? null : createWorkshop();
 function visibleKit() {
   if (!coach) return KIT;
-  if (!coach.customParts && gridView) return GRID_KIT;
   return KIT.filter(d => coach.parts.has(d.id));
 }
 function practiceBar(source, index) {
@@ -104,6 +102,7 @@ function barLabel(number) {
 
 function showMessage(text = '') {
   const node = get('message');
+  delete node.dataset.short;
   node.hidden = !text;
   node.textContent = text;
 }
@@ -199,7 +198,9 @@ function svg(tag, attrs = {}) {
 }
 
 function line(parent, x1, y1, x2, y2, kind) {
-  parent.append(svg('line', { x1, y1, x2, y2, class: kind }));
+  const mark = svg('line', { x1, y1, x2, y2, class: kind });
+  parent.append(mark);
+  return mark;
 }
 
 function signature(parent, x, text) {
@@ -222,13 +223,12 @@ function drawRest(parent, x, slots) {
   parent.append(rest);
 }
 
-function drawChord(parent, x, instruments, slots, beams) {
+function drawChord(parent, center, instruments, slots, stem, beams, slot) {
   const notes = KIT.filter(({ id }) => instruments.has(id));
-  if (stemStyle === 'split') {
-    drawStem(parent, x, notes.filter(note => note.cross), slots, 'up', beams);
-    drawStem(parent, x, notes.filter(note => !note.cross), slots, 'down', beams);
-  } else drawStem(parent, x, notes, slots, 'up', beams);
-  for (const { y, cross } of notes) {
+  drawStem(parent, center, notes, slots, stem, beams, slot);
+  for (const { id, y, cross } of notes) {
+    // Adjacent cymbals share a stem, on opposite sides of it.
+    const x = center + (id === 'cymbal' && instruments.has('hihat') ? 8.5 : 0);
     if (y <= 41) line(parent, x - 7, 42, x + 7, 42, 'ledger');
     if (cross) {
       line(parent, x - 3.8, y - 3.8, x + 3.8, y + 3.8, 'xmark');
@@ -239,10 +239,10 @@ function drawChord(parent, x, instruments, slots, beams) {
   }
 }
 
-function drawStem(parent, x, notes, slots, direction, beams) {
+function drawStem(parent, x, notes, slots, direction, beams, slot) {
   if (!notes.length) return;
   const down = direction === 'down';
-  const group = svg('g', { 'data-stem-direction': direction });
+  const group = svg('g', { 'data-stem-direction': direction, 'data-duration': slots });
   const stem = x + (down ? -4 : 4);
   const tip = down ? notes.at(-1).y + 25 : Math.min(33, notes[0].y - 17);
   const root = down ? notes[0].y : notes.at(-1).y;
@@ -255,28 +255,36 @@ function drawStem(parent, x, notes, slots, direction, beams) {
     group.append(flag);
   }
   parent.append(group);
-  if (beams && flags) beams[direction].push({stem,tip,flags,group,slots});
+  if (beams && flags) beams[direction].push({slot,tip,flags,group,slots});
 }
 
-// Join adjacent short notes within a beat and voice. Keep isolated flags.
-function beamBeat(notes, voices, slotWidth) {
+// Beams span the changing space between stems. Hooks retain their size.
+function beamBeat(notes, voices, place) {
   for (const [direction,stems] of Object.entries(voices)) {
     const down = direction==='down';
+    const offset = down ? -4 : 4;
+    function beam(first, last, y, hook = 0) {
+      const bar = line(notes, 0, y, 0, y, 'beam');
+      place.push(point => {
+        bar.setAttribute('x1', point(first) + offset);
+        bar.setAttribute('x2', point(last) + offset + hook);
+      });
+    }
     for (let start=0; start<stems.length;) {
       let end=start+1;
-      while (end<stems.length && Math.abs(stems[end].stem-stems[end-1].stem-stems[end-1].slots*slotWidth)<.01) end++;
+      while (end<stems.length && stems[end].slot === stems[end-1].slot + stems[end-1].slots) end++;
       if (end>start+1) {
         const run = stems.slice(start,end);
         const tip = (down ? Math.max : Math.min)(...run.map(item=>item.tip));
-        line(notes,run[0].stem,tip,run.at(-1).stem,tip,'beam');
-        for (const [i,{stem,group,flags}] of run.entries()) {
+        beam(run[0].slot,run.at(-1).slot,tip);
+        for (const [i,{slot,group,flags}] of run.entries()) {
           group.firstChild.setAttribute('y1',tip);
           while (group.childElementCount>1) group.lastChild.remove();
           if (flags<2) continue;
           const second = tip + (down?-4.5:4.5);
           const next = run[i+1];
-          if (next?.flags===2) line(notes,stem,second,next.stem,second,'beam');
-          else if (run[i-1]?.flags!==2) line(notes,stem,second,stem+(next?6:-6),second,'beam');
+          if (next?.flags===2) beam(slot,next.slot,second);
+          else if (run[i-1]?.flags!==2) beam(slot,slot,second,next?6:-6);
         }
       }
       start = end;
@@ -284,15 +292,17 @@ function beamBeat(notes, voices, slotWidth) {
   }
 }
 
-function drawSticking(parent, x, refs, byHit) {
+function drawSticking(parent, x, instruments, refs, byHit) {
   if (!byHit.size) return;
-  for (const {id, y} of KIT) {
-    if (coach && !coach.parts.has(id)) continue;
+  const levels = {above:0, below:0};
+  for (const {id, cross} of KIT) {
+    if (!instruments.has(id)) continue;
     const markers = stickingMarks(id, refs.get(id) ?? [], byHit);
     if (!markers.length) continue;
-    const label = svg('text', {x: x - 5.6, y: y + (id === 'cymbal' ? -1 : 2.5), class: 'sticking-mark'});
+    const y = cross ? 14 - 10 * levels.above++ : (stemStyle === 'split' ? 119 : 100) + 10 * levels.below++;
+    const label = svg('text', {x, y, class:'sticking-mark'});
     for (const {time, occurrence, hand} of markers) {
-      const glyph = svg('tspan', {'data-drum': id, 'data-hit-time': time, 'data-occurrence': occurrence, 'data-hand': hand, class: 'sticking-mark'});
+      const glyph = svg('tspan', {'data-drum': id, 'data-hit-time': time, 'data-occurrence': occurrence, 'data-hand': hand});
       glyph.textContent = hand;
       label.append(glyph);
     }
@@ -300,60 +310,85 @@ function drawSticking(parent, x, refs, byHit) {
   }
 }
 
+// A resize changes the spaces between hits, never the shapes themselves.
+// Keep the existing SVG, event targets and focus until the voices change.
+const staffLayouts = new WeakMap();
 function renderStaff(container, bar, index, byHit) {
-  const barsPerRow = paperColumns;
-  const marker = index === 0 || (index - (printMode ? 0 : paperOffset(index))) % barsPerRow === 0 || bars[index - 1].timeSignature !== bar.timeSignature;
-  const start = marker ? 37 : 7;
-  const lead = bar.leading ? 29 : 0;
-  const width = Math.max(printMode ? 257 : 320, start + lead + bar.beats.length * 53 + 8);
-  const beatWidth = (width-start-lead-8)/Math.max(bar.beats.length,1);
-  const height = stemStyle === 'split' ? 115 : 106;
-  const node = svg('svg', { viewBox: `0 0 ${printMode ? staffWidth : Math.max(width,257)} ${height}`, class: 'notation', 'aria-hidden': 'true' });
-  const notes = svg('g', { 'pointer-events': 'none' });
+  const marker = index === 0 || (index - (printMode ? 0 : paperOffset(index))) % paperColumns === 0 ||
+    bars[index - 1].timeSignature !== bar.timeSignature;
+  const split = stemStyle === 'split';
+  const height = split ? 96 : 77;
+  const top = byHit.size ? -5 : 17;
+  const bottom = byHit.size ? height + 38 : height + 17;
+  const node = svg('svg', {class:'notation', role:'group', 'aria-label':'拍位'});
+  const notes = svg('g', { 'pointer-events': 'none', 'aria-hidden':'true' });
+  const guides = [];
   const beats = bar.beats.map((_, beat) => {
-    const x = start + lead + beat * beatWidth;
-    const hitbox = svg('rect', { x, y: 21, width: beatWidth, height: height - 30, class: 'beat', 'data-beat': beat + 1 });
+    const hitbox = svg('rect', { y: top+1, height: bottom-top-2, class: 'beat', 'data-beat': beat + 1 });
     node.append(hitbox);
-    if (beat > 0) line(notes, x, 46, x, 86, 'guide');
+    if (beat > 0) guides[beat] = line(notes, 0, 46, 0, 86, 'guide');
     return hitbox;
   });
-  [50, 59, 68, 77, 86].forEach((y) => line(notes, 4, y, width - 3, y, 'staff'));
-  line(notes, width - 3, 50, width - 3, 86, 'staff');
-  if (marker) {
-    for (const x of [10, 15]) notes.append(svg('rect', { x, y: 61, width: 2.3, height: 13, class: 'mark' }));
-    signature(notes, 26, bar.timeSignature);
-  }
-  if (bar.slots.every((beat) => beat.every((slot) => !slot.size))) {
-    notes.append(svg('rect', { x: (width + start) / 2 - 5, y: 59.5, width: 10, height: 3.5, class: 'mark' }));
+  const staves = [50,59,68,77,86].map(y => line(notes, 4, y, 0, y, 'staff'));
+  const end = line(notes, 0, 50, 0, 86, 'staff');
+  const clef = svg('g');
+  for (const x of [10, 15]) clef.append(svg('rect', { x, y: 61, width: 2.3, height: 13, class: 'mark' }));
+  signature(clef, 26, bar.timeSignature);
+  const placements = bar.slots.map(() => []);
+  let rest;
+  if (bar.slots.every(beat => beat.every(slot => !slot.size))) {
+    rest = svg('rect', { y: 59.5, width: 10, height: 3.5, class: 'mark' });
+    notes.append(rest);
   } else {
-    bar.slots.forEach((slots, beat) => {
-      if (bar.leading && beat === 0) {
-        const instruments = new Set(slots.flatMap((slot) => [...slot]));
-        if (instruments.size) {
-          drawChord(notes, start + 9, instruments, 1);
-          const allRefs = new Map([...instruments].map(id => [id, bar.refs[beat].flatMap(refs => refs.get(id) ?? [])]));
-          drawSticking(notes, start + 9, allRefs, byHit);
+    const voices = planVoices(bar.slots, split);
+    for (const {stem, beats:plan} of voices) {
+      plan.forEach((cells, beat) => {
+        const beams = {up:[], down:[]};
+        for (const {start:slot, duration, instruments} of cells) {
+          const group = svg('g');
+          let shift = 0;
+          if (instruments.size) {
+            drawChord(group, 0, instruments, duration, stem, beams, slot);
+            drawSticking(group, 0, instruments, bar.refs[beat][slot], byHit);
+          } else {
+            shift = voices.length === 1 ? 0 : stem === 'up' ? -35 : 8;
+            group.dataset.rest = stem;
+            group.dataset.duration = duration;
+            drawRest(group, 0, duration);
+          }
+          notes.append(group);
+          placements[beat].push(point => group.setAttribute('transform', `translate(${point(slot)} ${shift})`));
         }
-        return;
+        beamBeat(notes, beams, placements[beat]);
+      });
+    }
+  }
+  function arrange(width, first) {
+    const start = first ? 37 : 7;
+    const beatWidth = (width - start - 8) / bar.slots.length;
+    node.setAttribute('viewBox', `4 ${top} ${width - 7} ${bottom - top}`);
+    if (first && !clef.parentNode) notes.append(clef);
+    else if (!first && clef.parentNode) clef.remove();
+    for (const line of staves) line.setAttribute('x2', width - 3);
+    end.setAttribute('x1', width - 3);
+    end.setAttribute('x2', width - 3);
+    if (rest) rest.setAttribute('x', (width + start) / 2 - 5);
+    beats.forEach((box, i) => {
+      const x = start + (Number(bar.leading) + i) * beatWidth;
+      box.setAttribute('x', x);
+      box.setAttribute('width', beatWidth);
+      if (guides[i]) {
+        guides[i].setAttribute('x1', x);
+        guides[i].setAttribute('x2', x);
       }
-      let slot = 0;
-      const beams = {up:[], down:[]};
-      const slotWidth = (beatWidth-5)/4;
-      while (slot < 4) {
-        let next = slot + 1;
-        while (next < 4 && !slots[next].size) next++;
-        let widthInSlots = next - slot >= 4 ? 4 : next - slot >= 2 && slot % 2 === 0 ? 2 : 1;
-        const x = start + lead + (beat - Number(bar.leading)) * beatWidth + 8 + slot * slotWidth;
-        if (slots[slot].size) {
-          drawChord(notes, x, slots[slot], widthInSlots, beams);
-          drawSticking(notes, x, bar.refs[beat][slot], byHit);
-        }
-        else drawRest(notes, x, widthInSlots);
-        slot += widthInSlots;
-      }
-      beamBeat(notes,beams,slotWidth);
+    });
+    placements.forEach((items, i) => {
+      const point = slot => start + i * beatWidth + 8 + slot * (beatWidth - 5) / 4;
+      for (const place of items) place(point);
     });
   }
+  arrange(printMode ? printWidth : engraving.width(), marker);
+  if (!printMode) staffLayouts.set(node, arrange);
   node.append(notes);
   container.append(node);
   return beats;
@@ -420,9 +455,12 @@ function renderGrid(container, bar, byHit) {
   return beats;
 }
 
-let paperColumns;
+let paperColumns, printWidth;
 function renderScore() {
-  paperColumns = scoreColumns();
+  if (printMode) {
+    paperColumns = 3;
+    printWidth = minimumStaffWidth(bars, stemStyle);
+  } else engraving.layout();
   autoScroll = false;
   const fragment = document.createDocumentFragment();
   const textByBar = new Map();
@@ -463,10 +501,14 @@ function renderScore() {
     const node = document.createElement('div');
     node.className = 'measure';
     node.dataset.measure = bar.number;
-    node.setAttribute('role', 'button');
+    node.setAttribute('role', 'group');
     node.setAttribute('aria-label', `跳至${barLabel(bar.number)}`);
-    node.tabIndex = 0;
-    const label = document.createElement('span');
+    if (!printMode) node.tabIndex = -1;
+    const label = document.createElement(printMode ? 'span' : 'button');
+    if (!printMode) {
+      label.type = 'button';
+      label.setAttribute('aria-label', `跳至${barLabel(bar.number)}，按左右方向键选择拍位`);
+    }
     label.className = 'bar-name';
     label.textContent = barLabel(bar.number);
     if (printMode) {
@@ -478,9 +520,18 @@ function renderScore() {
         : `· 首拍 ${first.toFixed(3)} 秒 · ${bar.timeSignature}`;
       label.append(info);
     }
-    node.append(label);
+    let content = node;
+    if (!printMode && !gridView) {
+      const frame = document.createElement('div');
+      frame.className = 'staff-window';
+      content = document.createElement('div');
+      content.className = 'staff-content';
+      frame.append(content);
+      node.append(frame);
+    }
+    node.prepend(label);
     const shown = practiceBar(bar, index);
-    const beats = gridView ? renderGrid(node, shown, byHit) : renderStaff(node, shown, index, byHit);
+    const beats = gridView ? renderGrid(node, shown, byHit) : renderStaff(content, shown, index, byHit);
     const texts = textByBar.get(index);
     if (texts) {
       const annotations = document.createElement('div');
@@ -518,12 +569,7 @@ function renderScore() {
       const selected = event.target.closest('[data-beat]');
       seekAnnotation(selected ? bar.beats[Number(selected.dataset.beat) - 1] : bar.start);
     });
-    node.addEventListener('keydown', (event) => {
-      if (event.target !== node) return;
-      if (event.key !== 'Enter' && event.key !== ' ') return;
-      event.preventDefault();
-      seekAnnotation(bar.start);
-    });
+    if (!printMode) node.addEventListener('keydown', (event) => navigateMeasure(event, index));
     if (printMode) {
       if (index % 3 === 0) {
         printRow = document.createElement('div');
@@ -532,7 +578,7 @@ function renderScore() {
       }
       printRow.append(node);
     } else fragment.append(node);
-    return { node, beats };
+    return { node, beats, content };
   });
   score.replaceChildren(fragment);
   engraving?.render();
@@ -551,7 +597,6 @@ function renderScore() {
   if (!printMode) {
     studio.cues();
     coach.syncParts();
-    drumOverlay.setEvents(coach.demoEvents(), bars);
     updateLoopUI();
     refresh();
     studio.markLyrics();
@@ -574,6 +619,7 @@ function timeNow() {
 }
 
 function jump(time) {
+  drumOverlay?.resetPosition();
   rounds?.seek(time);
   coach?.count.cancel();
   const target = clampTime(time);
@@ -581,6 +627,14 @@ function jump(time) {
   else audio.currentTime = target;
   refresh(false);
   studio?.reveal();
+}
+
+function isLiteralCut(range, side) {
+  return range?.cuts === 'both' || range?.cuts === side;
+}
+
+function loopBounds({start,end,cuts}) {
+  return ['start','end','both'].includes(cuts) ? {start,end,cuts} : {start,end};
 }
 
 function selectedLoop() {
@@ -603,6 +657,8 @@ function updateLoopUI() {
   loopButton.setAttribute('aria-label',label);
   loopButton.querySelector('span').textContent = loop ? '循环中' : '循环';
   const range = selectedLoop();
+  if (loop && !playableRange(range)) allowLoop(range);
+  else if (get('message').dataset.short === 'true') showMessage();
   studio?.markLoop(range);
   score.classList.toggle('lesson-score',!!coach?.lessonActive);
   graphics.forEach(({ node, beats }, index) => {
@@ -616,7 +672,7 @@ function updateLoopUI() {
     });
     node.hidden = coach?.lessonActive && (index < range.first || index > range.last);
   });
-  drumOverlay?.resync();
+  drumOverlay?.setEvents(coach.demoEvents(), bars);
   rounds?.sync();
   workshop?.refresh();
   engraving?.loop();
@@ -624,8 +680,8 @@ function updateLoopUI() {
   paper?.sync();
 }
 
-function persistPractice(force = true, phrases, nextBookmarks, memory) {
-  if (!practiceKey || !bars.length || (!force && Date.now() - lastPracticeWrite < 1800)) return;
+function persistPractice(force = true, phrases, nextBookmarks, memory, phraseCuts) {
+  if (project?.recoveryRequired || !practiceKey || !bars.length || (!force && Date.now() - lastPracticeWrite < 1800)) return;
   lastPracticeWrite = Date.now();
   const bounds = selectedLoop();
   try {
@@ -638,10 +694,10 @@ function persistPractice(force = true, phrases, nextBookmarks, memory) {
       return false;
     }
     localStorage.setItem(practiceKey, JSON.stringify({
-      ...(library ? {phrases:library} : {}),
+      ...(library ? {phrases:library, phraseCuts:phrases ? phraseCuts : stored.phraseCuts} : {}),
       memory: memory ?? stored.memory,
       time: timeNow(), track, speed: speed.value, loop,
-      range: {start: bounds.start, end: bounds.end},
+      range: loopBounds(bounds),
       bookmarks: nextBookmarks ?? stored.bookmarks ?? [], ...coach.practiceState(),
     }));
     return true;
@@ -657,6 +713,54 @@ function validPoint(time) {
 function validRange(range) {
   return range && validPoint(range.start) && Number.isFinite(range.end) &&
     range.end > range.start && range.end <= duration;
+}
+
+// The audio scheduler looks ahead 75 ms. Reserve another 25 ms for a seek
+// and animation tick even at the highest practice speed (125%). Bookmarks
+// and text are recording timestamps and keep their millisecond precision.
+function playableRange(range) {
+  return validRange(range) && range.end - range.start >= .125;
+}
+
+function enclosingBeats(range) {
+  const points = [...new Set([...bars.flatMap(bar => bar.slotStarts), duration])];
+  let i = Math.max(0, points.findLastIndex(t => t <= range.start));
+  let j = points.findIndex(t => t >= range.end);
+  if (j < 0) return null;
+  while (points[j] - points[i] < .125) {
+    if (j + 1 < points.length) j++;
+    else if (i > 0) i--;
+    else return null;
+  }
+  return {start:points[i],end:points[j]};
+}
+
+function allowLoop(range = selectedLoop()) {
+  if (playableRange(range)) {
+    if (get('message').dataset.short === 'true') showMessage();
+    return true;
+  }
+  coach.stopAudio();
+  showMessage('选段过短，至少需要 0.125 秒。');
+  const message = get('message');
+  message.dataset.short = 'true';
+  const next = enclosingBeats(range);
+  if (next) {
+    const extend = document.createElement('button');
+    extend.type = 'button';
+    extend.textContent = '扩到相邻拍 ' + next.start.toFixed(3) + ' – ' + next.end.toFixed(3) + ' 秒';
+    extend.onclick = () => {
+      exactLoop = next;
+      alignLoopSelectors(next);
+      loop = true;
+      jump(next.start);
+      updateLoopUI();
+      workshop.fromBookmark();
+      persistPractice();
+    };
+    message.append(extend);
+  }
+  return false;
 }
 
 function alignLoopSelectors(range) {
@@ -683,8 +787,9 @@ function renderBookmarks() {
     open.textContent = `${item.name} · ${barLabel(bars[locate(item.start)[0]].number)} · ${clockText(item.start)}${item.end === null ? '' : '–' + clockText(item.end)}`;
     open.addEventListener('click', () => {
       coach.exitLesson(false);
-      exactLoop = item.end === null ? null : {start: item.start, end: item.end};
+      exactLoop = item.end === null ? null : loopBounds(item);
       loop = Boolean(exactLoop);
+      if (!loop) coach.setCount(false);
       if (exactLoop) alignLoopSelectors(exactLoop);
       updateLoopUI();
       jump(item.start);
@@ -719,7 +824,6 @@ function restorePractice() {
     validPoint(item.start) && (item.end === null || validRange(item))
   ).slice(0, 100) : [];
   renderBookmarks();
-  coach.setCount(saved.countIn===true);
   if (saved.gridView === true) {
     gridView = true;
     viewButton.setAttribute('aria-pressed','true');
@@ -729,12 +833,28 @@ function restorePractice() {
   setPracticeSpeed(Number(saved.speed));
   if (validRange(saved.range)) {
     alignLoopSelectors(saved.range);
-    exactLoop = saved.range;
+    exactLoop = loopBounds(saved.range);
     loop = saved.loop === true;
+    coach.setCount(loop && saved.countIn === true);
     updateLoopUI();
   }
   return {time: validPoint(saved.time) || saved.time === duration ? saved.time : 0,
     track: Object.hasOwn(project.tracks, saved.track) ? saved.track : 'original'};
+}
+
+function bindDrillReturn() {
+  const key = 'beatroom/drill-monitor/' + project.projectId;
+  get('drills-link').addEventListener('click', event => {
+    if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    try { sessionStorage.setItem(key, JSON.stringify(rounds.monitor())); } catch {}
+  });
+  try {
+    const snapshot = sessionStorage.getItem(key);
+    sessionStorage.removeItem(key);
+    if (location.hash !== '#resume-practice') return;
+    history.replaceState(null, '', location.pathname + location.search);
+    if (snapshot) rounds.applyMonitor(JSON.parse(snapshot), true);
+  } catch { /* A missing session cannot block normal playback. */ }
 }
 
 function bindBookmarks() {
@@ -744,7 +864,8 @@ function bindBookmarks() {
     const status = get('practice-status');
     if (!name) { status.textContent = '请输入书签名称。'; field.focus(); return; }
     if (bookmarks.length >= 100) { status.textContent = '最多可保存 100 条书签。'; return; }
-    if (!commitBookmarks([...bookmarks, {name, start: range?.start ?? clampTime(timeNow()), end: range?.end ?? null}])) return;
+    const bounds = range ? loopBounds(range) : {start:clampTime(timeNow()), end:null};
+    if (!commitBookmarks([...bookmarks, {name, ...bounds}])) return;
     field.value = '';
     status.textContent = '已保存书签。';
   };
@@ -762,7 +883,9 @@ function keepLoop(time) {
 function refresh(enforce = true) {
   if (!bars.length) return;
   let time = timeNow();
-  if (enforce && loop && !audio.paused && time >= selectedLoop().end - GUARD) {
+  const running = enforce && loop && !audio.paused && !audio.seeking && !transition;
+  if (running) rounds?.progress(time);
+  if (running && time >= selectedLoop().end - GUARD && allowLoop()) {
     if (!rounds?.wrap()) {
       coach.wrapped();
       keepLoop(time + GUARD);
@@ -837,6 +960,8 @@ function updatePlay() {
 }
 
 function requestPlay() {
+  if (loop && !allowLoop()) return;
+  rounds?.activateClick();
   audio.play().catch((error) => {
     if (error.name === 'NotAllowedError') {
       showMessage('浏览器阻止了声音。请允许本站播放声音，然后');
@@ -852,6 +977,7 @@ function togglePlay() {
   audition?.stop();
   if (!project || play.disabled) return;
   if (coach.count.cancel()) return;
+  if (loop && audio.paused && !allowLoop()) return;
   coach.activateDemo();
   if (transition) { transition.resume = !transition.resume; transition.withCount=transition.resume; updatePlay(); return; }
   if (audio.paused) {
@@ -864,6 +990,7 @@ function togglePlay() {
 function selectTrack(name) {
   if (!project.tracks[name] || name === track && audio.getAttribute('src')) return;
   rounds?.trackChanged();
+  drumOverlay?.switchTrack();
   transition = { time: timeNow(), resume: transition?.resume ?? !audio.paused };
   track = name;
   audio.pause();
@@ -909,7 +1036,7 @@ function chosenBarIndex() {
 function refreshEditControls() {
   get('edit-summary').textContent = saving ? '保存中' : dirty || calibrationPending ? '未保存' : savedEdits ? '已保存' : '';
   get('edit-summary').dataset.dirty = String(dirty || calibrationPending);
-  editSave.disabled = saving || !dirty || calibrationPending;
+  editSave.disabled = project.recoveryRequired || saving || !dirty || calibrationPending;
   get('annotations-save').disabled = editSave.disabled;
   get('review-save').disabled = editSave.disabled;
   editDiscard.disabled = saving || !(dirty || calibrationPending);
@@ -940,7 +1067,7 @@ function exportNotice(text, kind = '') {
 }
 
 function syncExport() {
-  const disabled = !project || printMode || !Object.hasOwn(project, 'edits') || saving || dirty || calibrationPending || exportBusy;
+  const disabled = !project || project.recoveryRequired || printMode || !Object.hasOwn(project, 'edits') || saving || dirty || calibrationPending || exportBusy;
   for (const [, button] of exportButtons) button.disabled = disabled;
   exportPrint.disabled = disabled;
   if (!project || printMode || !Object.hasOwn(project, 'edits')) return;
@@ -962,7 +1089,7 @@ function savedFilename(response, type) {
 
 function exportQuery() {
   return new URLSearchParams({
-    ...(query.has('song') && {song: project.projectId}),
+    song: project.projectId,
     revision: revision(),
     lyrics: get('export-lyrics').checked ? '1' : '0',
     notes: get('export-notes').checked ? '1' : '0',
@@ -1020,7 +1147,6 @@ function bindExport() {
 
 function reloadNotation() {
   bars = normaliseBars({ ...project.timeline, bars: draft.bars });
-  staffWidth = Math.max(257, ...bars.map((bar) => 45 + Number(bar.leading) * 29 + bar.beats.length * 53));
   assignEvents(draft.events);
 
   renderScore();
@@ -1254,17 +1380,17 @@ function applyCalibration() {
 }
 
 async function saveEdits() {
-  if (!dirty || saving || calibrationPending) return;
+  if (project.recoveryRequired || !dirty || saving || calibrationPending) return;
   saving = true;
   refreshEditControls();
   renderEditMatrix();
   editNotice('正在保存…');
   try {
     const response = await fetch(`/api/edits${songQuery}`, {
-      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(draft),
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({...draft, projectId:project.projectId}),
     });
     const result = await response.json();
-    if (response.status === 409) await revisions?.conflict();
+    if (response.status === 409 && Number.isSafeInteger(result.revision)) await revisions?.conflict();
     if (!response.ok) throw new Error(result.error ?? `HTTP ${response.status}`);
     savedEdits = result;
     project.previousRevision = result.revision > 1 ? result.revision - 1 : null;
@@ -1377,7 +1503,7 @@ function refreshRegroup(preferred = Math.max(0, currentBar)) {
 
 function replaceNotation(newBars, focusTime) {
   const range = selectedLoop();
-  if (loop) exactLoop = {start: range.start, end: range.end};
+  if (loop) exactLoop = loopBounds(range);
   draft.bars = newBars;
   bars = normaliseBars({ ...project.timeline, bars: newBars });
   resetMeasureSelectors();
@@ -1465,7 +1591,7 @@ function bindStemStyle() {
     stemStyle = select.value;
     try { localStorage.setItem(stemPreferenceKey, stemStyle); }
     catch { /* The current page retains the selection. */ }
-    renderScore();
+    engraving.redraw();
   });
 }
 
@@ -1609,7 +1735,11 @@ audio.addEventListener('pause', () => {
 audio.addEventListener('timeupdate', () => refresh());
 audio.addEventListener('seeked', () => { refresh(false); persistPractice(); });
 audio.addEventListener('ended', () => {
-  if (loop && !rounds?.wrap()) { coach.wrapped(); jump(selectedLoop().start); requestPlay(); }
+  if (loop && audio.ended && !audio.seeking && !transition && allowLoop() && !rounds?.wrap()) {
+    coach.wrapped();
+    jump(selectedLoop().start);
+    requestPlay();
+  }
   updatePlay();
 });
 audio.addEventListener('error', () => {
@@ -1629,20 +1759,22 @@ async function init() {
     }
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     project = await response.json();
-    if (songQuery) get('drills-link').href = `/drills.html${songQuery}`;
+    if (!songQuery || query.getAll('song').length !== 1 || query.get('song') !== project.projectId) {
+      throw new Error('歌曲地址与曲库不一致，请从曲库重新选择歌曲。');
+    }
+    get('drills-link').href = `/drills.html${songQuery}`;
     practiceKey = `local-drum-practice/v1/${project.projectId}`;
     duration = Number(project.durationSeconds);
     savedEdits = project.edits ?? null;
     if (printMode) {
       const requested = query.get('revision');
-      if (requested === null || !/^\d+$/.test(requested) || Number(requested) !== revision()) {
+      if (project.recoveryRequired || requested === null || !/^\d+$/.test(requested) || Number(requested) !== revision()) {
         throw new Error('谱面保存版本已变化。请从练习页重新打开打印。');
       }
     }
     draft = baseDraft();
     bars = normaliseBars({ ...project.timeline, bars: draft.bars });
     if (!(duration > 0) || !bars.length) throw new Error('没有可播放的音频或小节时间轴');
-    staffWidth = Math.max(37 + 4 * 53 + 8, ...bars.map((bar) => 37 + Number(bar.leading) * 29 + bar.beats.length * 53 + 8));
     assignEvents(draft.events);
 
     get('project-title').textContent = project.title || '本地鼓谱';
@@ -1687,7 +1819,7 @@ async function init() {
     bindOverlay();
     bindStemStyle();
     renderScore();
-    if (Object.hasOwn(project, 'edits')) {
+    if (Object.hasOwn(project, 'edits') && !project.recoveryRequired) {
       bindEditing();
       bindExport();
       if (Object.hasOwn(project, 'reviewSchemaVersion')) bindReview();
@@ -1727,7 +1859,19 @@ async function init() {
     jump(resume?.time ?? studio.firstTime());
     if (!resume) {coach.selectPair(); updateLoopUI();}
     rounds.init();
-    if (project.reviewSchemaVersion) {
+    bindDrillReturn();
+    if (project.recoveryRequired) {
+      // Preview only. A missing working copy must not masquerade as an editable r0.
+      get('notation-help').hidden = true;
+      get('practice-tools').hidden = true;
+      get('notation-tools').textContent = '只读恢复';
+      get('edit-summary').textContent = '只读';
+      revisions = createRevisionTools({apply: snapshot => {
+        draft = structuredClone(snapshot);
+        replaceNotation(draft.bars, timeNow());
+      }});
+      revisions.init();
+    } else if (project.reviewSchemaVersion) {
       revisions = createRevisionTools({apply: stageScore});
       revisions.init();
       audition = createAudition({apply: (nextBars, time) => stageScore({...draft, bars: nextBars}, time)});
@@ -1740,7 +1884,7 @@ async function init() {
     deck.init();
     paper.ready();
     studio.reveal(true);
-    if (/^\d+$/.test(query.get('practice') ?? '')) {
+    if (!project.recoveryRequired && /^\d+$/.test(query.get('practice') ?? '')) {
       paper.open('practice');
       coach.openAt(query.get('practice'));
     }

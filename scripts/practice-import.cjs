@@ -206,6 +206,50 @@ function createImporter(root, sampleId, port, {diagnose = diagnostics.diagnose, 
     return {...project, title: meta.title || project.title};
   }
 
+  // Restores and independent copies have random IDs. A BRP1 source ID can
+  // only suggest a match after transcoding. Re-hash the local WAV before
+  // describing any copy as byte-identical. Never merge revisions by hash.
+  async function candidates(current, hash, size, signal) {
+    let problem;
+    const found = [];
+    const direct = await lookup(hash).catch(error => { problem = error; });
+    if (direct) found.push({...direct, original: true});
+    const entries = await fsp.readdir(data, {withFileTypes: true}).catch(error => {
+      if (error.code !== 'ENOENT') throw error;
+      return [];
+    });
+    for (const entry of entries) {
+      signal?.throwIfAborted();
+      if (!entry.isDirectory() || entry.name === hash || !projectIdPattern.test(entry.name)) continue;
+      const dir = path.join(data, entry.name);
+      try {
+        const manifest = await readJSON(path.join(dir, 'project.json'));
+        if (!['Restored.wav', 'Copy.wav'].includes(manifest.sourceName)) continue;
+        const hinted = manifest.sourceHint === hash;
+        if (manifest.inputSha256 && !hinted && manifest.inputSha256 !== hash) continue;
+        const file = path.join(dir, 'input.wav');
+        const stat = await fsp.lstat(file);
+        if (!stat.isFile() || (!hinted && stat.size !== size)) continue;
+        const candidate = await lookup(entry.name);
+        if (!candidate) continue;
+        const digest = crypto.createHash('sha256');
+        for await (const bytes of fs.createReadStream(file, {signal})) digest.update(bytes);
+        const actual = digest.digest('hex');
+        if (manifest.inputSha256 && actual !== manifest.inputSha256) continue;
+        if (actual === hash || hinted) found.push({...candidate, exact: actual === hash});
+      } catch {
+        signal?.throwIfAborted(); // Unrelated damaged or trashed copies cannot block a fresh upload.
+      }
+    }
+    if (!found.length && problem) throw problem;
+    if (found.length > (direct ? 1 : 0)) {
+      current.sourceId = hash;
+      current.sourceSize = size;
+      current.matches = found.map(({projectId, title, original, exact}) => ({projectId, title, original, exact}));
+    }
+    return found[0];
+  }
+
   async function restore() {
     let prior;
     try { prior = await readJSON(statusFile); }
@@ -221,7 +265,8 @@ function createImporter(root, sampleId, port, {diagnose = diagnostics.diagnose, 
       return;
     }
     try {
-      const project = await lookup(prior.projectId);
+      const project = typeof prior.sourceId === 'string' && projectIdPattern.test(prior.sourceId)
+        ? await candidates(job, prior.sourceId, prior.sourceSize) : await lookup(prior.projectId);
       if (!project) throw new Error();
       Object.assign(job, {phase: 'done', projectId: project.projectId, title: project.title, reused: prior.reused === true});
     } catch (error) {
@@ -239,7 +284,8 @@ function createImporter(root, sampleId, port, {diagnose = diagnostics.diagnose, 
 
   async function prepare(current, source, signal) {
     const {projectId} = current;
-    let project = await lookup(projectId);
+    let project = await candidates(current, projectId, (await fsp.stat(source)).size, signal);
+    if (project) current.projectId = project.projectId;
     current.reused = Boolean(project);
     if (!project) {
       signal.throwIfAborted();
@@ -247,7 +293,8 @@ function createImporter(root, sampleId, port, {diagnose = diagnostics.diagnose, 
       signal.throwIfAborted();
       if (!report.ready) {
         const reasons = report.checks.filter(c => c.required && !c.ok).map(c => c.label + ' · ' + c.detail);
-        throw new ImportError('分析环境未就绪。' + reasons.join('。'));
+        throw new ImportError('分析环境未就绪。' + reasons.join('。') +
+          '。未匹配到可用歌曲。旧副本若缺少来源信息，只能匹配完全相同的 WAV，也可从曲库直接打开。');
       }
       await decodeAudio(source, signal, report.freeBytes);
       signal.throwIfAborted();

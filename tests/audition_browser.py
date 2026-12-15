@@ -102,7 +102,10 @@ def verify(page, base, directory):
     assert "drums.wav" in clip["src"] and clip["rate"] == .75 and abs(clip["playing"] - 3.75) < .12, clip
     page.click("#audition-score")
     page.wait_for_function("probe.hits.length > 0")
-    assert len(page.evaluate("probe.hits")) == 11 and not page.evaluate("probe.clicks")
+    # The kick and hat at 5.99 belong to the next beat at 6.00.
+    hits = page.evaluate("probe.hits")
+    assert len(hits) == 9 and not page.evaluate("probe.clicks"), hits
+    assert round((max(t for t, _ in hits) - min(t for t, _ in hits)) * .75, 3) == 1.875
     page.wait_for_selector("#audition-stop", state="hidden")
     assert before == page.evaluate("[audio.currentTime, audio.currentSrc, speed.value, loop, selectedLoop(), draft]")
     print("PASS media playback, marker +/- one beat and all parts despite kick-only filter", flush=True)

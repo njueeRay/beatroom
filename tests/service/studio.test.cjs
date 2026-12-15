@@ -33,7 +33,7 @@ function chunk(name, payload) {
   return bytes;
 }
 
-function wav(peak = -32768) {
+function wav(peak = -32768, duration = 1) {
   const fmt = Buffer.alloc(16);
   fmt.writeUInt16LE(1, 0);
   fmt.writeUInt16LE(2, 2);
@@ -41,7 +41,7 @@ function wav(peak = -32768) {
   fmt.writeUInt32LE(192000, 8);
   fmt.writeUInt16LE(4, 12);
   fmt.writeUInt16LE(16, 14);
-  const samples = Buffer.alloc(1200 * 40 * 4);
+  const samples = Buffer.alloc(1200 * 40 * 4 * duration);
   samples.writeInt16LE(peak, 2);
   samples.writeInt16LE(16384, 32768 * 4);
   samples.writeInt16LE(-8192, samples.length - 4);
@@ -49,16 +49,18 @@ function wav(peak = -32768) {
     chunk('LIST', Buffer.from('odd')), chunk('data', samples)]));
 }
 
-async function fixture(dir, bytes) {
+async function fixture(dir, bytes, duration = 1) {
   const id = createHash('sha256').update(bytes).digest('hex');
   const project = path.join(dir, 'data', id);
   await fs.mkdir(project, {recursive: true});
   for (const file of ['input.wav', 'drums.wav', 'drumless.wav']) await fs.writeFile(path.join(project, file), bytes);
   const events = {kick: [0], snare: [0.5], tom: [], hihat: [], cymbal: []};
-  const bars = [{number: 1, beats: [0, 0.5], start: 0, end: 1, timeSignature: '2/4'}];
+  const bars = Array.from({length: duration}, (_, i) => ({
+    number: i + 1, beats: [i, i + 0.5], start: i, end: i + 1, timeSignature: '2/4',
+  }));
   const write = (file, value) => fs.writeFile(path.join(project, file), JSON.stringify(value));
-  await write('project.json', {projectId: id, sourceName: '练习.wav', durationSeconds: 1, estimatedBpm: 120});
-  await write('timeline.json', {durationSeconds: 1, bars});
+  await write('project.json', {projectId: id, sourceName: '练习.wav', durationSeconds: duration, estimatedBpm: 120});
+  await write('timeline.json', {durationSeconds: duration, bars});
   await write('events.json', {events});
   await write('edits.json', {revision: 5, bars, events, annotations: [
     {id: 'a', kind: 'lyric', start: 0, end: null, text: '第一拍'},
@@ -130,6 +132,82 @@ async function startServer(dir, id, port, settings = {}) {
   return stop;
 }
 
+test('旧标签跨服务重启仍绑定原曲，当前谱丢失时只读恢复，不生成另一个 r1', async t => {
+  let stop;
+  const dir = await sandbox(t, () => stop?.());
+  await fs.cp(path.join(root, 'scripts'), path.join(dir, 'scripts'), {recursive:true});
+  await fs.mkdir(path.join(dir, 'web'));
+  for (const name of ['clip-settings.js','voices.js']) {
+    await fs.copyFile(path.join(root, 'web', name), path.join(dir, 'web', name));
+  }
+  const a = await fixture(dir, wav()), b = await fixture(dir, wav(-99));
+  const longer = await fixture(dir, wav(-90, 2), 2);
+  async function fingerprint(song) {
+    const hash = createHash('sha256');
+    const files = (await fs.readdir(song.project, {recursive:true, withFileTypes:true})).filter(row => row.isFile());
+    for (const file of files.map(row => path.join(row.parentPath, row.name)).sort()) hash.update(file).update(await fs.readFile(file));
+    return hash.digest('hex');
+  }
+  const intact = await Promise.all([b, longer].map(fingerprint));
+  const port = await freePort();
+  const base = 'http://127.0.0.1:' + port;
+  const read = async song => JSON.parse(await fs.readFile(path.join(song.project, 'edits.json'), 'utf8'));
+  const put = (query, score) => fetch(base + '/api/edits' + query, {
+    method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify(score),
+  });
+  const song = '?song=' + a.id;
+  const project = async () => (await fetch(base + '/api/project' + song)).json();
+  const current = path.join(a.project, 'edits.json');
+  const before = await read(b);
+  stop = await startServer(dir, a.id, port);
+  const page = await fetch(base + '/?stems=split', {redirect:'manual'});
+  assert.equal(page.status, 302);
+  assert.equal(page.headers.get('location'), '/?stems=split&song=' + a.id);
+  const score = (await project()).edits;
+  score.annotations[0].text = '只改第一首';
+  await stop();
+  stop = await startServer(dir, b.id, port);
+  assert.equal((await put('', score)).status, 400);
+  for (const route of ['/api/revisions', '/api/waveform', '/api/reanalysis', '/audio/input.wav',
+    '/api/export/midi?revision=5', '/?print=1&revision=5']) {
+    assert.equal((await fetch(base + route)).status, 400, route);
+  }
+  assert.equal((await fetch(base + '/api/project')).status, 200);
+  const audio = await fetch(base + '/audio/input.wav' + song);
+  assert.deepEqual(Buffer.from(await audio.arrayBuffer()), wav());
+  assert.equal((await put('?song=' + b.id, {...score, projectId:a.id})).status, 409);
+  assert.equal((await put(song, {...score, projectId:a.id})).status, 200);
+  assert.equal((await put(song, score)).status, 409);
+  assert.equal((await read(a)).annotations[0].text, '只改第一首');
+  assert.deepEqual(await read(b), before);
+  assert.ok(Object.values((await project()).tracks).every(p => p.endsWith(song)));
+  assert.equal((await fetch(base + '/api/export/midi' + song + '&revision=6')).status, 200);
+  assert.equal((await fetch(base + '/api/revisions' + song)).status, 200);
+  assert.equal((await fetch(base + '/api/revisions/copy', {method:'POST'})).status, 400);
+  await stop();
+  stop = await startServer(dir, longer.id, port);
+  assert.equal((await put('', score)).status, 400);
+  assert.equal((await put('?song=' + longer.id, {...score, projectId:a.id})).status, 409);
+  assert.equal((await project()).durationSeconds, 1);
+  assert.equal((await fetch(base + '/api/reanalysis' + song)).status, 200);
+  await fs.writeFile(path.join(a.project,'catalog.json'), JSON.stringify({trashedAt:new Date().toISOString()}));
+  assert.equal((await put(song, await read(a))).status, 404);
+  await fs.unlink(path.join(a.project,'catalog.json'));
+  await fs.rename(current, current + '.missing');
+  const lost = await project();
+  assert.equal(lost.recoveryRequired, true);
+  assert.equal(lost.edits, null);
+  assert.equal((await put(song, {...score, revision:0})).status, 409);
+  assert.equal((await fetch(base + '/api/export/midi' + song + '&revision=0')).status, 409);
+  assert.equal((await fetch(base + '/api/revisions/5.json' + song)).status, 200);
+  await assert.rejects(fs.stat(current), {code:'ENOENT'});
+  assert.deepEqual(await read(b), before);
+  await fs.rename(path.join(a.project,'revisions'), path.join(a.project,'elsewhere'));
+  assert.equal((await put(song, {...score, revision:0})).status, 200);
+  assert.equal((await read(a)).revision, 1);
+  assert.deepEqual(await Promise.all([b, longer].map(fingerprint)), intact);
+});
+
 test('便携启动进入首页，忽略外部测试目录，在自身目录创建示范曲', async t => {
   let stop;
   const dir = await sandbox(t, () => stop?.());
@@ -164,7 +242,9 @@ test('隔离 HTTP 服务的导入中断、重启、重复复用、修订保护�
   const dir = await sandbox(t, () => stop?.());
   await fs.cp(path.join(root, 'scripts'), path.join(dir, 'scripts'), {recursive: true});
   await fs.mkdir(path.join(dir, 'web'), {recursive:true});
-  await fs.copyFile(path.join(root,'web','clip-settings.js'),path.join(dir,'web','clip-settings.js'));
+  for (const name of ['clip-settings.js','voices.js']) {
+    await fs.copyFile(path.join(root, 'web', name), path.join(dir, 'web', name));
+  }
   const bytes = wav();
   const {id, project} = await fixture(dir, bytes);
   const edits = path.join(project, 'edits.json');
@@ -185,8 +265,8 @@ test('隔离 HTTP 服务的导入中断、重启、重复复用、修订保护�
   assert.equal((await wave.json()).peaks[0], 1);
   const etag = wave.headers.get('ETag');
   assert.ok(etag);
-  assert.equal((await api('/api/waveform', {headers: {'If-None-Match': etag}})).status, 304);
-  const partial = await api('/audio/input.wav', {headers: {Range: 'bytes=0-11'}});
+  assert.equal((await api('/api/waveform?song=' + id, {headers: {'If-None-Match': etag}})).status, 304);
+  const partial = await api('/audio/input.wav?song=' + id, {headers: {Range: 'bytes=0-11'}});
   assert.equal(partial.status, 206);
   assert.deepEqual(Buffer.from(await partial.arrayBuffer()), bytes.subarray(0, 12));
   const headers = {'Content-Type': 'application/octet-stream', 'X-Song-Name': encodeURIComponent('重名.wav')};

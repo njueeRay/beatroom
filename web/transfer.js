@@ -6,12 +6,14 @@
   const practiceKey = song => 'local-drum-practice/v1/' + song;
   const stemKey = 'local-drum-practice/stem-style';
   let projects = [];
+  let historyPlan;
   let backupFile, preview, external, busy = false;
   function shown() {
     const practice = external?.practice ?? preview?.practice;
     const phrases = practice?.phrases ?? preview?.practice?.phrases;
     const memory = practice?.memory ?? preview?.practice?.memory;
-    return {practice:practice ? {...practice, phrases, memory} : practice, stems:external?.stems ?? preview?.stems};
+    const phraseCuts = (external?.practice?.phrases ? external : preview)?.practice?.phraseCuts;
+    return {practice:practice ? {...practice, phrases, phraseCuts, memory} : practice, stems:external?.stems ?? preview?.stems};
   }
   const bytes = n => n < 1024 ** 2 ? Math.ceil(n / 1024) + ' KiB' :
     n < 1024 ** 3 ? (n / 1024 ** 2).toFixed(1) + ' MiB' : (n / 1024 ** 3).toFixed(1) + ' GiB';
@@ -30,7 +32,8 @@
   }
 
   function update() {
-    $('save').disabled = busy || !$('song').value;
+    $('save').disabled = busy || !$('song').value || !historyPlan ||
+      +$('history-count').value > historyPlan.maxRecent;
     $('confirm').disabled = busy || !preview || preview.free < preview.required ||
       (!preview.media && !$('match').value) || ($('legacy').files.length && !external);
     $('legacy').disabled = busy;
@@ -93,6 +96,47 @@
     }
     $('song').value = previous || chosen || '';
     localDetails();
+    if (!$('backup').hidden) await refreshHistory();
+  }
+
+  function ranges(rows) {
+    const names = [];
+    for (let i = 0; i < rows.length; i++) {
+      const start = rows[i];
+      while (rows[i + 1] === rows[i] + 1) i++;
+      names.push('r' + start + (rows[i] > start ? '–r' + rows[i] : ''));
+    }
+    return names.join('、') || '无';
+  }
+
+  function describeHistory() {
+    const {revision, revisions, maxRecent} = historyPlan;
+    const count = +$('history-count').value;
+    const split = revisions.length - count;
+    const warning = count > maxRecent ? '超出容量或历史文件异常，最多可选最近 ' + maxRecent + ' 份。请缩小范围。' : '';
+    const summary = $('history-summary');
+    summary.classList.toggle('error', Boolean(warning));
+    summary.textContent = warning || (!revision ? '仅有初始谱面。' :
+      '保留当前 r' + revision + '。包含历史 ' + ranges(revisions.slice(split)) +
+      '。排除历史 ' + ranges(revisions.slice(0, split)) + '。原工程不变。');
+    update();
+  }
+
+  async function refreshHistory() {
+    const song = $('song').value;
+    historyPlan = null;
+    $('history-controls').hidden = true;
+    $('history-summary').textContent = '';
+    if (!song) return;
+    const plan = await request('/api/transfer/history', {song});
+    const total = plan.revisions.length;
+    const options = [new Option('全部历史 · ' + total + ' 份', total)];
+    for (let n = Math.min(total - 1, plan.maxRecent); n > 0; n--) options.push(new Option('最近 ' + n + ' 份', n));
+    if (total) options.push(new Option('仅当前谱面', 0));
+    $('history-count').replaceChildren(...options);
+    $('history-controls').hidden = !total;
+    historyPlan = plan;
+    describeHistory();
   }
 
   function describe({practice: p, stems}) {
@@ -132,7 +176,8 @@
     work('正在核对谱面和三条音轨…', async () => {
       const song = $('song').value;
       const title = projects.find(item => item.projectId === song).title;
-      const result = await request('/api/transfer/export', {song, title, media: $('full').checked, ...personal()});
+      const historySelection = {token: historyPlan.token, count: +$('history-count').value};
+      const result = await request('/api/transfer/export', {song, title, historySelection, media: $('full').checked, ...personal()});
       const a = document.createElement('a');
       a.href = '/api/transfer/download?ticket=' + result.ticket;
       a.download = '';
@@ -172,7 +217,7 @@
     }
     const prior = p.prior ? '曲库已有源曲「' + p.prior.title + '」r' + p.prior.revision + '。' :
       p.conflict ? '曲库已有同名歌曲。' : '';
-    $('difference').textContent = prior + '将新建「' + p.targetTitle + '」，保留全部原件。';
+    $('difference').textContent = prior + '将新建「' + p.targetTitle + '」，保留全部原件。历史修订 ' + ranges(p.revisions) + '。';
     $('associate').hidden = p.media;
     $('space').textContent = '需预留 ' + bytes(p.required) + '，本机可用 ' + bytes(p.free) +
       (p.required > p.free ? '，空间不足。' : '。');
@@ -241,6 +286,8 @@
         notify('');
       } catch { notify('歌曲已恢复，浏览器未能保存全部进度或偏好。请保留备份文件。', true); }
       $('restored').textContent = '已恢复「' + result.targetTitle + '」';
+      $('done').querySelector('p').textContent = '当前 r' + result.revision + '，历史 ' + result.history +
+        ' 份（' + ranges(result.revisions) + '）。原工程不变，可打开副本核对进度。';
       $('open').href = '/?song=' + result.projectId;
       $('done').hidden = false;
       $('picker').hidden = true;
@@ -253,10 +300,16 @@
 
   $('backup-tab').onclick = () => {
     tab(true);
-    if (!projects.length) work('正在读取曲库…', async () => { await library(); notify(''); });
+    work('正在读取曲库…', async () => { await library(); notify(''); });
   };
   $('restore-tab').onclick = () => tab(false);
-  $('song').onchange = $('personal').onchange = localDetails;
+  $('song').onchange = () => work('正在检查备份容量…', async () => {
+    localDetails();
+    await refreshHistory();
+    notify('');
+  });
+  $('history-count').onchange = describeHistory;
+  $('personal').onchange = localDetails;
   $('save').onclick = save;
   $('file').onchange = e => inspect(e.target.files[0]);
   for (const type of ['dragover', 'drop']) document.addEventListener(type, event => {

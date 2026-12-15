@@ -14,6 +14,14 @@ function createPhrases({load, save, snapshot, apply, changed}) {
   const interval = (a, b) => stamp(a) + ' – ' + stamp(b);
   const contains = (item, time) => item.start <= time && time < item.end;
   let data, locked, selection, editing, previousBars, previousCues, previousRevision;
+  let phraseCuts = {};
+  function cutMode(start, end) {
+    return start ? (end ? 'both' : 'start') : end ? 'end' : undefined;
+  }
+  function playback(sel) {
+    const cuts = cutMode(!sel.lead && isLiteralCut(sel, 'start'), !sel.tail && isLiteralCut(sel, 'end'));
+    return loopBounds({start:sel.from, end:sel.to, cuts});
+  }
 
   const validData = value => validPhraseLibrary(value, validRange);
 
@@ -30,7 +38,7 @@ function createPhrases({load, save, snapshot, apply, changed}) {
     const a = at(start), b = at(end, true);
     return {startBar:+a.bar.number, startBeat:a.beat, endBar:+b.bar.number, endBeat:b.beat};
   }
-  function extended({start, end, lead = false, tail = false}) {
+  function extended({start, end, lead = false, tail = false, cuts}) {
     const a = at(start), b = at(end, true);
     lead = lead && start > 0;
     const from = lead ? Math.max(0, bars[Math.max(0, a.i - 1)].start) : start;
@@ -38,7 +46,7 @@ function createPhrases({load, save, snapshot, apply, changed}) {
     const next = bars[b.i + 1];
     tail = tail && !!next;
     const to = tail ? Math.min(duration, next.beats[1] ?? next.end) : end;
-    return {start, end, lead, tail, from:Math.min(start, from), to:Math.max(end, to)};
+    return {start, end, lead, tail, cuts, from:Math.min(start, from), to:Math.max(end, to)};
   }
   function anchored(item) {
     const ref = item.anchors;
@@ -47,7 +55,7 @@ function createPhrases({load, save, snapshot, apply, changed}) {
     if (!a || !b || ref.startBeat > a.beats.length || ref.endBeat > b.beats.length) return null;
     const start = ref.startBeat ? a.beats[ref.startBeat - 1] : a.start;
     const end = b.beats[ref.endBeat] ?? b.end;
-    return validRange({start, end}) ? extended({...item, start, end}) : null;
+    return validRange({start, end}) ? extended({...item, start, end, cuts:undefined}) : null;
   }
   function label(range) {
     const {startBar:a, startBeat:s, endBar:b, endBeat:e} = references(range);
@@ -67,7 +75,8 @@ function createPhrases({load, save, snapshot, apply, changed}) {
   }
   function select(item, name = '', saved = null, settings) {
     if (!validRange(item)) return tell('起点要早于终点，并且都在这首歌里。', true);
-    selection = item.from === undefined ? extended(item) : item;
+    const picked = {...item, cuts:item.cuts ?? phraseCuts[item.id] ?? (item.kind ? 'both' : undefined)};
+    selection = item.from === undefined ? extended(picked) : picked;
     editing = saved;
     field('name').value = name.slice(0, 60).replace(/[\ud800-\udbff]$/, '');
     field('remove').hidden = true;
@@ -75,7 +84,7 @@ function createPhrases({load, save, snapshot, apply, changed}) {
     field('adjust').setAttribute('aria-expanded', 'false');
     if (!locked) tell('');
     renderSelection();
-    apply({start:selection.from, end:selection.to}, settings);
+    apply(playback(selection), settings);
   }
 
   function renderSelection() {
@@ -86,7 +95,7 @@ function createPhrases({load, save, snapshot, apply, changed}) {
       ? '点底部波形定位，再用「波形 / 拍位」取起点和终点。'
       : '选段时，直接点歌词或提示也能循环这一句。';
     field('meter').textContent = sel ? label(sel) : '';
-    field('timing').hidden = !sel || !field('fine').hidden;
+    field('timing').hidden = !sel && field('fine').hidden;
     field('actions').hidden = !sel || !field('fine').hidden;
     field('lead').checked = !!sel?.lead;
     field('tail').checked = !!sel?.tail;
@@ -147,9 +156,9 @@ function createPhrases({load, save, snapshot, apply, changed}) {
     field('adjust').setAttribute('aria-expanded', String(open));
     field('remove').hidden = true;
     field('actions').hidden = open || !selection;
-    field('timing').hidden = open || !selection;
+    field('timing').hidden = !open && !selection;
     if (!locked) tell('');
-    if (!open) return;
+    if (!open) return renderSelection();
     const bar = at(timeNow()).bar;
     const source = selection || (loop ? selectedLoop() : bar);
     for (const key of ['start', 'end']) {
@@ -165,7 +174,8 @@ function createPhrases({load, save, snapshot, apply, changed}) {
         beatSelect.replaceChildren(...options);
         beatSelect.value = beat;
       }
-      function sync() {
+      function sync(literal = true) {
+        seconds.dataset.literal = String(!!literal);
         const {i, bar:row, beat} = at(seconds.valueAsNumber, end);
         barSelect.value = i;
         renderBeats(row, beat);
@@ -174,10 +184,12 @@ function createPhrases({load, save, snapshot, apply, changed}) {
         const row = bars[+barSelect.value];
         const beat = +beatSelect.value;
         seconds.value = end ? (row.beats[beat] ?? row.end) : (row.beats[beat-1] ?? row.start);
+        seconds.dataset.literal = 'false';
+        preview();
       }
       seconds.value = source[key];
-      sync();
-      seconds.oninput = sync;
+      sync(isLiteralCut(source, key));
+      seconds.oninput = () => { sync(); preview(); };
       barSelect.onchange = () => {
         const row = bars[+barSelect.value];
         renderBeats(row, end ? row.beats.length : row.leading ? 0 : 1);
@@ -187,6 +199,42 @@ function createPhrases({load, save, snapshot, apply, changed}) {
       field(key + '-now').onclick = () => {
         seconds.value = Math.min(duration, +timeNow().toFixed(3));
         sync();
+        preview();
+      };
+    }
+    field('lead').checked = !!source.lead;
+    field('tail').checked = !!source.tail;
+    preview();
+  }
+
+  function fineRange() {
+    const cuts = cutMode(...['start','end'].map(key => field(key).dataset.literal === 'true'));
+    return extended({start:field('start').valueAsNumber, end:field('end').valueAsNumber,
+      lead:field('lead').checked, tail:field('tail').checked, cuts});
+  }
+
+  function preview() {
+    const sel = fineRange();
+    const valid = validRange(sel);
+    field('lead').disabled = !valid || sel.start <= 0;
+    field('tail').disabled = !valid || at(sel.end, true).i === bars.length-1;
+    const wide = valid && !playableRange(playback(sel)) && enclosingBeats(playback(sel));
+    field('preview').textContent = valid ?
+      '选中 ' + interval(sel.start, sel.end) + '　实际播放 ' + interval(sel.from, sel.to) +
+        (sel.lead ? ' · 提前一小节' : '') + (sel.tail ? ' · 接下节首拍' : '') +
+        (wide ? ' · 过短，请扩大到相邻拍。' : '') :
+      '请在歌曲范围内输入有效起止时间。';
+    field('widen').hidden = !wide;
+    if (wide) {
+      field('widen').textContent = '扩到 ' + interval(wide.start, wide.end);
+      field('widen').onclick = () => {
+        for (const key of ['start','end']) {
+          field(key).value = wide[key];
+          field(key).oninput();
+          field(key).dataset.literal = 'false';
+        }
+        field('lead').checked = field('tail').checked = false;
+        preview();
       };
     }
   }
@@ -219,16 +267,22 @@ function createPhrases({load, save, snapshot, apply, changed}) {
     saved.hidden = !saved.children.length;
   }
 
-  function commit(next) {
+  function commit(next, edited) {
     if (locked || !validData(next)) {
       tell('段落或难点数据异常，原记录已保留。请先备份再检查。', true);
       return false;
     }
-    if (!save(next)) {
+    const cuts = {};
+    for (const {id} of [...next.clips, ...next.sections]) {
+      const mode = id === edited ? selection.cuts : phraseCuts[id];
+      if (mode) cuts[id] = mode;
+    }
+    if (!save(next, Object.keys(cuts).length ? cuts : undefined)) {
       tell('保存失败，原记录已保留。请检查浏览器存储或其他标签页。', true);
       return false;
     }
     data = next;
+    phraseCuts = cuts;
     renderSaved();
     changed();
     return true;
@@ -253,7 +307,7 @@ function createPhrases({load, save, snapshot, apply, changed}) {
     }
     const next = {...data, [key]:[...list.filter(row => row !== old), item]};
     if (section) next.clips = linkClips(item);
-    if (!commit(next)) return;
+    if (!commit(next, item.id)) return;
     editing = item;
     field('name').value = name;
     field('remove').hidden = true;
@@ -302,14 +356,15 @@ function createPhrases({load, save, snapshot, apply, changed}) {
 
   function adoptLoop() {
     const current = selectedLoop();
-    const matches = data.clips.filter(c => c.from === current.start && c.to === current.end);
+    const matches = data.clips.filter(c => c.from === current.start && c.to === current.end &&
+      playback({...c, cuts:phraseCuts[c.id]}).cuts === current.cuts);
     // Several saved arrangements may use identical seconds. Require an explicit
     // selection before overwriting any of them.
-    editing = matches.length > 1 ? null : matches[0] || data.sections.find(s => same(current, s));
-    selection = editing?.anchors ? editing : extended(current);
+    editing = matches.length > 1 ? null : matches[0] ||
+      data.sections.find(s => same(current, s) && phraseCuts[s.id] === current.cuts);
+    selection = editing?.anchors ? {...editing, cuts:phraseCuts[editing.id]} : extended(current);
     field('name').value = editing?.name || '';
     showFine(false);
-    renderSelection();
   }
 
   function init() {
@@ -341,9 +396,11 @@ function createPhrases({load, save, snapshot, apply, changed}) {
               <select id="phrase-${key}-beat" aria-label="${label}拍位"></select>
             </div>`;
           }).join('')}
+          <button id="phrase-widen" hidden></button>
           <button id="phrase-apply" class="play">循环选段</button>
           <button id="phrase-close">取消</button>
         </div>
+        <p id="phrase-preview" role="status"></p>
       </div>
       <div class="phrase-row phrase-editor">
         <div class="phrase-span"><strong id="phrase-span"></strong><span id="phrase-meter"></span></div>
@@ -368,8 +425,9 @@ function createPhrases({load, save, snapshot, apply, changed}) {
       </div>
       <p id="phrase-status" role="status"></p>
       <div id="phrase-saved" hidden></div>`;
-    const stored = load();
-    locked = !validData(stored);
+    const {data:stored, phraseCuts:cuts} = load();
+    locked = !validData(stored) || !validPhraseCuts(cuts,stored);
+    if (!locked && cuts) phraseCuts = cuts;
     data = locked ? {sections:[], clips:[]} : stored;
     if (locked) {
       tell('段落或难点数据异常，已保留原记录并停用写入。', true);
@@ -398,12 +456,16 @@ function createPhrases({load, save, snapshot, apply, changed}) {
         select(cue, cue.text);
       }, true);
     }
-    field('apply').onclick = () => select({
-      start:field('start').valueAsNumber, end:field('end').valueAsNumber,
-      lead:field('lead').checked, tail:field('tail').checked,
-    }, field('name').value, editing);
+    field('apply').onclick = () => {
+      const candidate = fineRange();
+      if (validRange(candidate) && !playableRange(playback(candidate))) {
+        return tell('选段过短，已保留原练习。请扩大播放范围。', true);
+      }
+      select(candidate, field('name').value, editing);
+    };
     for (const key of ['lead', 'tail']) {
       field(key).onchange = () => {
+        if (!field('fine').hidden) return preview();
         const next = extended({...selection, [key]:field(key).checked});
         // Leave the opposite boundary untouched, even after a meter change.
         if (key === 'lead') Object.assign(next, {tail:selection.tail, to:selection.to});
@@ -411,7 +473,7 @@ function createPhrases({load, save, snapshot, apply, changed}) {
         select(next, field('name').value, editing);
       };
     }
-    field('replay').onclick = () => apply({start:selection.from, end:selection.to});
+    field('replay').onclick = () => apply(playback(selection));
     field('save').onclick = () => store(false);
     field('copy').onclick = () => store(false, true);
     field('section').onclick = () => store(true);
@@ -427,7 +489,6 @@ function createPhrases({load, save, snapshot, apply, changed}) {
     selection = editing = null;
     field('name').value = '';
     showFine(false);
-    renderSelection();
   }
   function linkClips(item) {
     return data.clips.map(row => {

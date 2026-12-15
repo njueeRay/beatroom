@@ -161,9 +161,22 @@ function backupPath(file, revision) {
 function loadEdits(file, timeline) {
   let raw;
   try {
+    if (!fs.lstatSync(file).isFile()) throw new EditError(409, '当前谱面不是独立文件。请检查曲库。');
     raw = fs.readFileSync(file, 'utf8');
   } catch (error) {
-    if (error.code === 'ENOENT') return null;
+    if (error.code === 'ENOENT') {
+      // An interrupted move can leave the history intact but omit the working
+      // score. Check under the writer lock too, before deciding this is r0.
+      const directory = path.dirname(backupPath(file, 1));
+      const stat = fs.lstatSync(directory, {throwIfNoEntry:false});
+      if (stat && (!stat.isDirectory() ||
+          fs.readdirSync(directory).some(name => /^edits-r[1-9]\d*\.json$/i.test(name)))) {
+        const lost = new EditError(409, '当前谱面缺失。请从曲库重新打开歌曲，查看历史并另存副本。');
+        lost.recoveryRequired = true;
+        throw lost;
+      }
+      return null;
+    }
     throw error;
   }
   const stored = JSON.parse(raw);
@@ -207,6 +220,7 @@ function saveEdits(file, input, timeline) {
     if (prior) {
       const backup = backupPath(file, revision);
       fs.mkdirSync(path.dirname(backup), {recursive: true});
+      if (!fs.lstatSync(path.dirname(backup)).isDirectory()) throw new EditError(409, '修订目录无效，未保存。');
       // Publish the previous complete file atomically before replacing it.
       if (!fs.existsSync(backup)) fs.linkSync(file, backup);
       else if (!fs.lstatSync(backup).isFile() || !fs.readFileSync(backup).equals(fs.readFileSync(file))) {

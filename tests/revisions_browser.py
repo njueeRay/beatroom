@@ -151,6 +151,73 @@ def verify(browser, base, folder):
     context.close()
     print('PASS abrupt close, explicit recovery, narrow layout, calibration undo')
 
+    archive = folder / 'partial.beatroom'
+    transfer = browser.new_page(viewport={'width': 320, 'height': 740})
+    transfer.on('pageerror', lambda e: errors.append(str(e)))
+    transfer.goto(base + '/transfer.html?song=' + root.name)
+    transfer.wait_for_selector('#save:enabled')
+    transfer.select_option('#history-count', '2')
+    summary = transfer.inner_text('#history-summary')
+    assert 'r7' in summary and '包含历史 r5–r6' in summary and '排除历史 r1–r4' in summary, summary
+    assert transfer.evaluate('document.documentElement.scrollWidth <= innerWidth')
+    with transfer.expect_download() as download:
+        transfer.click('#save')
+    download.value.save_as(archive)
+    with TemporaryDirectory() as fresh, isolated_server(Path(fresh)) as host:
+        for _ in range(2):
+            transfer.goto(host + '/transfer.html')
+            transfer.set_input_files('#file', archive)
+            transfer.wait_for_selector('#confirm:enabled')
+            assert 'r5–r6' in transfer.inner_text('#difference')
+            transfer.click('#confirm')
+            transfer.wait_for_selector('#open')
+            assert '历史 2 份（r5–r6）' in transfer.inner_text('#done')
+            dest = transfer.get_attribute('#open', 'href').split('song=')[1]
+            restored = Path(fresh) / 'data' / dest
+            assert json.loads((restored / 'edits.json').read_text(encoding='utf-8')) == saved()
+            assert sorted(p.name for p in (restored / 'revisions').iterdir()) == ['edits-r5.json', 'edits-r6.json']
+        transfer.goto(host + '/library.html')
+        transfer.wait_for_selector('#pick-song:enabled')
+        transfer.set_input_files('#import-file', root / 'input.wav')
+        transfer.click('#import-submit')
+        transfer.wait_for_selector('#import-matches')
+        assert transfer.locator('#import-matches option').count() == 3
+        assert transfer.inner_text('#import-matches').count('音轨一致') == 2
+        assert transfer.is_hidden('#import-open')
+        transfer.select_option('#import-matches', dest)
+        assert transfer.get_attribute('#import-open', 'href') == '/?song=' + dest
+        assert transfer.evaluate('document.documentElement.scrollWidth <= innerWidth')
+        transfer.click('#import-open')
+        transfer.wait_for_selector('body[data-state=ready]')
+        assert transfer.evaluate('draft.revision') == 7
+    transfer.close()
+    assert saved()['revision'] == 7 and len(list((root / 'revisions').glob('*.json'))) == 6
+    print('PASS partial history preview, 2 independent restores, exact WAV match and explicit open on another server')
+
+    # Simulate a partial migration on this isolated demo, with r1..r6 intact.
+    (root / 'edits.json').rename(root / 'omitted.json')
+    recovery = browser.new_page(viewport={'width': 390, 'height': 844})
+    recovery.on('pageerror', lambda e: errors.append(str(e)))
+    recovery.on('dialog', lambda d: d.accept())
+    recovery.goto(url)
+    recovery.wait_for_selector('#revision-restore:enabled', timeout=10000)
+    assert recovery.is_hidden('#edit-toggle') and recovery.is_hidden('#exports')
+    assert recovery.input_value('#revision-select') == '6'
+    recovery.select_option('#revision-select', '2')
+    recovery.wait_for_function('draft.revision===2')
+    assert recovery.evaluate('draft.reviewMarkers') == expected['reviewMarkers']
+    assert not recovery.evaluate('dirty')
+    recovery.click('#revision-restore')
+    recovery.wait_for_selector('#revision-feedback a')
+    href = recovery.locator('#revision-feedback a').get_attribute('href')
+    recovered = folder / 'data' / href.split('song=')[1]
+    score = json.loads((recovered / 'edits.json').read_text(encoding='utf-8'))
+    assert score['revision'] == 1 and score['reviewMarkers'] == expected['reviewMarkers']
+    assert not (root / 'edits.json').exists() and len(list((root / 'revisions').glob('*.json'))) == 6
+    assert not errors, errors
+    recovery.close()
+    print('PASS missing current score, read-only history preview and confirmed fork')
+
 
 if __name__ == '__main__':
     with TemporaryDirectory() as path, isolated_server(Path(path)) as base, sync_playwright() as pw:

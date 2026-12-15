@@ -19,12 +19,13 @@ function createDrumOverlay(audio, {loopStart = () => 0, loopEnd}) {
   const hitTolerance = .055;
   let context, sound;
   let timer, scheduledRate;
-  const drums = {volume: .35, voices: new Set(), events: [], version: 0};
-  const clicks = {volume: .45, voices: new Set(), events: [], version: 0};
+  let scheduledStart, scheduledEnd;
+  const drums = {volume: .35, voices: new Map(), events: [], version: 0};
+  const clicks = {volume: .45, voices: new Map(), events: [], version: 0};
   const channels = [drums, clicks];
 
   function stop(channel) {
-    for (const voice of channel.voices) {
+    for (const voice of channel.voices.keys()) {
       voice.onended = null;
       voice.stop();
       voice.disconnect();
@@ -44,6 +45,25 @@ function createDrumOverlay(audio, {loopStart = () => 0, loopEnd}) {
       audio.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA && audio.playbackRate > 0;
   }
 
+  // A recording switch changes the media element but keeps its playhead.
+  // Keep an already-started tail and retry only voices still in the future.
+  function switchTrack() {
+    if (timer === undefined) return;
+    for (const channel of channels) {
+      if (!channel.enabled) continue;
+      channel.resumeFrom = channel.cursor;
+      for (const [voice, {when, index}] of channel.voices) {
+        if (when <= context.currentTime) channel.voices.delete(voice);
+        else channel.resumeFrom = Math.min(channel.resumeFrom, index);
+      }
+    }
+    stopScheduling();
+  }
+
+  function resetPosition() {
+    for (const channel of channels) channel.resumeFrom = undefined;
+  }
+
   function schedule(channel, {id, accent}, when) {
     let voice;
     if (channel === clicks) {
@@ -54,7 +74,7 @@ function createDrumOverlay(audio, {loopStart = () => 0, loopEnd}) {
       voice.connect(channel.level);
       voice.start(when);
     }
-    channel.voices.add(voice);
+    channel.voices.set(voice, {when, index:channel.cursor - 1});
     voice.onended = () => { channel.voices.delete(voice); voice.disconnect(); };
   }
 
@@ -84,7 +104,8 @@ function createDrumOverlay(audio, {loopStart = () => 0, loopEnd}) {
       if (channel.events[mid].time < minimum) first = mid + 1;
       else last = mid;
     }
-    channel.cursor = first;
+    channel.cursor = Math.max(first, channel.resumeFrom ?? 0);
+    channel.resumeFrom = undefined;
   }
 
   function restart(tolerance = 0) {
@@ -157,20 +178,34 @@ function createDrumOverlay(audio, {loopStart = () => 0, loopEnd}) {
   window.addEventListener('pagehide', stopScheduling);
   window.addEventListener('pageshow', () => restart());
 
+  function sameEvents(current, next) {
+    return current.length === next.length && current.every((hit, i) =>
+      hit.time === next[i].time && hit.id === next[i].id && hit.accent === next[i].accent);
+  }
+
   return {
+    switchTrack, resetPosition,
     setEvents(source, bars = []) {
-      drums.events = Object.keys(DRUM_VOICES).flatMap(id => (source[id] ?? []).flatMap(event => {
+      const events = Object.keys(DRUM_VOICES).flatMap(id => (source[id] ?? []).flatMap(event => {
         const value = typeof event === 'object' ? event?.time ?? event?.timeSec ?? event?.start : event;
         const time = Number(value);
         return Number.isFinite(time) && time >= 0 ? [{id, time}] : [];
       })).sort((a, b) => a.time - b.time);
-      clicks.events = bars.flatMap(bar => bar.beats.map((time, i) => ({time, accent: !i})));
+      const beats = bars.flatMap(bar => bar.beats.map((time, i) => ({time, accent: !i})));
+      // A layout-only redraw must not silence or replay a pending voice.
+      const start = loopStart(), end = loopEnd();
+      if (start === scheduledStart && end === scheduledEnd &&
+          sameEvents(drums.events, events) && sameEvents(clicks.events, beats)) return;
+      resetPosition();
+      scheduledStart = start;
+      scheduledEnd = end;
+      drums.events = events;
+      clicks.events = beats;
       restart();
     },
     setVolume: value => setVolume(drums, value),
     setEnabled: value => setEnabled(drums, value),
     setClickVolume: value => setVolume(clicks, value),
     setClick: value => setEnabled(clicks, value),
-    resync: () => restart(),
   };
 }

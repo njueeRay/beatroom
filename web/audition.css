@@ -1,6 +1,17 @@
 #audition-panel {margin-bottom:16px;padding-bottom:14px;border-bottom:1px solid var(--line);font-size:13px;color:var(--soft)}
 #audition-panel :is(button,select) {scroll-margin-top:120px}
 .audition-line {display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+#listen-checks {background:var(--paper);border-block:1px solid var(--line);padding:0 2px;margin-block:10px}
+#listen-checks summary {cursor:pointer;padding:12px 0;color:var(--ink);font-size:15px;font-weight:700}
+#listen-checks summary span {color:var(--rust);float:right}
+#listen-checks[open] {padding-bottom:12px}
+#listen-checks select {width:100%}
+#listen-checks .check-actions {display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+#listen-checks .check-actions button {flex:1 0 auto;font-size:14px;padding:5px 9px}
+#listen-checks p {line-height:1.65;overflow-wrap:anywhere;margin-block:7px}
+#check-change {padding:6px 0;border-top:1px solid var(--line);margin-top:10px}
+#check-feedback:empty {display:none}
+#check-copy {background:var(--ink);color:var(--paper)}
 #audition-panel h3 {margin:0 5px 0 0;color:var(--ink)}
 #audition-panel select {min-width:0;max-width:min(24em,100%);text-overflow:ellipsis;font-size:13px}
 #audition-status:not(:empty) {color:var(--accent);font-weight:600}

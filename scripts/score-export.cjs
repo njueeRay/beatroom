@@ -1,5 +1,7 @@
 'use strict';
 
+const {planVoices} = require('../web/voices.js');
+
 const kit = [
   {id: 'cymbal', name: 'Crash Cymbal', midi: 49, step: 'A', octave: 5, cross: true},
   {id: 'hihat', name: 'Closed Hi-Hat', midi: 42, step: 'G', octave: 5, cross: true},
@@ -227,26 +229,16 @@ function writeNotes(instruments, duration, voice, stem, handsByInstrument) {
   }).join('');
 }
 
-function writeBeat(lines, bar, beat, voice, stem, filter) {
-  const slots = bar.slots[beat];
-  let position = 0;
-  while (position < 4) {
-    let next = position + 1;
-    while (next < 4 && !slots[next].size) next++;
-    const amount = next - position >= 4 ? 4 : next - position >= 2 && position % 2 === 0 ? 2 : 1;
-    const instruments = slots[position];
-    const notes = filter ? new Set([...instruments].filter(filter)) : instruments;
-    const slot = beat * 4 + position;
-    lines.push(writeNotes(notes, amount, voice, stem, id => bar.sticking.get(`${slot}:${id}`)));
-    position += amount;
+function writeBeat(lines, bar, beat, {voice, stem, beats}) {
+  for (const {start, duration, instruments} of beats[beat]) {
+    const slot = beat * 4 + start;
+    lines.push(writeNotes(instruments, duration, voice, stem, id => bar.sticking.get(`${slot}:${id}`)));
   }
 }
 
 function buildMusicXml(score) {
   const bars = quantizeBars(score);
   const split = score.stemStyle === 'split';
-  const isCymbal = id => id === 'hihat' || id === 'cymbal';
-  const isDrum = id => !isCymbal(id);
   const lines = [
     '<?xml version="1.0" encoding="UTF-8"?>',
     '<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">',
@@ -280,9 +272,7 @@ function buildMusicXml(score) {
       const placement = annotation.kind === 'lyric' ? 'below' : 'above';
       lines.push(`<direction placement="${placement}"><direction-type><words>${xmlText(annotation.text)}</words></direction-type><offset>${offset}</offset></direction>`);
     }
-    const hits = split ? bar.slots.flat().flatMap(slot => [...slot]) : [];
-    const cymbals = !split || !hits.length || hits.some(isCymbal);
-    const drums = split && hits.some(isDrum);
+    const voices = planVoices(bar.slots, split);
     for (let beat = 0; beat < bar.starts.length; beat++) {
       const start = bar.starts[beat];
       const length = (bar.starts[beat + 1] ?? bar.end) - start;
@@ -291,12 +281,11 @@ function buildMusicXml(score) {
         lines.push(`<sound tempo="${tempo}"/>`);
         previousTempo = tempo;
       }
-      if (cymbals) writeBeat(lines, bar, beat, 1, 'up', split ? isCymbal : null);
-      else writeBeat(lines, bar, beat, 2, 'down', isDrum);
+      writeBeat(lines, bar, beat, voices[0]);
     }
-    if (cymbals && drums) {
+    if (voices.length === 2) {
       lines.push(`<backup><duration>${bar.starts.length * 4}</duration></backup>`);
-      bar.slots.forEach((_, beat) => writeBeat(lines, bar, beat, 2, 'down', isDrum));
+      bar.slots.forEach((_, beat) => writeBeat(lines, bar, beat, voices[1]));
     }
     lines.push('</measure>');
   });

@@ -40,11 +40,14 @@
   <script src="/layers.js" defer></script>
   <script src="/sections.js" defer></script>
   <script src="/memory.js" defer></script>
+  <script src="/return-song.js" defer></script>
   <script src="/workshop.js" defer></script>
   <script src="/revisions.js" defer></script>
+  <script src="/listen-checks.js" defer></script>
   <script src="/audition.js" defer></script>
   <script src="/compare.js" defer></script>
   <script src="/paper.js" defer></script>
+  <script src="/voices.js" defer></script>
   <script src="/engrave.js" defer></script>
   <script src="/deck.js" defer></script>
   <script src="/app.js" defer></script>
@@ -298,8 +301,30 @@
             <button id="view-toggle" aria-pressed="false" data-icon="grid">节奏格</button>
           </div>
           <details id="display" class="pop">
-            <summary data-icon="sliders" title="显示与分声部" aria-label="显示与分声部"></summary>
+            <summary data-icon="sliders" title="显示与分声部" aria-label="显示与分声部" aria-describedby="staff-summary"><span id="staff-summary">谱面 100%</span></summary>
             <div class="pop-card">
+              <section id="staff-controls" aria-labelledby="staff-control-label">
+                <div class="staff-control-title">
+                  <h3 id="staff-control-label">五线谱排版</h3>
+                  <button id="staff-reset" type="button">恢复默认</button>
+                </div>
+                <div class="staff-size">
+                  <label for="staff-zoom">谱面大小</label>
+                  <button id="staff-minus" aria-label="缩小谱面" type="button">−</button>
+                  <select id="staff-zoom"></select>
+                  <button id="staff-plus" aria-label="放大谱面" type="button">＋</button>
+                </div>
+                <label class="staff-line">每行小节
+                  <select id="staff-columns">
+                    <option value="0">自动</option>
+                    <option value="1">1 节</option>
+                    <option value="2">2 节</option>
+                    <option value="3">3 节</option>
+                    <option value="4">4 节</option>
+                  </select>
+                </label>
+                <p id="staff-status" role="status"></p>
+              </section>
               <h3>显示设置</h3>
               <div id="annotation-visibility" class="annotation-visibility" hidden>
         <label><input id="show-lyrics" type="checkbox" checked> 显示歌词</label>
@@ -310,8 +335,9 @@
               <label class="notation-style">符干 <select id="stem-style"><option value="up">统一朝上</option><option value="split">鼓朝下、镲朝上</option></select></label>
               <h3>练习鼓件</h3>
               <div id="kit-list"></div>
+              <button id="kit-basic" type="button" title="仅显示和示范底鼓、军鼓、踩镲">只练三件</button>
               <button id="kit-reset">恢复全部鼓件</button>
-              <p>筛选只影响动态谱和示范鼓声。试听单个鼓件可选去鼓伴奏，开启示范。</p>
+              <p id="kit-notice" role="status">筛选只影响动态谱和示范鼓声。试听单个鼓件可选去鼓伴奏，开启示范。</p>
             </div>
           </details>
           <button id="focus" aria-pressed="false" title="专注跟练" aria-label="专注跟练"><span data-icon="focus"></span><span data-icon="shrink"></span></button>

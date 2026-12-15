@@ -25,7 +25,7 @@ body.paper {
 .paper #studio-nav {background:none;border:0}
 .paper .room-bar {height:var(--nav-height);border-bottom:2px solid;gap:clamp(16px,2.8vw,44px)}
 .paper .room-brand {font-size:clamp(24px,2.55vw,39px);letter-spacing:-.052em}
-.paper .room-brand img {width:1.3em;height:auto;filter:grayscale(1) sepia(.9) saturate(7) hue-rotate(332deg) brightness(1.29)}
+.paper .room-brand img {width:1.3em;height:auto}
 .paper .room-bar nav {color:var(--ink);font-size:clamp(15px,1.56vw,24px);font-weight:600;gap:1.3em}
 .paper .room-bar :is(.room-brand,nav a) {min-height:44px;min-width:44px}
 .paper #library-link {order:-1;padding-left:1.35em;border-left:1px solid;height:1.25em;min-height:44px}
@@ -250,6 +250,16 @@ body.paper #workspace .music {
 .paper #loop-guide #loop-play {background:var(--ink);color:var(--paper);border-color:var(--ink)}
 .paper #loop-guide #loop-play:hover:enabled {background:var(--rust);color:white}
 .paper #loop-guide .ui-icon {width:16px}
+.paper #return-song {border-top:1px solid #d9c2a1;padding-top:3px}
+.paper #return-song summary {font-size:14px;font-weight:700;line-height:38px;cursor:pointer}
+.paper #return-song p {font-size:13px;line-height:1.5;color:var(--soft);margin:5px 0 10px}
+.paper #return-steps {display:grid;gap:5px;margin-bottom:10px}
+.paper #loop-guide #return-steps button {display:flex;gap:10px;justify-content:flex-start;text-align:left;padding:5px 10px}
+.paper #return-steps b {font-variant-numeric:tabular-nums;color:var(--rust)}
+.paper #loop-guide #return-steps [aria-current] {background:var(--paper);border-color:var(--rust)}
+.paper #return-rating {display:flex;gap:6px}
+.paper .tool-scroll #return-resume,.paper #loop-guide #return-reset {width:100%;margin-top:8px;font-size:13px}
+.paper #return-song summary:focus-visible {outline:2px solid var(--rust)}
 .paper #practice-drawer:has(#rounds-panel:not([hidden]), #rounds-status:not([hidden])) #loop-guide {display:none}
 /* Keep audition and edits adjacent to the same bar. Secondary actions
    expand in this scroll context, never under the playback controls. */

@@ -11,7 +11,10 @@ const fsp = fs.promises;
 async function listRevisions(editFile) {
   const dir = path.join(path.dirname(editFile), 'revisions');
   let files;
-  try { files = await fsp.readdir(dir, {withFileTypes: true}); }
+  try {
+    if (!(await fsp.lstat(dir)).isDirectory()) throw new EditError(409, '修订目录无效，请检查本机曲库。');
+    files = await fsp.readdir(dir, {withFileTypes: true});
+  }
   catch (error) {
     if (error.code === 'ENOENT') return [];
     throw error;
@@ -44,6 +47,7 @@ async function fork(context, snapshot, timeline) {
     await json('events.json', analysis);
     await json('project.json', {
       schemaVersion: 1, projectId, sourceName: 'Copy.wav', durationSeconds: project.durationSeconds,
+      inputSha256: project.inputSha256, sourceHint: project.sourceHint || project.projectId,
       estimatedBpm: project.estimatedBpm, demo: project.demo === true,
     });
     await json('catalog.json', {title: label});
@@ -76,6 +80,9 @@ async function handleRevisions(req, res, url, context, expectedHost, sendJson) {
       return sendJson(res, 405, {error: '请求方式无效。'});
     }
     const data = await readEditRequest(req, expectedHost);
+    if (data?.projectId !== undefined && data.projectId !== context.projectId) {
+      throw new EditError(409, '修订来自其他歌曲，请重新打开。');
+    }
     const timeline = context.readJson('timeline.json');
     const snapshot = {revision: data?.revision, ...validateEdits(data, timeline)};
     if (url === '/api/revisions/validate') return sendJson(res, 200, snapshot);

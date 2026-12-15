@@ -45,7 +45,7 @@ function check(ok, message = '备份数据无效，请检查文件是否完整�
   if (!ok) throw new TransferError(message, status);
 }
 
-const {validPhraseLibrary, validSpeed, validMemory} = require('../web/clip-settings.js');
+const {validPhraseLibrary, validSpeed, validMemory, validCutMode, validPhraseCuts} = require('../web/clip-settings.js');
 
 function phraseState(data, validRange) {
   check(validPhraseLibrary(data, validRange), '练习片段或段落与这首歌不匹配。');
@@ -71,15 +71,24 @@ function browserState(practice, stems, duration) {
     ['original','drums','backing'].includes(track) && validRange(range) &&
     Array.isArray(bookmarks) && bookmarks.length <= 100, '进度或循环区间与这首歌不匹配。');
   if (practice.memory !== undefined) check(validMemory(practice.memory, duration), '背谱练习记录与这首歌不匹配。');
+  const phrases = practice.phrases === undefined ? undefined : phraseState(practice.phrases,validRange);
+  const {phraseCuts} = practice;
+  check(validPhraseCuts(phraseCuts, phrases), '手动选段的边界设置无效。');
+  const cuts = row => {
+    if (row.cuts === undefined) return {};
+    check(row.end !== null && validCutMode(row.cuts), '手动选段的边界设置无效。');
+    return {cuts:row.cuts};
+  };
   return {stems: stems ?? null, practice: {
-    time, speed, track, range: {start: range.start, end: range.end},
-    ...(practice.phrases === undefined ? {} : {phrases:phraseState(practice.phrases,validRange)}),
+    time, speed, track, range: {start: range.start, end: range.end, ...cuts(range)},
+    ...(phrases ? {phrases} : {}),
+    ...(phraseCuts ? {phraseCuts} : {}),
     ...(practice.memory === undefined ? {} : {memory:practice.memory}),
     countIn: countIn === true, loop: loop === true, gridView: gridView === true,
     bookmarks: bookmarks.map(item => {
       check(validStart(item?.start) && (item.end === null || validRange(item)) &&
         titleOK(item.name) && item.name.length <= 60, '书签名称或位置无效。');
-      return {start: item.start, end: item.end, name: item.name};
+      return {start: item.start, end: item.end, name: item.name, ...cuts(item)};
     }),
   }};
 }
@@ -229,27 +238,61 @@ async function record(dir, name, context) {
   return {name, size, sha: hash.digest('hex')};
 }
 
-async function prepare(root, {song, media = true, practice, stems, title}) {
+const revisionNumber = name => +revisionFile.exec(name)[1];
+
+// Count bytes before hashing or streaming any tracks. The snapshot ties a
+// partial export to the exact revision list shown on the confirmation screen.
+async function preflight(dir, song) {
+  const history = path.join(dir, 'revisions');
+  let names = [];
+  try { names = (await fsp.readdir(await directory(history))).filter(n => revisionFile.test(n)); }
+  catch (e) { if (e.code !== 'ENOENT') throw e; }
+  const missing = Symbol('missing');
+  const current = await readJson(path.join(dir, 'edits.json'), missing);
+  if (current === missing) check(!names.length, '找到了历史修订，但缺少当前谱面，请先从历史恢复。', 409);
+  else check(Number.isSafeInteger(current?.revision) && current.revision > 0, '当前修订无效。');
+  names.sort((a, b) => revisionNumber(a) - revisionNumber(b));
+  const revision = current === missing ? 0 : current.revision;
+  const revisions = names.map(revisionNumber);
+  check(revisions.every(n => n < revision), '谱面与历史修订不一致，请核对后重新备份。', 409);
+  let docs = 0, media = 0, maxRecent = 0;
+  for (const name of revision ? [...basic, 'edits.json'] : basic) docs += (await safeFile(path.join(dir, name), 4 * MiB)).size;
+  for (const name of tracks) media += (await safeFile(path.join(dir, name), maxArchive)).size;
+  const limit = Math.min(64 * MiB, maxArchive - media);
+  check(docs <= limit, '当前谱面或音频超过备份上限。', 413);
+  for (let i = names.length - 1; i >= 0 && maxRecent < maxHistory; i--) {
+    const file = await fsp.lstat(path.join(history, names[i]));
+    if (!file.isFile() || !file.size || file.size > 4 * MiB || docs + file.size > limit) break;
+    docs += file.size;
+    maxRecent++;
+  }
+  const token = digest(JSON.stringify([song, revision, revisions])).toString('hex');
+  return {revision, revisions, maxRecent, token};
+}
+
+async function prepare(root, {song, media = true, practice, stems, title, historySelection}) {
   const data = path.join(root, 'data');
   const {dir, project, catalog} = await projectAt(data, song);
   const duration = project.durationSeconds;
   const context = {duration};
   const files = [];
   for (const name of basic) files.push(await record(dir, name, context));
-  const missing = Symbol('missing');
-  const current = await readJson(path.join(dir, 'edits.json'), missing);
   const history = path.join(dir, 'revisions');
-  let names = [];
-  try { names = (await fsp.readdir(await directory(history))).filter(n => revisionFile.test(n)); }
-  catch (e) { if (e.code !== 'ENOENT') throw e; }
-  if (current !== missing) {
+  const plan = await preflight(dir, song);
+  let count = plan.revisions.length;
+  if (historySelection !== undefined) {
+    check(historySelection?.token === plan.token, '修订列表已变化，请重新选择歌曲并核对备份范围。', 409);
+    count = historySelection.count;
+    check(Number.isInteger(count) && count >= 0 && count <= plan.revisions.length, '历史修订范围无效。');
+  }
+  check(count <= plan.maxRecent, '超出备份容量或历史文件异常，请在备份页面选择较少的历史修订。', 413);
+  if (plan.revision) {
     files.push(await record(dir, 'edits.json', context));
-    check(context.summary.revision === current?.revision &&
-      names.every(n => +revisionFile.exec(n)[1] < current.revision), '谱面与历史修订不一致，请核对后重新备份。', 409);
-    check(names.length <= maxHistory, '当前版本最多可打包 256 份历史修订。', 413);
-    names.sort((a, b) => +revisionFile.exec(a)[1] - +revisionFile.exec(b)[1]);
-    for (const name of names) files.push(await record(history, name, context));
-  } else check(!names.length, '找到了历史修订，但缺少当前谱面，请核对后重新备份。', 409);
+    check(context.summary.revision === plan.revision, '谱面已更新，请重新选择歌曲。', 409);
+    for (const n of plan.revisions.slice(plan.revisions.length - count)) {
+      files.push(await record(history, 'edits-r' + n + '.json', context));
+    }
+  }
   for (const name of tracks) files.push(await record(dir, name, context));
   const label = [catalog.title, title, shorten(path.parse(String(project.sourceName ?? '')).name, 80)].find(titleOK);
   const info = {
@@ -428,11 +471,13 @@ async function receive(req, root, restore, query, space) {
     const result = {
       version: 1, song, title, favorite, duration, bpm, media, demo: info.demo === true, docsSize, mediaSize, free, required,
       token: token.toString('hex'), history: Math.max(0, files.length - 6), ...context.summary, ...names, ...state,
+      revisions: files.map(file => file.name).filter(name => revisionFile.test(name)).map(revisionNumber),
     };
     if (restore) {
       const projectId = ownId();
       const manifest = {
         schemaVersion: 1, projectId, sourceName: 'Restored.wav', durationSeconds: duration,
+        inputSha256: files.find(entry => entry.name === 'input.wav').sha, sourceHint: song,
         demo: result.demo, estimatedBpm: bpm, files: [...tracks, ...basic],
       };
       await fsp.writeFile(path.join(staging, 'project.json'), JSON.stringify(manifest), {flag: 'wx'});
@@ -483,6 +528,11 @@ function createTransfer(root, {space = available} = {}) {
         return await pipeline(pack(plan), res);
       }
       check(req.method === 'POST', '请求方法不支持。', 405);
+      if (url === '/api/transfer/history') {
+        const {song} = await requestJSON(req);
+        const {dir} = await projectAt(path.join(root, 'data'), song);
+        return sendJson(res, 200, await preflight(dir, song));
+      }
       if (url === '/api/transfer/export') {
         const options = await requestJSON(req);
         check(typeof options?.media === 'boolean');

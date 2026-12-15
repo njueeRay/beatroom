@@ -33,7 +33,8 @@ def download(page, filetype, path):
 
 def first_session(browser, url, evidence):
     page = ready_page(browser, url, evidence)
-    baseline = page.request.get("/api/export/midi?revision=0").body()
+    song = page.evaluate("project.projectId")
+    baseline = page.request.get(f"/api/export/midi?song={song}&revision=0").body()
     open_notation(page)
     page.locator("#annotations-toggle").click()
     lrc = "[ti:Test]\n[offset:0]\n[00:03.360][00:07.120]重复提示\n[00:05.200]\n[00:06.000]另一句\n[00:28.500]结尾\n坏时间戳"
@@ -61,7 +62,7 @@ def first_session(browser, url, evidence):
     page.locator('#exports summary').click()
     page.locator("#annotations-save").click()
     expect(page.locator("#annotations-status")).to_have_text("已保存到本地。")
-    new_midi = page.request.get("/api/export/midi?revision=1").body()
+    new_midi = page.request.get(f"/api/export/midi?song={song}&revision=1").body()
     # The conductor title embeds the revision. All performance bytes must match.
     assert baseline.replace(b"(rev 0)", b"(rev 1)", 1) == new_midi
     assert len(get_project(page)["edits"]["annotations"]) == 5
@@ -90,7 +91,7 @@ def verify_reopen(browser, url, work, evidence):
         page.locator(f'[data-track="{name}"]').click()
         page.wait_for_function(
             """name => { const a = document.querySelector('audio');
-            return a.currentSrc.endsWith(name) && !a.paused && a.playbackRate === 0.75; }""",
+            return new URL(a.currentSrc).pathname.endsWith(name) && !a.paused && a.playbackRate === 0.75; }""",
             arg={"drums": "/drums.wav", "backing": "/drumless.wav"}[name],
         )
         expect(page.locator("#now-lyric")).to_have_text("重复提示")

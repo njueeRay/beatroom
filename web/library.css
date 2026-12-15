@@ -100,6 +100,7 @@
 .import-note svg { margin-top: 1px; }
 .import-feedback { display: flex; gap: 5px; align-items: start; }
 #import-status { overflow-wrap: anywhere; line-height: 1.6; color: var(--soft); flex: 1; min-width: 0; }
+#import-matches { width: 100%; min-width: 0; min-height: 44px; margin-top: 8px; font: inherit; }
 #import-form #forget-job { display: grid; place-items: center; margin-top: 10px; width: 44px; height: 44px; padding: 0; border: 0; color: var(--soft); flex: none; }
 #import-form #forget-job:hover { background: var(--accent-light); color: var(--accent); }
 #import-status:not(:empty) { margin-top: 14px; }
@@ -174,7 +175,8 @@
 #diagnostics summary { padding-block: 12px; cursor: pointer; color: var(--soft); font-size: .875rem; }
 #diagnostics[data-ready=true] summary { color: #176256; }
 #diagnostics[data-ready=false] summary, #engine-checks [data-ok=false] strong { color: #a74325; }
-#engine-hint { margin: 0 0 14px; order: 2; }
+#diagnostics[data-ready=false] {order:-2;margin-top:0;border-top:0}
+#engine-hint { margin: 0 0 14px; order:-1; line-height:1.65; }
 #engine-checks { margin: 0; padding: 0; list-style: none; }
 #engine-checks li { margin-block: 10px; }
 #engine-checks strong { display: block; color: var(--ink); }

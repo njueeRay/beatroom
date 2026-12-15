@@ -15,6 +15,12 @@
   const status = byId('import-status');
   const reconnect = byId('check-job');
   const open = byId('import-open');
+  const matches = byId('import-matches');
+  matches.onchange = () => {
+    open.hidden = !matches.value;
+    if (matches.value) open.href = urlFor(matches.value);
+    else open.removeAttribute('href');
+  };
   const dismiss = byId('forget-job');
   const cancel = byId('cancel-job');
   const dialog = byId('song-dialog');
@@ -296,6 +302,8 @@
 
   function updateSubmit() {
     pick.disabled = !diagnostics;
+    const label = matchMedia('(pointer: coarse)').matches ? '添加歌曲' : '把歌曲拖到这里';
+    byId('pick-label').textContent = selected?.name || (diagnostics?.ready === false ? '选择原文件，查找已有歌曲' : label);
     submit.disabled = busy || !selected || !diagnostics;
     submit.hidden = busy || !selected;
     submit.textContent = !diagnostics ? '等待本机检查' : !diagnostics.ready ? '匹配已导入歌曲' :
@@ -318,10 +326,10 @@
       diagnostics = await api('/api/diagnostics');
       const {ready, checks: rows} = diagnostics;
       panel.dataset.ready = String(ready);
-      state.textContent = ready ? '本机分析已就绪' : '本机分析未就绪 · 查看原因';
+      state.textContent = ready ? '本机分析已就绪' : '本机分析未就绪 · 查看配置缺项';
       const missing = rows.filter(check => check.required && !check.ok).map(check => check.label);
       hint.textContent = (missing.length ? '需检查 ' + missing.length + ' 项。' : '') +
-        '可选择原文件，匹配已导入的歌曲。分析新歌需先配齐上方列出的组件。';
+        '可直接练示范曲和基本功，或选择原文件匹配已导入的歌曲。分析新歌需先配齐上方列出的组件。';
       hint.hidden = ready;
       for (const check of rows) {
         const li = document.createElement('li');
@@ -346,6 +354,15 @@
 
   function syncCompletion() {
     if (phase !== 'done') return;
+    if (!matches.hidden) {
+      for (const option of Array.from(matches.options)) {
+        const item = songs.find(row => row.projectId === option.value);
+        if (item?.trashedAt) option.remove();
+      }
+      if (matches.options.length <= 1) { acknowledge(); show(null); }
+      else matches.onchange();
+      return;
+    }
     const song = songs.find(item => item.projectId === open.dataset.project);
     if (song?.trashedAt) {
       acknowledge();
@@ -382,11 +399,13 @@
     cancel.disabled = cancelling;
     cancel.textContent = cancelling ? '正在取消…' : '取消本次分析';
     updateSubmit();
-    byId('pick-label').textContent = selected?.name || (matchMedia('(pointer: coarse)').matches ? '添加歌曲' : '把歌曲拖到这里');
+
     byId('pick-help').textContent = selected ? size(selected.size) : 'MP3 或 WAV · 最大 300 MiB';
     byId('pick-action').textContent = selected ? '更换文件' : '选择文件';
     reconnect.hidden = true;
     open.hidden = phase !== 'done';
+    matches.hidden = true;
+    matches.replaceChildren();
     if (busy) {
       byId('job-title').textContent = job.name;
       const index = Math.max(0, steps.findIndex(step => step.dataset.stage === phase));
@@ -399,6 +418,17 @@
         ? '已有任务，完成后请重新选择文件。' + phases[phase] : phases[phase];
       if (status.textContent !== message) status.textContent = message;
     } else if (phase === 'done') {
+      if (job.matches?.length) {
+        matches.hidden = false;
+        matches.add(new Option('选择一份谱面…', ''));
+        for (const item of job.matches) {
+          const label = item.original ? '原工程' : item.exact ? '音轨一致' : '可能匹配 · 原件未核实';
+          matches.add(new Option(item.title + ' · ' + label + ' · ' + item.projectId.slice(0, 6), item.projectId));
+        }
+        status.textContent = '找到 ' + job.matches.length + ' 份候选谱面，修订各自保留。请核对后打开。';
+        syncCompletion();
+        return;
+      }
       open.href = urlFor(job.projectId);
       open.dataset.project = job.projectId;
       open.dataset.reused = String(Boolean(job.reused));

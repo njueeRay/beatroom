@@ -13,11 +13,14 @@ function createRounds() {
   let click = false;
   let clickVolume = .45;
   let clickVersion = 0;
+  let pendingClick = false;
+  let advanced = false;
 
   function monitor() { return {click, clickVolume}; }
 
   async function setClick(value) {
-    if (value === click) return;
+    if (value === click && !pendingClick) return;
+    pendingClick = false;
     const version = ++clickVersion;
     click = value;
     sync();
@@ -31,12 +34,19 @@ function createRounds() {
     }
   }
 
-  function applyMonitor(obj) {
+  function activateClick() {
+    if (pendingClick) setClick(true);
+  }
+
+  function applyMonitor(obj, defer = false) {
     if (Number.isFinite(obj.clickVolume) && obj.clickVolume >= 0 && obj.clickVolume <= 1) {
       clickVolume = obj.clickVolume;
       drumOverlay.setClickVolume(clickVolume);
     }
-    if (typeof obj.click === 'boolean') setClick(obj.click);
+    if (defer && obj.click === true) {
+      // Wait for a play gesture when coming back from the drill library.
+      pendingClick = click = true;
+    } else if (typeof obj.click === 'boolean') setClick(obj.click);
     sync();
   }
 
@@ -100,13 +110,15 @@ function createRounds() {
 
   function seek(time) {
     if (audition && Math.abs(audition.start - time) > GUARD) audition = null;
+    advanced = false;
     if (session) eligible = Math.abs(session.range.start - time) <= GUARD;
   }
 
   function trackChanged() {
     coach.count.cancel();
     eligible = false;
-    audition = null;
+    // Listening once is tied to the selection, not the selected recording.
+    // A different interval or a manual jump still cancels it in sync/seek.
   }
 
   function begin() {
@@ -129,9 +141,11 @@ function createRounds() {
     coach.exitLesson();
     coach.stopAudio();
     audition = null;
-    const {start, end} = selectedLoop();
+    const range = selectedLoop();
+    if (!allowLoop(range)) return;
+    const {start, end} = range;
     session = {
-      before: {time: timeNow(), speed: speed.value, track, loop, exactLoop, range: {start, end}, settings: coach.snapshot()},
+      before: {time: timeNow(), speed: speed.value, track, loop, exactLoop, range: loopBounds(range), settings: coach.snapshot()},
       range: {start, end}, rate, target, mode: get('rounds-mode').value,
       step: get('rounds-step').valueAsNumber, each: get('rounds-each').valueAsNumber,
       completed: 0, inGear: 0,
@@ -164,7 +178,7 @@ function createRounds() {
       return true;
     }
     if (!session) return false;
-    if (eligible) {
+    if (eligible && advanced && !audio.seeking && audio.currentTime >= session.range.end - GUARD) {
       session.completed++;
       session.inGear++;
       if (session.mode === 'auto' && session.inGear >= session.each && session.rate < session.target) {
@@ -179,7 +193,7 @@ function createRounds() {
   }
 
   function listen(start, end) {
-    if (play.disabled || !validRange({start,end})) return;
+    if (play.disabled || !validRange({start,end}) || !allowLoop({start,end})) return;
     exit();
     coach.exitLesson();
     coach.stopAudio();
@@ -199,6 +213,7 @@ function createRounds() {
   function cue(mode) {
     coach.exitLesson();
     coach.stopAudio();
+    if (mode !== 'read' && !allowLoop()) return;
     const listen = mode === 'listen';
     const review = mode === 'review';
     if (mode !== 'read') {
@@ -295,11 +310,18 @@ function createRounds() {
       button.onclick = () => cue(mode);
     }
     get('rounds-start').disabled = play.disabled;
+    audio.addEventListener('seeking', () => {
+      advanced = false;
+      if (session && Math.abs(audio.currentTime - session.range.start) > GUARD) eligible = false;
+    });
     audio.addEventListener('pause', () => {
       if (!audio.ended && audio.paused && session && timeNow() > session.range.start + GUARD) eligible = false;
     });
     sync();
   }
 
-  return {init, sync, seek, trackChanged, wrap, listen, exit, practiceState, monitor, applyMonitor};
+  function progress(time) {
+    if (session && eligible && time > session.range.start + GUARD && time < session.range.end - GUARD) advanced = true;
+  }
+  return {init, sync, seek, progress, trackChanged, wrap, listen, exit, practiceState, monitor, applyMonitor, activateClick};
 }

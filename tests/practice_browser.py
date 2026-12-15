@@ -58,7 +58,7 @@ def verify(page, url, output, evidence):
     assert response and response.ok
     expect(page.locator("body[data-state=ready]")).to_have_count(1, timeout=20000)
     expect(page.locator("#project-title")).to_have_text("Sax, Rock, and Roll")
-    project = page.request.get("/api/project")
+    project = page.request.get("/api/project" + page.evaluate("songQuery"))
     assert project.ok, project.status
     bars = [bar for bar in project.json()["timeline"]["bars"] if bar["number"] > 0]
     assert len(bars) >= 3
@@ -175,7 +175,7 @@ def verify(page, url, output, evidence):
     page.screenshot(path=str(output / "practice.png"), full_page=True)
     page.locator("#view-toggle").click()
     expect(page.locator("#view-toggle")).to_have_attribute("aria-pressed", "true")
-    assert third.locator(".grid .row-name").all_inner_texts() == ["踩镲", "军鼓", "底鼓"]
+    assert third.locator(".grid .row-name").all_inner_texts() == ["镲", "踩镲", "通鼓", "军鼓", "底鼓"]
     assert third.locator(".grid .beat").count() == len(third_bar["beats"])
     third.locator(".bar-name").click(force=True)
     beat_position(page, third_id, beat_index(third))

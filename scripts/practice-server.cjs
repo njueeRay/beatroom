@@ -46,6 +46,9 @@ function getProject(projectId) {
   const editFile = path.join(customEditDir ? path.join(customEditDir, projectId) : projectDir, 'edits.json');
   const readJson = name => JSON.parse(fs.readFileSync(path.join(projectDir, name), 'utf8').replace(/^\uFEFF/, ''));
   const project = readJson('project.json');
+  if (project.projectId !== projectId || !fs.lstatSync(projectDir).isDirectory()) {
+    throw new EditError(409, '歌曲编号和曲库目录不一致。');
+  }
   const title = catalog.title(projectId, projectId === sampleId ? 'Sax, Rock, and Roll' : path.parse(project.sourceName).name);
   return {projectId, projectDir, editFile, readJson, project, title, artist: projectId === sampleId ? 'Kevin MacLeod' : ''};
 }
@@ -64,7 +67,7 @@ function sendJson(res, status, json) {
 function sendFile(req, res, file, mime, seekable = false) {
   let size;
   try {
-    const stat = fs.statSync(file);
+    const stat = fs.lstatSync(file);
     if (!stat.isFile()) throw new Error();
     size = stat.size;
   } catch {
@@ -190,6 +193,13 @@ async function handleRequest(req, res) {
     return sendJson(res, 405, {error: '这个地址不支持该请求方式。'});
   }
   if (privateRoute) {
+    // The project descriptor is also a legacy startup probe. Everything
+    // else (including old audio, export and history links) must pin a song.
+    const probe = url === '/api/project' && ['GET', 'HEAD'].includes(req.method);
+    if (!query.has('song') && !probe) {
+      req.resume();
+      return sendJson(res, 400, {error: '缺少歌曲编号，未写入任何歌曲。请从曲库重新打开并核对草稿。'});
+    }
     const projectId = query.get('song') ?? defaultProjectId;
     if (query.getAll('song').length > 1 || !projectIdPattern.test(projectId)) {
       req.resume();
@@ -205,13 +215,25 @@ async function handleRequest(req, res) {
       req.resume();
       return sendJson(res, error.code === 'ENOENT' ? 404 : 500, {error: '无法读取这个歌曲项目。'});
     }
-    return handleProject(req, res, url, query, context);
+    try { return await handleProject(req, res, url, query, context); }
+    catch (error) {
+      if (error instanceof EditError) return sendJson(res, error.status, {error:error.message});
+      throw error;
+    }
   }
   if (req.method !== 'GET' && req.method !== 'HEAD') return sendJson(res, 405, {error: '这个地址不支持该请求方式。'});
   const index = url === '/' || url === '/index.html';
   const home = index && !query.has('song') && !query.has('print') &&
     (query.has('home') || query.has('demo') || !explicitProject || catalog.isTrashed(defaultProjectId) ||
      !fs.existsSync(path.join(root, 'data', defaultProjectId, 'project.json')));
+  if (index && query.has('print') && !query.has('song')) {
+    return sendJson(res, 400, {error:'打印链接缺少歌曲编号，请在歌曲页面重新打开。'});
+  }
+  if (index && !home && !query.has('song')) {
+    query.set('song', defaultProjectId);
+    res.writeHead(302, {'Location': '/?' + query.toString(), 'Cache-Control':'no-store'});
+    return res.end();
+  }
   const filename = home ? 'start.html' : index ? 'index.html' : url.slice(1);
   const mime = webTypes[path.extname(filename)];
   if (mime && /^[a-z0-9._-]+$/i.test(filename)) {
@@ -231,6 +253,12 @@ async function handleProject(req, res, url, query, context) {
   if (req.method === 'PUT' && url === '/api/edits') {
     try {
       const request = await readEditRequest(req, expectedHost);
+      // Preserve older clients that already pin the query. New clients also
+      // echo the loaded ID so a mixed-up request cannot target a second song.
+      if ((request?.projectId !== undefined && request.projectId !== projectId) ||
+          catalog.isTrashed(projectId) || readJson('project.json').projectId !== projectId) {
+        throw new EditError(409, '当前歌曲已变更或已移入回收区。请核对曲库后重开。');
+      }
       return sendJson(res, 200, saveEdits(editFile, request, readJson('timeline.json')));
     } catch (error) {
       req.resume();
@@ -250,7 +278,10 @@ async function handleProject(req, res, url, query, context) {
   if (exportMatch) return exportScore(req, res, exportMatch[1], query, context);
   const backupMatch = /^\/api\/revisions\/([1-9]\d{0,15})\.json$/.exec(url);
   if (backupMatch) {
-    return sendFile(req, res, backupPath(editFile, backupMatch[1]), 'application/json; charset=utf-8');
+    const file = backupPath(editFile, backupMatch[1]);
+    const dir = fs.lstatSync(path.dirname(file), {throwIfNoEntry: false});
+    if (!dir?.isDirectory()) return sendJson(res, 404, {error:'未找到修订目录。'});
+    return sendFile(req, res, file, 'application/json; charset=utf-8');
   }
   if (url === '/api/waveform') {
     try {
@@ -270,14 +301,18 @@ async function handleProject(req, res, url, query, context) {
   if (url === '/api/project') {
     try {
       const timeline = readJson('timeline.json');
-      let edits;
+      let edits = null;
+      let recoveryRequired = false;
       try {
         edits = loadEdits(editFile, timeline);
       } catch (error) {
-        console.error('读取修订失败', error);
-        return sendJson(res, 500, {error: '无法读取已保存的修订，请检查本地修订文件。'});
+        if (error.recoveryRequired) recoveryRequired = true;
+        else {
+          console.error('读取修订失败', error);
+          return sendJson(res, 500, {error: '无法读取已保存的修订，请检查本地修订文件。'});
+        }
       }
-      const suffix = query.has('song') ? `?song=${projectId}` : '';
+      const suffix = `?song=${projectId}`;
       const tracks = {original: `/audio/input.wav${suffix}`, drums: `/audio/drums.wav${suffix}`, backing: `/audio/drumless.wav${suffix}`};
       await Promise.all(Object.entries(tracks).map(async ([key, src]) => {
         const file = path.join(projectDir, path.basename(src.split('?')[0]));
@@ -294,7 +329,7 @@ async function handleProject(req, res, url, query, context) {
       return sendJson(res, 200, {
         title, artist, demo: project.demo === true,
         projectId, durationSeconds: project.durationSeconds, estimatedBpm: project.estimatedBpm,
-        timeline, events: readJson('events.json').events, tracks, edits,
+        timeline, events: readJson('events.json').events, tracks, edits, recoveryRequired,
         annotationSchemaVersion: 1, reviewSchemaVersion: 1, stickingSchemaVersion: 1,
         previousRevision: edits?.revision > 1 && fs.existsSync(backupPath(editFile, edits.revision - 1)) ? edits.revision - 1 : null,
       });
