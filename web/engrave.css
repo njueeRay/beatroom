@@ -115,7 +115,7 @@ body.paper #score .phrase-bracket strong {
   transform:translateX(-50%);
   bottom:calc(100% + clamp(5px,2cqh,14px));
   border-radius:.27em;
-  background:var(--orange);
+  background:#be3c08;
   color:white;
   padding:.19em .6em;
   font-size:var(--size);

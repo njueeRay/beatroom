@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light">
-  <title>我的曲库 · 架子鼓练习室</title>
+  <title>我的曲库 · Beatroom</title>
   <link rel="stylesheet" href="/styles.css">
   <link rel="stylesheet" href="/workspace.css">
   <link rel="stylesheet" href="/cover.css">
@@ -17,10 +17,10 @@
   <main class="shell collection">
     <section class="shelf" aria-labelledby="library-heading">
       <header class="shelf-tools">
-        <h1 id="library-heading">我的曲库 <span id="song-count"></span></h1>
+        <h1 id="library-heading">我的曲库 <span id="song-count" aria-live="polite"></span></h1>
         <label class="song-search">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.8"/><path d="m16 16 5 5"/></svg>
-          <input id="library-search" aria-label="搜索歌曲" type="search" placeholder="搜索歌曲" autocomplete="off">
+          <input id="library-search" aria-label="搜索歌曲" aria-controls="library-items" type="search" placeholder="按歌名搜索" autocomplete="off">
         </label>
       </header>
       <div class="shelf-filters" role="group" aria-label="筛选曲库">
@@ -30,7 +30,7 @@
         <button type="button" data-filter="trash" aria-pressed="false">回收区</button>
       </div>
       <p id="library-result" role="status"></p>
-      <div class="collection-card">
+      <div class="shelf-body">
         <div class="song-layout shelf-labels" aria-hidden="true" hidden>
           <span>歌曲</span><span>时长</span><span>速度</span>
         </div>
@@ -42,7 +42,7 @@
       </div>
       <div class="shelf-footer">
         <span id="library-space"></span>
-        <a href="/transfer.html" data-icon="export">备份与迁移</a>
+        <a href="/transfer.html" data-icon="export">备份与恢复</a>
       </div>
       <template id="song-template">
         <div class="song-item">
@@ -104,9 +104,10 @@
         <p id="song-result" role="status"></p>
       </dialog>
     </section>
-    <section id="import" aria-labelledby="import-heading">
+    <section id="import" tabindex="-1" aria-labelledby="import-heading">
       <h2 id="import-heading">导入新歌 <button id="open-demo" type="button" data-icon="play">试练示范曲</button></h2>
-      <form id="import-form" class="collection-card">
+      <p id="demo-error" role="status"></p>
+      <form id="import-form">
         <details id="diagnostics">
           <summary><span id="engine-state" role="status">正在检查本机环境…</span></summary>
           <ul id="engine-checks"></ul>
@@ -114,11 +115,11 @@
         </details>
         <p id="engine-hint" hidden></p>
         <input id="import-file" type="file" accept=".wav,.mp3,audio/wav,audio/mpeg" aria-label="选择歌曲文件" hidden>
-        <button class="drop-track" type="button" id="pick-song" disabled>
+        <button class="drop-track" type="button" id="pick-song" aria-describedby="engine-hint" disabled>
           <svg class="track-art" viewBox="0 0 96 76" aria-hidden="true">
-            <path d="m12 31 30-17h11l6 7 18-2q8-1 9 7l4 33-68 5z" fill="#b6acf8" transform="rotate(6 50 42)"/>
-            <rect x="24" y="7" width="48" height="53" rx="7" fill="#fff" stroke="#c9c2fd" stroke-width="1.5" transform="rotate(-9 48 34)"/>
-            <path d="M13 29q0-7 7-7h16q4 0 7 4l3 4h31q7 0 6 7l-3 23q-1 7-8 7H23q-7 0-8-7z" fill="#7868e5"/>
+            <path d="m12 31 30-17h11l6 7 18-2q8-1 9 7l4 33-68 5z" fill="#ffc18a" transform="rotate(6 50 42)"/>
+            <rect x="24" y="7" width="48" height="53" rx="7" fill="#fffcf6" stroke="#20232c" stroke-width="1.5" transform="rotate(-9 48 34)"/>
+            <path d="M13 29q0-7 7-7h16q4 0 7 4l3 4h31q7 0 6 7l-3 23q-1 7-8 7H23q-7 0-8-7z" fill="#ed510d" stroke="#20232c" stroke-width="1.6"/>
             <path d="M34 47v5m6-9v13m6-18v23m6-17v11m6-14v17m6-11v5" stroke="white" stroke-width="3" stroke-linecap="round"/>
           </svg>
           <strong id="pick-label">把歌曲拖到这里</strong>

@@ -191,6 +191,7 @@ body.paper .song-playback #play {
 body.paper .song-playback #play:hover:enabled {background: var(--rust);color: white}
 body.paper #play .ui-icon {width: calc(var(--key) * .51);height: calc(var(--key) * .51)}
 body.paper #play [data-icon=play] {margin-left: 3%}
+body.paper .transport .speed {font-size: 15px}
 body.paper .transport .speed .ui-icon {display: none}
 body.paper .transport #speed,
 body.paper .transport .sources {
@@ -285,6 +286,6 @@ body.paper .sources [data-track][aria-pressed="true"] {background: var(--ink);co
   body.paper #deck-restart {display: flex;flex-flow: column;align-items: start;font-size: 14px}
   body.paper #deck-restart .ui-icon {display: none}
   body.paper #deck-restart span {line-height: 1.15}
-  body.paper .transport #speed {width: 4.9em}
+  body.paper .transport #speed {width: 80px;font-size: 15px}
   body.paper .sources [data-track] {font-size: 13px}
 }

@@ -15,7 +15,7 @@
 <body>
   <header id="studio-nav" data-page="transfer"></header>
   <main class="shell move">
-    <a class="back" href="/library.html">← 返回曲库</a>
+    <a class="back" href="/library.html" data-icon="arrow">返回曲库</a>
     <header class="heading">
       <h1>备份与恢复</h1>
       <div class="switch" role="group" aria-label="操作">
@@ -37,7 +37,8 @@
           <span><strong>轻量练习资料</strong><small>不含音轨。恢复时需从曲库关联完全相同的三条音轨。</small></span>
         </label>
       </fieldset>
-      <p>两种方式都保留已保存的谱面、历史修订、歌词、笔记、手法、待核点和收藏状态。</p>
+      <p>两种备份都含已保存的鼓谱、历史修订、歌词、笔记、手法、待核点和收藏状态。</p>
+      <p>未保存的修改、模型和已导出的 PDF 等文件不会随包迁移。</p>
       <label class="check"><input id="personal" type="checkbox" checked>附上此浏览器的段落、难点、背谱记录、练习进度、书签和偏好</label>
       <p id="current"></p>
       <div class="actions">
@@ -48,14 +49,20 @@
       <label class="picker" id="picker">
         <input id="file" type="file" accept=".beatroom" aria-label="选择备份文件">
         <svg aria-hidden="true" width="50" height="50" viewBox="0 0 50 50" fill="none">
-          <circle cx="25" cy="25" r="24" fill="#eceaff"/>
-          <g stroke="#6555df" stroke-width="2" stroke-linejoin="round" stroke-linecap="round">
+          <circle cx="25" cy="25" r="24" fill="#ffe3cc"/>
+          <g stroke="#b53708" stroke-width="2" stroke-linejoin="round" stroke-linecap="round">
             <path d="M25 31V14M18 21l7-7 7 7M14 28v6a2 2 0 0 0 2 2h18a2 2 0 0 0 2-2v-6"/>
           </g>
         </svg>
         <strong id="filename">选择或拖入 .beatroom 备份</strong>
         <small>先校验并预览，确认后恢复为新副本。</small>
       </label>
+      <details id="migration">
+        <summary>从旧版或另一台电脑迁入</summary>
+        <p>换电脑时，先在原机「备份歌曲」中下载整曲备份。轻量备份仅适合两台电脑已有完全相同的原曲、鼓轨与伴奏。</p>
+        <p>旧版没有备份按钮时，按软件包内 docs/transfer.md 的步骤导出歌曲。在原来的浏览器和地址打开旧版进度导出页，保存 JSON。</p>
+        <p>先在此选择 .beatroom 文件，预览时可附加同一首歌的旧版 JSON。确认恢复后会建立独立副本。</p>
+      </details>
       <div id="preview" hidden>
         <h2 id="title"></h2>
         <p id="summary"></p>
@@ -66,7 +73,7 @@
         </label>
         <details>
           <summary>附加旧浏览器导出的进度文件</summary>
-          <p>选择同一首歌的 JSON。它提供的进度和偏好将优先用于新副本。</p>
+          <p>选择同一首歌的 JSON。它提供的进度优先用于新副本。符干偏好需另行勾选。</p>
           <label>进度文件<input id="legacy" type="file" accept=".json,application/json"></label>
           <button id="remove" hidden>取消附加</button>
         </details>

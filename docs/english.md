@@ -2,7 +2,7 @@
 
 [中文](../README.md) · [Listen to Night Ride](media/night-ride.mp3) · [Practice walkthrough](practice.md)
 
-Beatroom lets you loop a difficult transition, hear the drum part, then play with the backing track. The interface is in Chinese. This is a source preview with no project license selected.
+Beatroom lets you loop a difficult transition, hear the drum part, then play with the backing track. The interface is in Chinese. The project uses the [Apache License 2.0](../LICENSE). See [credits](attribution.md) for third-party components.
 
 ## Try it without a model
 
@@ -22,6 +22,10 @@ Click **练习** again to hide the tools. The numbered buttons below the score j
 The shortcut **试练过门** only appears in the demo when no loop is active and bars 4 and 5 both have four beats. On any song, select a bar and choose **练习** → **选段保存** → **过门接首拍** to practice the transition. Use **曲库** to return to the library. Press Ctrl+C in the terminal to stop the server.
 
 ![Two highlighted beats in the local demo](media/practice.png)
+
+## Find a drill
+
+Choose **基本功** (Drills) to browse 63 exercises by category or practice problem. Search for “PAS #16” or “加花 通鼓” (tom fills). Follow the hand and foot prompts. **单鼓试听** previews one sound and stops the exercise. **回到原曲** takes you back to your song. The practice and score panels sit beside the score on wide screens and below it on narrow screens. Press Esc to close them.
 
 ## Play from memory
 

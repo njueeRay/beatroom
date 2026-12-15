@@ -27,7 +27,8 @@ body.paper {
 .paper .room-brand {font-size:clamp(24px,2.55vw,39px);letter-spacing:-.052em}
 .paper .room-brand img {width:1.3em;height:auto;filter:grayscale(1) sepia(.9) saturate(7) hue-rotate(332deg) brightness(1.29)}
 .paper .room-bar nav {color:var(--ink);font-size:clamp(15px,1.56vw,24px);font-weight:600;gap:1.3em}
-.paper #library-link {order:-1;padding-left:1.35em;border-left:1px solid;height:1.25em;min-height:24px}
+.paper .room-bar :is(.room-brand,nav a) {min-height:44px;min-width:44px}
+.paper #library-link {order:-1;padding-left:1.35em;border-left:1px solid;height:1.25em;min-height:44px}
 .paper #library-link svg {transform:rotate(180deg);width:1.1em;height:auto}
 .paper :is(#drill-song-link,#nav-import),.paper #drills-link .ui-icon {display:none}
 .paper #drills-link {color:var(--soft);font-size:.85em}
@@ -62,7 +63,7 @@ body.paper {
 }
 .paper #demo-subtitle {
   font:italic 500 min(3.58vw,5dvh,54px)/1 Georgia,"Times New Roman",serif;
-  color:var(--orange);letter-spacing:-.05em;white-space:nowrap;margin-right:1.2vw;
+  color:#be3c08;letter-spacing:-.05em;white-space:nowrap;margin-right:1.2vw;
 }
 .paper #meter-now {
   font-size:min(2.7vw,4.4dvh,42px);line-height:1;
@@ -91,7 +92,8 @@ body.paper #workspace .music {
 .paper .view-switch button[aria-pressed=true],.paper .sheet-tools #try-fill {
   font-weight:650;color:var(--rust);background:var(--accent-light);
 }
-.paper .sheet-tools #try-fill {width:auto;padding:0 12px;order:0;height:32px}
+.paper .sheet-tools #try-fill {width:auto;padding:0 12px;order:0;height:44px}
+.paper .sheet-tools :is(button,summary) {min-height:44px;min-width:44px}
 .paper .sheet-tools #position {order:-1}
 .paper .sheet-tools :is(summary,button):hover {color:var(--rust);background:#f4ebdc}
 .paper .pop-card {z-index:25}
@@ -100,73 +102,264 @@ body.paper #workspace .music {
 .paper.focused :is(#practice-drawer,#notation-drawer) {display:none}
 .paper.focused .studio {padding:0}
 .paper.focused .sheet-tools #focus {color:var(--rust);background:var(--accent-light)}
-.paper:is([data-tools=practice],[data-tools=notation]) {--title-height:0px}
+/* Tool panes sit beside the same scrolling sheet. A narrow viewport gives
+   the sheet the first row and moves the tool body above the transport. */
+.paper:not(.focused):is([data-tools=practice],[data-tools=notation]) .studio {
+  display:grid;
+  grid-template-columns:minmax(0,1fr) clamp(384px,34vw,470px);
+  grid-template-rows:minmax(0,1fr);
+  gap:clamp(16px,2vw,32px);
+  align-items:stretch;
+}
 .paper:is([data-tools=practice],[data-tools=notation]) .project {display:none}
 .paper .paper-drawer {
+  display:grid;
+  grid-template-rows:auto minmax(0,1fr);
+  grid-column:2;
+  grid-row:1;
+  min-height:0;
+  min-width:0;
+  padding-left:clamp(12px,1.4vw,22px);
+  border-left:1px solid var(--line);
+  line-height:1.5;
+  overflow-wrap:anywhere;
+}
+.paper .paper-drawer .tool-scroll {
+  min-width:0;
+  padding:12px 4px 24px;
+  overflow:auto;
+  overscroll-behavior:contain;
+  scrollbar-width:thin;
+  scroll-padding-block:12px;
+}
+.paper .paper-drawer :is(.tool-scroll,.edit-matrix-wrap,.annotation-list,#line-list) {
+  scrollbar-color:#ab9c88 transparent;
+  scrollbar-width:thin;
+}
+.paper .paper-drawer :is(.song-tools,.workshop-bar) {
+  display:flex;gap:0;align-items:stretch;margin:0;padding:0;
   border-bottom:1px solid var(--line);
-  max-height:min(45dvh,calc(100dvh - var(--deck-height) - var(--nav-height) - 225px));
-  min-height:0;overflow:auto;overscroll-behavior:contain;
-  scrollbar-color:#b6ab9b transparent;scrollbar-width:thin;
 }
-.paper #practice-drawer {
-  display:grid;grid-template-columns:minmax(0,1fr) minmax(304px,26%);
-  grid-template-rows:auto auto 1fr;gap:0 14px;padding-block:10px;align-items:start;
+.paper .paper-drawer :is(.song-tools,.workshop-bar)>button,
+.paper .paper-drawer .song-tools #exports summary {
+  border:none;border-radius:0;
+  color:var(--soft);background:none;
+  padding:0 4px;gap:4px;min-height:54px;
+  flex:1;height:auto;font-size:14px;font-weight:600;
 }
-.paper #workshop {background:none;border:0;border-radius:0;min-width:0;margin:0}
-.paper .workshop-bar {flex-wrap:wrap;padding:0 0 6px;gap:4px}
-.paper .workshop-bar button {padding:0 12px;color:var(--ink)}
-.paper #workshop-range {margin:0 6px 0 auto}
-.paper #practice-rail {display:flex;grid-column:2;grid-row:1/4;height:auto;gap:10px}
-.paper #practice-rail>section {box-shadow:none;border-radius:10px;padding:10px;min-width:0}
-.paper #practice-rail .lyric-box {height:auto;min-height:120px}
-.paper #line-list {flex:none;max-height:170px;min-height:56px}
-.paper .music-foot {flex-wrap:wrap;gap:10px;padding:12px 0 6px}
-.paper .score-note {position:static;margin:0;color:var(--soft)}
-.paper .song-tools {
-  display:flex;flex-wrap:wrap;gap:6px;width:100%;align-items:center;
-  position:sticky;top:0;z-index:5;padding:9px 0;background:var(--paper)
+.paper .paper-drawer :is(.song-tools,.workshop-bar)>button[aria-expanded=true],
+.paper .paper-drawer .song-tools #exports[open] summary {
+  color:var(--rust);box-shadow:inset 0 -3px var(--orange);
 }
-.paper .song-tools .edit-summary {position:static;margin-right:auto;background:none}
-.paper .tool-panels {margin:0 0 10px}
-.paper .tool-panels:has(>section:not([hidden])) {margin-top:0}
+.paper .paper-drawer :is(.song-tools,.workshop-bar)>button:hover,
+.paper .paper-drawer .song-tools #exports summary:hover {
+  color:var(--rust);background:#f8efdf;
+}
+.paper .paper-drawer :is(.song-tools,.workshop-bar) .ui-icon {color:inherit;width:16px}
+.paper .song-tools #exports {margin:0}
+.paper .song-tools #exports summary {min-width:58px}
 .paper .song-tools #exports .pop-card {
-  position:fixed;right:calc((100vw - var(--sheet-width)) / 2);
-  top:calc(var(--nav-height) + 58px);
+  position:absolute;top:calc(100% + 2px);right:0;
+  max-height:calc(100dvh - var(--deck-height) - var(--nav-height) - 64px);
+  overscroll-behavior:contain;
 }
-.paper .paper-drawer button[aria-expanded=true],
-.paper .paper-drawer button[aria-pressed=true]:not([data-slot]),
+.paper .song-tools .edit-summary {
+  position:absolute;overflow:hidden;clip-path:inset(50%);width:1px;height:1px;
+}
+.paper .pop-card {background:#fffdf8;box-shadow:0 12px 28px #4f2d151e}
+.paper .pop-card :is(label,button,select){min-height:44px}
+.paper .pop-card :is(.annotation-visibility,#kit-list){row-gap:0}
+.paper .pop-card h3 {margin-bottom:4px}
+.paper #practice-drawer .tool-scroll :is(button,select,summary,input:not([type=checkbox])),
+.paper #notation-drawer .tool-scroll :is(button,select,summary,input:not([type=checkbox])) {
+  min-height:44px;
+  max-width:100%;
+  font-size:14px;
+}
+.paper .paper-drawer select {text-overflow:ellipsis}
+.paper .paper-drawer :is(button,input,select):focus-visible {outline-offset:-2px}
+.paper :where(.tool-scroll) :where(button,select,input:not([type=checkbox],[type=range])) {background:#fffdf8}
+.paper .tool-scroll button.play:disabled {opacity:1;color:#685948;background:#ebe4d6;border-color:#d5cfc0}
+.paper .tool-scroll button.play:hover:enabled {background:#982d07;color:white}
+.paper .paper-drawer .tool-scroll button:not(.play,[aria-pressed=true],[aria-expanded=true],[data-slot]):enabled:hover {
+  background:#feebd6;color:var(--rust);border-color:#d8b49a;
+}
+.paper .tool-scroll button[aria-expanded=true],
+.paper .tool-scroll button[aria-pressed=true]:not([data-slot]),
 .paper #practice-rail :is(#song-entry,#count-in[aria-pressed=true]),
 .paper #line-list button[aria-current=true] {color:var(--rust);background:var(--accent-light);border-color:#e9b796}
+.paper .tool-scroll button.play,.paper #practice-rail #loop-toggle[aria-pressed=true],.paper .tool-scroll #lesson-next {
+  color:white;background:var(--rust);border-color:var(--rust)
+}
 .paper :is(.play,#lesson-next):hover:not(:disabled) {background:#982d07}
-.paper #practice-rail #loop-toggle[aria-pressed=true] {color:white;background:var(--rust);border-color:var(--rust)}
 .paper #practice-rail #start-lesson,.paper #phrase-panel #phrase-fill {
   color:var(--rust);border:1px solid #e5c1a1;background:#ffebda
 }
-.paper #practice-rail #start-lesson:hover,.paper #phrase-panel #phrase-fill:hover {background:#ffdfbf}
-.paper #phrase-panel #phrase-replay {color:var(--rust)}
-.paper .studio .paper-drawer button:not(.play,[aria-pressed=true],[aria-expanded=true]):enabled:hover {
-  color:var(--rust);background:#ffefdf
+.paper #workshop {background:none;border:0;border-radius:0;min-width:0;margin:0}
+.paper #workshop-range {margin:0;display:block;color:var(--soft);font-size:13px;white-space:normal}
+.paper #workshop-range:has(+ #workshop > div:not([hidden])) {margin-bottom:10px}
+.paper #practice-drawer:has(#loop-guide:not([hidden])) #workshop-range {display:none}
+.paper #workshop :is(#phrase-panel,#patterns-panel,#layers-panel,#sections-panel,#rounds-panel,#recall-panel) {
+  padding:4px 0 14px
 }
-.paper .studio .paper-drawer .workshop-bar button {color:var(--ink)}
-.paper .studio #workshop button[aria-expanded=true] {color:var(--rust)}
+.paper #phrase-panel .phrase-editor {margin-top:8px}
+.paper #phrase-actions {gap:5px}
+.paper #phrase-panel #phrase-replay {color:var(--rust)}
+.paper #phrase-panel .phrase-step button {margin:0}
+.paper #phrase-panel :is(.phrase-step,.phrase-span,#phrase-actions,.phrase-end) {min-width:0}
+.paper #rounds-panel {grid-template-columns:minmax(0,1fr)}
+.paper #rounds-panel .rounds-mix {grid-template-columns:minmax(0,1fr);row-gap:2px}
+.paper #rounds-panel .rounds-row {gap:6px}
+.paper #rounds-panel :is(button,select) {flex:1;padding-inline:8px}
+.paper #rounds-panel #rounds-mode {flex-basis:100%}
+.paper #rounds-panel #rounds-start {flex-basis:100%}
+.paper #rounds-panel #rounds-progress {flex-basis:100%}
+.paper #rounds-panel #rounds-tip {margin-top:6px}
+.paper .memory-nav {gap:2px;padding:0;margin:0 0 12px}
+.paper .memory-nav button {padding:0 4px;flex:auto;font-size:13px}
+.paper #recall-panel .memory-nav button {padding:5px}
+.paper #recall-stage {background:var(--ink);color:var(--paper)}
+.paper #recall-stage :is(header,#recall-detail) {color:#f5e8d2}
+.paper #recall-stage footer button {min-height:44px}
+.paper #practice-rail {height:auto;display:flex;gap:0}
+.paper #practice-rail>section {
+  box-shadow:none;background:none;
+  border:0;border-top:1px solid var(--line);border-radius:0;
+  margin-top:12px;padding:12px 0 0;min-width:0
+}
+.paper #practice-rail .coach-box {display:block}
+.paper #practice-rail .loop-controls {margin-block:8px}
+.paper #practice-rail header button {padding-inline:8px}
+.paper #practice-rail .lyric-box {height:auto;min-height:0}
+.paper #line-list {max-height:205px;flex:none;margin:8px 0}
+.paper #line-list button {background:none;padding:8px}
+.paper #line-list time {color:var(--soft)}
+.paper #practice-rail .practice-bookmarks {overflow:visible}
+.paper .music-foot {flex-wrap:wrap;gap:10px;padding:12px 0 6px}
+.paper .score-note {position:static;margin:0;color:var(--soft)}
+.paper #loop-guide {
+  display:grid;gap:9px;padding:12px 14px;border-radius:10px;background:#f8ebd5;
+}
+.paper #loop-guide strong {font-size:15px}
+.paper #practice-drawer #loop-guide strong::before {
+  content:"选段";font-size:12px;color:var(--rust);margin-right:9px;
+}
+.paper #practice-drawer .tool-scroll :is(.phrase-step button:first-child,.phrase-step button:last-child) {font-size:21px}
+.paper #loop-guide>div {display:flex;gap:6px}
+.paper #loop-guide button {flex:auto;padding:0 3px;gap:5px;border-color:#d9c2a1;color:var(--ink)}
+.paper #loop-guide #loop-play {background:var(--ink);color:var(--paper);border-color:var(--ink)}
+.paper #loop-guide #loop-play:hover:enabled {background:var(--rust);color:white}
+.paper #loop-guide .ui-icon {width:16px}
+.paper #practice-drawer:has(#rounds-panel:not([hidden]), #rounds-status:not([hidden])) #loop-guide {display:none}
+/* Keep audition and edits adjacent to the same bar. Secondary actions
+   expand in this scroll context, never under the playback controls. */
+.paper .tool-panels {margin:0;gap:8px;grid-template-columns:minmax(0,1fr)}
+.paper .tool-panels:has(>section:not([hidden])) {margin-top:0}
+.paper .tool-panels > section,.paper .tool-panels > #revisions-panel {
+  padding:0;border:0;border-radius:0;min-width:0;background:none;
+}
+.paper .tool-panels > #revisions-panel {border-bottom:1px solid var(--line);padding-bottom:12px}
+.paper #revisions-panel .revision-line {gap:4px}
+.paper #revisions-panel button {padding:5px 9px}
+.paper #revisions-panel strong {color:var(--soft);font-size:13px}
+.paper .tool-panels:has(>section.edit-panel:not([hidden])) ~ #notation-help {display:none}
+.paper #notation-help {padding-top:12px}
+.paper #notation-help h2 {font-size:21px}
+.paper #notation-help p {color:var(--soft);margin:6px 0 22px}
+.paper #notation-help button {
+  display:grid;justify-content:start;text-align:left;
+  border-radius:0;border:0;border-top:1px solid var(--line);
+  width:100%;white-space:normal;gap:3px;
+  background:none;color:var(--ink);padding:16px 8px;
+}
+.paper #notation-help button span {color:var(--soft);font-size:13px}
+.paper .tool-panels :is(.edit-header,.edit-fields,.edit-footer) {gap:8px}
+.paper .tool-panels :is(.edit-header,.edit-fields) label {min-width:0;max-width:100%}
+.paper .tool-panels .edit-header {display:grid;grid-template-columns: minmax(0,1fr) auto;align-items:start}
+.paper .tool-panels .edit-header label {padding-top:4px}
+.paper .tool-panels .edit-header label:has(select) {display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.paper .tool-panels .edit-header label.file-button {padding:11px 8px}
+.paper :is(.edit-panel,.calibration) p {line-height:1.6}
+.paper :is(.edit-panel,.calibration) label {display:grid;gap:4px}
+.paper .edit-panel :is(#edit-matrix button,#edit-matrix select) {min-width:44px;min-height:44px}
+.paper #edit-matrix {margin:0;width:100%;white-space:nowrap}
+.paper #edit-matrix td {min-width:44px;height:44px}
+.paper #edit-matrix tr>th:first-child {min-width:40px;background:var(--paper);box-shadow:3px 0 var(--paper)}
+.paper #edit-matrix button[aria-pressed=true] {background:var(--accent-light);color:var(--rust);border-color:#e99a69}
+.paper #edit-matrix button:hover:enabled {border-color:var(--rust)}
+.paper #matrix-jump {display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.paper #matrix-jump::before {content:"看拍位";font-size:13px;color:var(--soft);margin-right:4px}
+.paper #matrix-jump button {min-width:44px;padding:0 6px}
+.paper .tool-panels .sticking-tools {float:right;margin:0 0 4px 5px}
+.paper #matrix-jump,.paper .tool-panels .sticking-tools {margin-top:8px}
+.paper .edit-matrix-wrap {clear:both;scroll-padding-left:46px;scrollbar-color:var(--rust) #f3e6d5}
+.paper .edit-fields {align-items:flex-end}
+.paper #review-form label:has(#review-note) {flex-basis:100%}
+.paper #review-note {width:100%}
+.paper #annotation-text {width:100%}
+.paper .tool-panels .edit-footer {margin-top:8px;padding:8px 0}
+.paper .tool-panels .edit-footer .score-actions {flex:1 1 auto}
+.paper .tool-panels .edit-footer :is(button,a) {flex:1}
+.paper .edit-footer #review-backup {flex-basis:100%}
 .paper .paper-drawer .annotation-list button {white-space:normal}
 .paper .paper-drawer .annotation-list button.annotation-locate {overflow-wrap:anywhere;text-align:left}
-.paper .paper-drawer :is(.lyric-box, .coach-box) {background:#fffdf8}
-.paper #practice-rail .loop-controls {margin-block:8px}
-.paper #practice-rail #start-lesson {min-height:38px}
-.paper .paper-drawer #line-list {max-height:112px}
-.paper .paper-drawer :is(.lyric-box, .coach-box,#workshop) {min-width:0}
+.paper .tool-panels .annotation-list li>span {white-space:nowrap}
+.paper .tool-panels .annotation-list button {padding:4px 6px}
+.paper #audition-panel {margin:6px 0 15px;padding-bottom:12px}
+.paper #audition-panel h3 {margin:0}
+.paper #audition-marker {flex:1 1 44%}
+.paper #audition-range {flex-basis:100%}
+.paper #audition-panel .audition-line {gap:8px}
+.paper #audition-panel :is(#audition-drums,#audition-score) {flex:1 1 42%}
+.paper #audition-panel .audition-comparison {grid-template-columns:minmax(0,1fr);gap:8px}
+.paper #audition-meter {padding:10px}
+.paper #audition-pulses,.paper #audition-panel .audition-grid button {
+  grid-template-columns:repeat(4,minmax(0,1fr));padding:4px 2px;row-gap:2px
+}
+.paper #audition-pulses span:first-child {grid-column:auto}
+.paper .audition-grid b {grid-column:1/-1;text-align:center}
+.paper .audition-grid strong {color:var(--rust)}
+.paper #audition-panel #audition-pulses {font-size:12px}
+.paper .audition-grid [aria-pressed=true] strong {color:white}
+.paper :is(#audition-meter,#compare-panel,#layer-list label,#pattern-diff>div,#phrase-fine,#phrase-compare,#phrase-remove,.layer-levels) {background:#f4ecdf}
+.paper #compare-panel :is(.compare-pair b,#compare-result),.paper :is(#pattern-diff strong,#layer-details summary,#pattern-tools summary) {color:var(--rust)}
+.paper #compare-panel #compare-apply {border-color:#e1a16e}
+.paper #compare-panel .compare-pair button[aria-pressed=true] {border-color:var(--rust);background:var(--accent-light)}
+.paper #patterns-panel .pattern-pair button,.paper #sections-panel :is(#section-source,#section-listen) {color:var(--rust);background:var(--accent-light)}
+.paper #pattern-sequence {margin-inline:0;padding-inline:0}
+.paper #patterns-panel #pattern-sequence button {background:#f4ecdf;min-height:44px}
+.paper #patterns-panel .pattern-pair {display:grid;grid-template-columns:minmax(0,1fr) auto}
+.paper #patterns-panel .pattern-pair select {width:100%;flex:1}
+.paper #patterns-panel #pattern-sequence button[aria-current],.paper #layers-panel .layer-levels button[aria-pressed=true] {background:var(--ink);color:white}
+.paper #pattern-sequence [aria-current] span {color:var(--paper)}
+.paper #layers-panel .layer-levels button {color:var(--soft)}
+.paper #practice-drawer .tool-scroll :is(.layer-levels button,.memory-nav button,#rounds-panel button,#pattern-diff button) {font-size:13px}
+.paper #practice-drawer .tool-scroll #start-lesson {font-size:13px}
+.paper #practice-drawer .tool-scroll :is(#pattern-sequence button,#line-list button,.loop-controls button,.loop-controls select,#count-in,#song-entry,#song-start) {font-size:13px}
+.paper #notation-drawer .tool-scroll #revisions-panel button {font-size:13px}
+.paper #notation-drawer .tool-scroll #edit-matrix button {font-size:15px}
+.paper #notation-drawer .tool-scroll button:not(.play):enabled:hover {color:var(--rust);background:#feebd6}
+.paper #notation-drawer .tool-scroll #edit-matrix button[aria-pressed=true]:hover {color:white;background:var(--rust)}
+.paper #layer-listen,.paper #recall-start,.paper #rounds-panel #rounds-start {color:white;background:var(--rust)}
+.paper .tool-scroll :is(#layer-listen,#recall-start,#rounds-start):hover:enabled {color:white;background:#923306}
 @media(max-width:1100px){
-  .paper #workshop-range {margin:2px 0 0 8px}
-  .paper .workshop-bar button {padding:0 7px}
   .paper .sheet-tools {gap:5px}
+  .paper .paper-drawer :is(.song-tools,.workshop-bar) .ui-icon {display:none}
+}
+@media(max-width:1000px){
+  .paper:not(.focused):is([data-tools=practice],[data-tools=notation]) .studio {
+    --pane-height:min(40dvh,calc(100dvh - var(--deck-height) - var(--nav-height) - 230px));
+    grid-template-columns:minmax(0,1fr);
+    grid-template-rows:minmax(0,1fr) max(140px,var(--pane-height));
+    gap:0;
+  }
+  .paper .paper-drawer {grid-row:2;grid-column:1;border:0;border-top:1px solid;padding:0}
+  .paper .paper-drawer :is(.song-tools,.workshop-bar)>button,.paper .paper-drawer .song-tools #exports summary {min-height:44px}
+  .paper .song-tools #exports .pop-card {top:auto;bottom:100%;max-height:calc(100dvh - var(--deck-height) - var(--nav-height) - var(--pane-height) - 4px)}
+  .paper .paper-drawer .tool-scroll {padding-top:8px}
+  .paper .paper-drawer #revisions-panel strong {width:auto}
 }
 @media(max-width:940px){
-  .paper #practice-drawer {display:block}
-  .paper #practice-rail {margin:8px 0;display:grid;grid-template-columns:1fr 1fr}
-  .paper #practice-rail .coach-box {display:block}
-  .paper #practice-rail .loop-controls {margin-block:8px}
-  .paper #line-list {max-height:90px}
   .paper .identity {gap:3px 1.3vw}
   .paper #demo-subtitle {margin-right:0}
   .paper #meter-now {padding-inline:.45em}
@@ -186,17 +379,16 @@ body.paper #workspace .music {
   .paper #demo-subtitle {font-size:clamp(16px,5.25vw,30px)}
   .paper #meter-now {font-size:17px;padding:0 0 0 9px;border-right:0}
   .paper #project-meta {flex-basis:100%;font-size:clamp(11px,3vw,15px);white-space:normal;line-height:1.4}
-  .paper #practice-rail {display:flex}
-  .paper .paper-drawer {max-height:min(42dvh,calc(100dvh - var(--deck-height) - var(--nav-height) - 205px))}
   .paper .sheet-tools {gap:2px;flex-wrap:wrap}
   .paper .sheet-tools :is(#position,#try-fill) {font-size:12px}
   .paper .sheet-tools #try-fill {padding-inline:6px;margin-left:4px}
   .paper .sheet-tools #try-fill svg,.paper .view-switch svg {display:none}
   .paper .view-switch button {font-size:12px;padding:4px}
   .paper .sheet-tools :is(#focus,summary) {width:34px;height:40px}
-  .paper .workshop-bar button {font-size:12px;padding:0 2px;min-height:40px}
-  .paper .song-tools>button,.paper .song-tools summary {padding:6px}
-  .paper .song-tools .edit-summary {order:5}
+  .paper .paper-drawer :is(.song-tools,.workshop-bar)>button,.paper .paper-drawer .song-tools #exports summary {
+    padding:0 2px;font-size:13px;
+  }
+  .paper .paper-drawer .song-tools #exports summary {min-width:44px}
   .paper .score-note {display:block}
   .paper .music-foot {padding:8px 0}
   .paper .music-foot .demo {margin:0}
@@ -210,11 +402,18 @@ body.paper #workspace .music {
   .paper .identity h1 {font-size:9.7vw}
   .paper:has(#edit-summary[data-dirty=true]) #drills-link {display:none}
   .paper .sheet-tools #position {font-size:11px}
+  .paper .sheet-tools:not(:has(#restore-layer:not([hidden]),#try-fill:not([hidden]))) #position {font-size:10px}
   .paper .sheet-tools #try-fill {font-size:11px;margin:0 0 0 2px;padding:0 4px}
   .paper .sheet-tools :is(#focus,summary) {width:29px}
   .paper .view-switch button {padding:3px;font-size:11px}
-  .paper .song-tools {gap:3px}
-  .paper .song-tools>button,.paper .song-tools summary {padding:5px 4px}
+  .paper .tool-panels .edit-header {display:flex}
+  .paper .paper-drawer :is(.song-tools,.workshop-bar)>button,.paper .paper-drawer .song-tools #exports summary {
+    font-size:12px;padding:0;
+  }
+  .paper .paper-drawer #loop-guide .ui-icon {display:none}
+  .paper .paper-drawer #revisions-panel strong {width:100%}
+  .paper .tool-panels .sticking-tools {float:none}
+  .paper #audition-panel #audition-pulses {font-size:11px}
 }
 @media(max-width:700px) and (max-height:700px){
   body.paper {--title-height:66px;--nav-height:46px}
@@ -227,10 +426,14 @@ body.paper #workspace .music {
 @media(max-height:590px){
   body.paper {--nav-height:44px;--title-height:0px}
   .paper .studio .project {display:none}
-  .paper .paper-drawer {max-height:40dvh}
+  .paper .paper-drawer {min-height:0}
   .paper .sheet-tools {min-height:38px}
 }
-@media(max-height:420px){
-  .paper:has(.paper-drawer:not([hidden])) #workspace {display:none}
-  .paper .paper-drawer {max-height:none;flex:1}
+@media(max-width:1000px) and (max-height:525px){
+  .paper:not(.focused):is([data-tools=practice],[data-tools=notation]) .studio {
+    display:flex;flex-flow:column;overflow:auto;
+  }
+  .paper #workspace {order:-1;min-height:180px}
+  .paper .paper-drawer {flex:none;height:max(180px,calc(100dvh - var(--deck-height) - var(--nav-height)))}
+  .paper .song-tools #exports .pop-card {position:fixed;top:var(--nav-height);right:3vw;bottom:auto;max-height:calc(100dvh - var(--deck-height) - var(--nav-height))}
 }

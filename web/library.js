@@ -89,11 +89,12 @@
     const trash = Boolean(project.trashedAt);
     if (!trash && project.playable) row.href = urlFor(project.projectId);
     row.querySelector('.record-cover').dataset.tone = String(parseInt(project.projectId.slice(0, 2), 16) % 5);
-    row.querySelector('.song-name').textContent = project.title;
+    row.querySelector('.song-name').textContent = row.title = project.title;
     row.querySelector('.song-length').textContent = valid(project.durationSeconds) ? clock(project.durationSeconds) : '—';
     row.querySelector('.song-tempo').textContent = valid(project.estimatedBpm) ? Math.round(project.estimatedBpm) + ' BPM' : '—';
     const when = project.at;
     const hint = row.querySelector('.song-resume');
+    if (project.demo) row.querySelector('.record-cover').classList.add('demo-cover');
     const details = trash
       ? [size(project.bytes), new Date(project.trashedAt).toLocaleDateString() + ' 移入']
       : [project.demo && '示范曲', !project.playable ? '项目不完整' : project.missingAudio?.length && '缺少音轨',
@@ -320,7 +321,7 @@
       state.textContent = ready ? '本机分析已就绪' : '本机分析未就绪 · 查看原因';
       const missing = rows.filter(check => check.required && !check.ok).map(check => check.label);
       hint.textContent = (missing.length ? '需检查 ' + missing.length + ' 项。' : '') +
-        '当前只能匹配已导入歌曲。示范曲、已有歌曲和基本功仍可练习。';
+        '可选择原文件，匹配已导入的歌曲。分析新歌需先配齐上方列出的组件。';
       hint.hidden = ready;
       for (const check of rows) {
         const li = document.createElement('li');
@@ -356,8 +357,9 @@
   }
 
   function reveal() {
+    const target = busy ? cancel : diagnostics ? pick : byId('diagnostics').querySelector('summary');
     byId('import').scrollIntoView({block: 'nearest'});
-    if (!busy) pick.focus({preventScroll: true});
+    if (!target.disabled) target.focus();
   }
 
   function choose() {
@@ -519,11 +521,15 @@
   byId('open-demo').addEventListener('click', async event => {
     const button = event.currentTarget;
     button.disabled = true;
+    byId('demo-error').textContent = '';
     try {
       const {projectId} = await api('/api/demo', {method: 'POST'});
       location.assign(urlFor(projectId));
     } catch (error) {
-      result.textContent = error instanceof TypeError ? '暂时无法打开示范曲，请检查本机服务。' : error.message;
+      const message = error instanceof TypeError ? '暂时无法打开示范曲，请检查本机服务。' : error.message;
+      const feedback = document.activeElement === action ? result : byId('demo-error');
+      feedback.textContent = message;
+      feedback.scrollIntoView({block: 'nearest'});
     } finally { button.disabled = false; }
   });
   search.addEventListener('input', render);

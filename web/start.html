@@ -8,87 +8,43 @@
   <link rel="stylesheet" href="/workspace.css">
   <link rel="stylesheet" href="/start.css">
   <script defer src="/shell.js"></script>
+  <script defer src="/drum-sounds.js"></script>
   <script defer src="/start.js"></script>
 </head>
 <body>
   <header id="studio-nav" data-page="home"></header>
   <main class="shell foyer">
-    <a class="resume" id="resume" hidden><span>继续练习</span><strong></strong><span data-icon="arrow"></span></a>
     <p id="feedback" role="status" hidden></p>
     <article class="sleeve" aria-labelledby="song">
-      <section>
-        <p class="take"><i></i> 首次跟练 <b></b> SESSION 01</p>
-        <h1 id="song">夜航<span>Night Ride</span></h1>
-        <p class="details">80 BPM <i></i> 4/4 拍 <i></i> 8 小节 <i></i> 24 秒</p>
-        <p class="guide">先跟着贝斯，在第 1、3 拍踩下底鼓。<br>试着在第 2、4 拍，接上军鼓。</p>
+      <section class="lesson">
+        <p class="take" id="take" data-icon="headphones"><span>第一次跟练</span></p>
+        <h1 id="song"><strong>夜航</strong> <em lang="en">Night Ride</em></h1>
+        <p id="details">4/4 拍　·　80 BPM　·　8 小节　·　24 秒</p>
+        <p id="guide">先跟着贝斯，在第 1、3 拍踩下底鼓。<br>再用左手，给第 2、4 拍加上军鼓。</p>
         <div class="actions">
-          <button id="demo" data-icon="play">打开示范曲</button>
-          <a href="/drills.html">先练基本功 <span data-icon="arrow"></span></a>
+          <a id="resume" class="lead" data-icon="play" hidden>继续练习</a>
+          <button id="demo" class="lead" data-icon="play">打开示范曲</button>
+          <button id="trial">试练过门 <span data-icon="arrow"></span></button>
+          <a id="other" href="/library.html" hidden>换一首 <span data-icon="arrow"></span></a>
         </div>
-        <p class="source">本机合成 · 无需模型 · 打开后按播放键开始</p>
+        <p id="source">本机合成，无需模型。打开后按播放键开始。</p>
       </section>
-      <svg class="art" viewBox="0 0 610 510" aria-hidden="true">
-        <defs>
-          <linearGradient id="dusk" x2="0" y2="1">
-            <stop stop-color="#6d63e7"/><stop offset=".66" stop-color="#b39bff"/><stop offset="1" stop-color="#ffaf8a"/>
-          </linearGradient>
-          <linearGradient id="head" x2=".7" y2="1">
-            <stop stop-color="#fffceb"/><stop offset="1" stop-color="#e7dbff"/>
-          </linearGradient>
-          <linearGradient id="rim"><stop stop-color="#ffaf74"/><stop offset=".4" stop-color="#ff805b"/><stop offset="1" stop-color="#a64d69"/></linearGradient>
-          <clipPath id="sky"><circle cx="313" cy="246" r="210"/></clipPath>
-          <pattern id="hatch" width="4" height="4" patternUnits="userSpaceOnUse"><path d="M0 0h4" stroke="#201739" opacity=".28"/></pattern>
-          <pattern id="windows" width="21" height="20" patternUnits="userSpaceOnUse"><path d="M0 0h15v9H0z" fill="#ffd08e"/></pattern>
-          <path id="orbit" d="M83 246a230 230 0 0 1 460 0"/>
-          <g id="lug" stroke="#201937" stroke-width="3">
-            <path d="M-3 0v90h6V0" fill="#bfb4fc"/><rect x="-8" y="25" width="16" height="41" rx="5" fill="#faeddb"/>
-            <path d="M3 28v35" stroke="#9c95ea"/><rect x="-7" y="-3" width="14" height="8" rx="2" fill="white"/>
-          </g>
-          <g id="stick" stroke="#201937" stroke-width="3" stroke-linejoin="round">
-            <path d="M0 -5C65 -8 210 -10 277 -4Q283 -3 288 -5Q298 -9 301 0Q298 9 288 5Q283 3 277 4C210 10 65 8 0 5Q-4 0 0 -5Z" fill="#ffbf80"/>
-            <path d="M3 -2Q140 -6 254 -2" stroke="#fff3cd"/><path d="M85 -6V6m5 -12V6m5 -12V6" stroke-width="2"/>
-          </g>
-          <g id="star" fill="#fff5cb"><path d="M0 -12Q1 -1 10 0Q1 1 0 12Q-1 1 -10 0Q-1 -1 0 -12"/></g>
-        </defs>
-        <circle cx="313" cy="246" r="221" stroke="#8272bf" fill="none" stroke-dasharray="1 6"/>
-        <text fill="#d9d2ff" font-size="10" letter-spacing="4"><textPath href="#orbit" startOffset="19%">B E A T R O O M　 /　 S T U D I O　 T A K E</textPath></text>
-        <g clip-path="url(#sky)">
-          <circle cx="313" cy="246" r="210" fill="url(#dusk)"/>
-          <circle cx="355" cy="143" r="63" fill="#ffdda6"/>
-          <path d="M227 154h205m-170 10h201m-241 11h200" stroke="#fca995" stroke-width="3"/>
-          <path d="M98 226q79 -108 132 -60l42 29q28 -22 61 -7l47 17 50 -21 75 18 60 82H89Z" fill="#7664c3"/>
-          <path d="M80 190l45 17 12 10h12v-14h15v-36h26v52h19v-19h10v-30h14v39h5v-13h20v29h126v-19h30v-47h20v33h12v-11h28v45h32v-47h26v192H80Z" fill="#45397f"/>
-          <path d="M177 159v-31m247 35v-59M413 173h22" stroke="#45397f" stroke-width="2"/>
-          <path d="M100 221h399v21H100Z" fill="url(#windows)"/>
-          <path d="M50 231h511v250H50z" fill="#28204e"/>
-          <path d="M91 240h450M91 249h450M106 259h420" stroke="#a095f0" stroke-width="2"/>
-          <path d="M76 251h479v250H76Z" fill="url(#hatch)"/>
-        </g>
-        <g fill="none" stroke="#b3a5fa"><path d="M117 310C-88 409 99 464 411 334S619 166 516 184"/><path d="M93 331C-43 415 139 436 417 326S602 174 535 178" opacity=".48"/></g>
-        <use href="#star" x="112" y="107"/><use href="#star" x="517" y="137"/><use href="#star" x="248" y="93"/>
-        <use href="#star" x="52" y="274"/><use href="#star" x="539" y="330"/><use href="#star" x="471" y="405"/>
-        <g transform="translate(309 290) rotate(-12)" stroke="#201937" stroke-width="4">
-          <ellipse rx="162" ry="64" cy="98" fill="#18132d"/>
-          <path d="M-165 0V91A165 62 0 0 0 165 91V0Z" fill="url(#rim)"/>
-          <path d="M-165 0V91A165 62 0 0 0 165 91V0Z" fill="url(#hatch)"/>
-          <path d="M-165 0V12A165 62 0 0 0 165 12V0ZM-165 84V95A165 62 0 0 0 165 95V84A165 62 0 0 1 -165 84Z" fill="#aea8fa"/>
-          <ellipse rx="166" ry="64" fill="#fbf5ec"/>
-          <ellipse rx="154" ry="54" fill="url(#head)"/>
-          <ellipse rx="132" ry="43" fill="none" stroke="#d0c5ed" stroke-width="1.5"/>
-          <use href="#lug" x="-151" y="26"/><use href="#lug" x="-97" y="52"/><use href="#lug" x="-26" y="63"/>
-          <use href="#lug" x="58" y="60"/><use href="#lug" x="127" y="40"/><use href="#lug" x="162" y="10"/>
-          <rect x="-80" y="93" width="36" height="20" rx="5" fill="#ffdc85" stroke-width="2"/>
-          <path d="M-73 103h22" stroke-width="2"/>
-        </g>
-        <use href="#stick" transform="translate(73 157) rotate(27)"/>
-        <use href="#stick" transform="translate(504 65) rotate(136)"/>
-        <path d="M298 256l-6 -20m15 18 6 -16m-26 21 -15 -12" stroke="#201937" stroke-width="3" fill="none" stroke-linecap="round"/>
-      </svg>
+      <aside class="warmup" aria-label="四拍热身">
+        <img src="/snare.png" width="560" height="394" alt="">
+        <div class="pads" role="group" aria-label="逐拍试听">
+          <button type="button" data-drum="kick"><b>1</b>底鼓</button>
+          <button type="button" data-drum="snare"><b>2</b>军鼓</button>
+          <button type="button" data-drum="kick"><b>3</b>底鼓</button>
+          <button type="button" data-drum="snare"><b>4</b>军鼓</button>
+        </div>
+        <p id="pad-hint" role="status">点一下听鼓声，从左到右试着打四拍</p>
+      </aside>
     </article>
-    <div class="steps">
-      <a href="/library.html#import" class="next" data-icon="headphones"><b>练自己的歌</b><span>检查分析环境，导入 WAV 或 MP3</span><i data-icon="arrow"></i></a>
-      <a href="/transfer.html" class="next" data-icon="export"><b>备份与恢复</b><span>带走谱面、书签和练习进度</span><i data-icon="arrow"></i></a>
-    </div>
+    <nav class="steps" aria-label="练习入口">
+      <a href="/drills.html" data-icon="drumstick"><b>练基本功</b><span>从单击到过门，按节奏选练习</span><i data-icon="arrow"></i></a>
+      <a href="/library.html#import" data-icon="headphones"><b>练自己的歌</b><span>导入 MP3 或 WAV</span><i data-icon="arrow"></i></a>
+      <a href="/transfer.html" data-icon="export"><b>备份与恢复</b><span>带走鼓谱、音轨和练习进度</span><i data-icon="arrow"></i></a>
+    </nav>
   </main>
 </body>
 </html>

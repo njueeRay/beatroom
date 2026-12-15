@@ -11,7 +11,7 @@
 | [军鼓插画](../web/snare.png) | 560 × 394 透明 PNG，由图像模型生成，随本地跟练页加载 |
 | [彩色标志 SVG](../web/mark.svg) | 应用导航和浏览器标签页，共用一个文件。方形画布，保留内边距 |
 | [单色标志 SVG](media/beatroom-mono.svg) | 浅底用深色，深底可把根元素的 color 换成白色。不要拉伸 |
-| [横向封面](media/cover.png) | 1440 × 420，README 顶部，插图沿用[首页](../web/start.html)的军鼓与夜景 |
+| [横向封面](media/cover.png) | 1440 × 420，README 顶部，初版军鼓与夜景插画 |
 | [分享预览图](media/social.png) | 1280 × 640，不透明底色，适合链接卡片 |
 | [跟练界面](media/practice.png) · [拆练动作](media/bridge.png) | 从 Chrome 的示范曲和实际对话框截取 |
 | [逐拍比较](media/compare.png) · [背谱练习](media/recall.png) | 1320 × 900，Chrome 实际示范曲画面 |
@@ -31,4 +31,4 @@
 ffmpeg -i input.wav -map_metadata -1 -ac 1 -c:a libmp3lame -b:a 112k -id3v2_version 0 -write_id3v1 0 night-ride.mp3
 ```
 
-请勿把自己的音频、歌词或个人曲库截图用作公共演示。以上文件用于介绍本项目，项目整体许可尚未确定。
+请勿把自己的音频、歌词或个人曲库截图用作公共演示。项目原创素材随 [Apache-2.0](../LICENSE) 分发，外部依赖另见[来源说明](attribution.md)。

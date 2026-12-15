@@ -31,6 +31,11 @@ node --test "tests/service/*.test.cjs"
 ```sh
 python -m pip install playwright
 python tests/first_practice_browser.py
+python tests/entry_browser.py
+python tests/paper_browser.py
+python tests/workspace_browser.py
+python tests/drills_browser.py
+python tests/access_browser.py
 python tests/phrases_browser.py
 python tests/rounds_browser.py
 python tests/bridge_browser.py
@@ -49,4 +54,4 @@ python tests/compare_browser.py
 
 先在议题里描述希望改善的练习场景。一次变更聚焦一个用户可验证的结果，说明旧修订、音轨、浏览器存储和导出的影响，并附上复现命令、测试结果和限制。界面改动可用《夜航》截图。新增素材须给出可核查的来源及授权。
 
-代码尚未指定项目开源许可。提交实质代码或新素材前先与维护者确认许可安排。
+请按 [Apache-2.0](LICENSE) 贡献有权提交的内容。保留来源说明。上游引擎、权重、个人录音和谱面各有独立的权利边界。
