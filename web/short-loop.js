@@ -10,20 +10,74 @@ const LoopAudio = (() => {
     return Math.round((right-left) * rate / speed);
   }
 
-  // Waveform similarity overlap-add. Use the same offset on both channels.
-  // Search around the absolute source time so local changes cannot accumulate.
+  // Split at abrupt rises in high-frequency energy before matching waveforms.
+  // A loud attack can otherwise win the overlap search several times at half speed.
+  function attacks(input, rate) {
+    const step = Math.round(.002*rate), n = input[0].length;
+    const energy = new Float64Array(Math.ceil(n/step));
+    let peak = 0;
+    for (const samples of input.slice(0,2)) {
+      for (let k=0; k<energy.length; k++) {
+        let sum = 0;
+        const end = Math.min(n,(k+1)*step);
+        for (let i=Math.max(1,k*step); i<end; i++) sum += (samples[i]-samples[i-1])**2;
+        energy[k] = Math.max(energy[k],sum);
+        peak = Math.max(peak,sum);
+      }
+    }
+    const cuts = [];
+    let previous = 0;
+    for (let k=1; k<energy.length; k++) {
+      previous += energy[k-1] - (energy[k-7] ?? 0);
+      if (energy[k] <= Math.max(peak*.02,7*previous/Math.min(6,k))) continue;
+      // Ignore a faint precursor when a much sharper rise immediately follows.
+      const last = cuts.at(-1);
+      if (last === undefined || (k-last)*step >= .024*rate) cuts.push(k);
+      else if (energy[k] > 2*energy[last]) cuts[cuts.length-1] = k;
+    }
+    return cuts.map(k=>k*step);
+  }
+
   function stretch(input, count, rate) {
     const n = input[0].length;
-    const out = input.map(() => new Float32Array(count));
-    const hop = Math.round(.024 * rate), search = Math.round(.010 * rate);
-    const grain = hop * 2;
     if (n === count) return input;
-    for (let dest = 0; dest < count; dest += hop) {
-      const center = Math.round(dest * n / count);
-      const first = Math.max(0, center - search);
-      const last = Math.min(n - hop, center + search);
-      let best = -Infinity, source = Math.min(center, n - 1);
-      if (dest && dest + hop <= count) {
+    const out = input.map(() => new Float32Array(count));
+    let left = 0, dest = 0;
+    for (const right of [...attacks(input,rate),n]) {
+      const end = Math.round(right*count/n);
+      stretchSpan(input.map(x=>x.subarray(left,right)),out.map(y=>y.subarray(dest,end)),rate);
+      left = right;
+      dest = end;
+    }
+    return out;
+  }
+
+  // Pin the first and last grains to the span edges. Place the intervening
+  // grains by their centers, distributing any fractional hop over the span.
+  function stretchSpan(input, out, rate) {
+    const n = input[0].length, count = out[0].length;
+    const hop = Math.min(Math.round(.024*rate),Math.floor(Math.min(n,count)/4));
+    if (!hop) {
+      for (let c=0; c<input.length; c++) {
+        for (let i=0; i<count; i++) out[c][i] = input[c][Math.round(i*(n-1)/Math.max(1,count-1))];
+      }
+      return;
+    }
+    const grain = hop * 2;
+    const steps = Math.ceil((count-grain)/hop);
+    const search = Math.min(Math.round(.010*rate),hop);
+    const guard = Math.min(Math.round(.008*rate),Math.floor(hop/2));
+    for (let step=0; step<=steps; step++) {
+      const dest = step ? hop + Math.round((step-1)*(count-grain-hop)/(steps-1)) : 0;
+      let source = step ? n-grain : 0;
+      if (step && step<steps) {
+        // Exclude the attack itself from later grains. Both channels use the
+        // same offset, and the whole grain must fit in the source.
+        const limit = n-grain-guard;
+        const center = Math.max(guard,Math.min(limit,Math.round((dest+hop)*n/count-hop)));
+        const first = Math.max(guard,center-search);
+        const last = Math.min(limit,center+search);
+        let best = -Infinity;
         const a = out[0], b = input[0];
         const scan = (lo, hi, step, stride) => {
           for (let pos = lo; pos <= hi; pos += step) {
@@ -42,15 +96,12 @@ const LoopAudio = (() => {
       }
       for (let c=0; c<input.length; c++) {
         const x = input[c], y = out[c];
-        for (let j=0; j<grain && dest+j<count; j++) {
+        for (let j=0; j<grain; j++) {
           const w = dest === 0 || j >= hop ? 1 : j/hop;
-          const k = source+j;
-          // Preserve the final tail without importing hits from the next bar.
-          y[dest+j] += w * (x[k] ?? 0) - w * y[dest+j];
+          y[dest+j] += w * (x[source+j] - y[dest+j]);
         }
       }
     }
-    return out;
   }
 
   async function readSegment(url, left, right, speed, signal) {
@@ -78,8 +129,11 @@ const LoopAudio = (() => {
     }
     if (!offset || ![1,2].includes(channels) || frame!==channels*width ||
         !(kind===1 && [1,2,3,4].includes(width) || kind===3 && width===4)) throw new Error('音轨编码不支持');
-    const count = period(left,right,speed,rate);
+    const target = period(left,right,speed,rate);
     const start = Math.round(left*rate), n = Math.round(right*rate)-start;
+    // Rounding the endpoints can differ by one frame from rounding the span.
+    // At normal speed keep the PCM intact until conversion to the device rate.
+    const count = speed === 1 ? n : target;
     if ((start+n)*frame>size || n*frame>8*1024**2) throw new Error('音轨长度不足');
     const data = await part(offset+start*frame,offset+(start+n)*frame-1);
     const read = i => kind===3 ? data.getFloat32(i,true) : width===1 ? (data.getUint8(i)-128)/128 :

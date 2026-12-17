@@ -62,6 +62,7 @@ async function buildPdf(origin, revision, options) {
     directory = await fs.mkdtemp(path.join(os.tmpdir(), 'drum-score-'));
     const url = new URL('/?print=1', origin);
     url.searchParams.set('revision', String(revision));
+    if (options?.has('digest')) url.searchParams.set('digest', options.get('digest'));
     if (options?.has('song')) url.searchParams.set('song', options.get('song'));
     for (const kind of ['lyrics', 'notes', 'sticking']) {
       if (options?.get(kind) === '0') url.searchParams.set(kind, '0');

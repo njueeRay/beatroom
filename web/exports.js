@@ -39,6 +39,7 @@ function exportQuery(type) {
   return new URLSearchParams({
     song: project.projectId,
     revision: revision(),
+    ...(project.baseDigest && {digest: project.baseDigest}),
     lyrics: get('export-lyrics').checked ? '1' : '0',
     notes: get('export-notes').checked ? '1' : '0',
     stems: stemStyle,
@@ -58,8 +59,11 @@ async function downloadScore(type) {
   let notice;
   let kind = '';
   try {
-    const response = await fetch(`/api/export/${type}?${params}`, { cache: 'no-store' });
-    if (response.status === 409) throw new Error('谱面已在另一个页面更新。请重新加载后再导出。');
+    const response = await BeatroomAPI.request(`/api/export/${type}?${params}`, { cache: 'no-store' }, project.baseDigest);
+    if (response.status === 409) {
+      const reason = await response.json().catch(() => null);
+      throw new Error(reason?.error ?? '谱面已在另一个页面更新。请重新加载后再导出。');
+    }
     if (!response.ok) {
       if (type === 'pdf') throw new Error('无法生成 PDF。请用「打印预览」另存为 PDF。');
       const message = await response.json().catch(() => null);
@@ -92,7 +96,7 @@ function bindExport() {
   exportButtons.forEach(([type, button]) => button.addEventListener('click', () => downloadScore(type)));
   exportPrint.addEventListener('click', () => {
     const printer = document.createElement('a');
-    printer.href = `/?print=1&${exportQuery('pdf')}`;
+    printer.href = BeatroomAPI.link(`/?print=1&${exportQuery('pdf')}`);
     printer.target = '_blank';
     printer.rel = 'noopener';
     printer.click();

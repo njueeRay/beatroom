@@ -33,7 +33,7 @@ function bindWaveform() {
     });
     host.classList.add('loaded');
   }
-  fetch('/api/waveform'+songQuery).then(response => {
+  BeatroomAPI.request('/api/waveform'+songQuery).then(response => {
     if (!response.ok) throw new Error();
     return response.json();
   }).then(data => {

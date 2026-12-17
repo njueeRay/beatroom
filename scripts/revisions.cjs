@@ -103,14 +103,16 @@ async function fork(context, snapshot, timeline) {
   }
 }
 
-async function handleRevisions(req, res, url, context, expectedHost, sendJson) {
+async function handleRevisions(req, res, url, context, expectedHost, sendJson, identity) {
   try {
     if (url === '/api/revisions' && req.method === 'GET') {
       return sendJson(res, 200, {versions: await listRevisions(context.editFile)});
     }
     const selected = /^\/api\/revisions\/([1-9]\d{0,15})\.json$/.exec(url);
     if (selected && ['GET', 'HEAD'].includes(req.method)) {
-      const score = await readRevision(context.editFile, Number(selected[1]), context.readJson('timeline.json'));
+      const timeline = context.readJson('timeline.json');
+      const score = await readRevision(context.editFile, Number(selected[1]), timeline);
+      if (identity) res.setHeader('X-Score-Digest', identity(timeline, score));
       return sendJson(res, 200, score);
     }
     if (!['/api/revisions/validate', '/api/revisions/copy'].includes(url) || req.method !== 'POST') {

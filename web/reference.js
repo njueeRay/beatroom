@@ -193,7 +193,7 @@ function createReferencePanel(player) {
     refresh();
   }
   async function request(options,suffix='') {
-    const res=await fetch('/api/reference'+suffix+songQuery,{cache:'no-store',...options});
+    const res=await BeatroomAPI.request('/api/reference'+suffix+songQuery,{cache:'no-store',...options});
     const data=await res.json();
     if (!res.ok) throw new Error(data.error||'无法读取复核单。');
     if (data.revision!==revision()) throw new Error('已保存的修订发生变化，请重新打开歌曲。');

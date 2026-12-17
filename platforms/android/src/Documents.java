@@ -23,6 +23,24 @@ final class Documents {
     }
   }
 
+  // Old installations have no receipt. Check identity and complete JSON
+  // syntax without constructing a second copy of the entire merged score.
+  static boolean legacyProject(File file, String key) {
+    try (JsonReader in = new JsonReader(new BufferedReader(new InputStreamReader(
+        new FileInputStream(file), StandardCharsets.UTF_8.newDecoder())))) {
+      boolean found = false;
+      in.beginObject();
+      while (in.hasNext()) {
+        if ("projectId".equals(in.nextName())) {
+          if (found || in.peek() != JsonToken.STRING || !key.equals(in.nextString())) return false;
+          found = true;
+        } else in.skipValue();
+      }
+      in.endObject();
+      return found && in.peek() == JsonToken.END_DOCUMENT;
+    } catch (IOException | IllegalStateException damaged) { return false; }
+  }
+
   private Object next(JsonReader in, int depth) throws IOException {
     require(depth <= 13 && --remaining >= 0);
     switch (in.peek()) {
@@ -50,11 +68,12 @@ final class Documents {
     }
   }
 
-  static void save(File file, Map<String, Object> value) throws IOException {
-    try (JsonWriter out = new JsonWriter(new BufferedWriter(
-        new OutputStreamWriter(new FileOutputStream(file), StandardCharsets.UTF_8)))) {
-      write(out, value);
-    }
+  // The caller owns the stream and syncs the descriptor after the last JSON byte.
+  static void encode(OutputStream target, Map<String, Object> value) throws IOException {
+    JsonWriter out = new JsonWriter(new BufferedWriter(
+        new OutputStreamWriter(target, StandardCharsets.UTF_8)));
+    write(out, value);
+    out.flush();
   }
 
   private static void write(JsonWriter out, Object value) throws IOException {

@@ -7,7 +7,7 @@
 | `web/start.*`、`scripts/demo.cjs` | 首练入口和示范曲合成，按用户请求在工作线程内生成 |
 | `scripts/desktop-host.cjs`、`assets.cjs` | 程序和数据目录、读写能力、服务与便携包共用的资源清单 |
 | `web/score-time.js`、`bar-rules.js`、`limits.js` | 无界面依赖的原始击打引用、显示分格、拍表与容量检查，供页面和 Node 共享 |
-| `web/exports.js`、`progress-key.js` | 以曲目和修订锁定导出，沿用旧浏览器的进度命名 |
+| `web/local-api.js`、`exports.js`、`progress-key.js` | 页面固定曲库，导出核对曲目、修订和内容，同地址的不同曲库分开保存进度 |
 | `web/short-loop.js` | 可关闭的短循环实验，按 WAV 字节区间读取并提前生成音轨和示范鼓声 |
 | `web/workshop.js`、`phrases.js`、`clip-settings.js` | 段落、片段、练习状态。服务和网页共用备份校验 |
 | `web/memory.js`、`patterns.js`、`layers.js`、`sections.js` | 背谱提示、逐拍比较、派生声部与段落建议，参见[练习示例](memory.md) |
@@ -26,6 +26,10 @@
 | `tests/service/` | 无歌曲依赖的隔离集成测试 |
 
 ## 本机接口
+
+桌面服务从曲库目录计算 `storageId`，只把短摘要写入页面。前端用 `X-Beatroom-Storage` 固定本页的目标曲库，音轨和打印链接带上同一标识。更换数据目录时，旧页请求会收到 409。同源浏览器旧页缺少标识时也不能写。此标识用于防止误操作，不承担身份认证。没有浏览器来源标记的本机脚本可沿用旧接口，建议主动传递标识和摘要。
+
+`GET /api/project` 的 `baseDigest` 对应当前谱面，`r0Digest` 对应分析初稿。保存谱面时传 `X-Score-Digest`，服务在写锁内核对。成功后从同名响应头取新摘要。历史修订也返回该头。同号异谱只允许保留草稿手工核对。修订号更新后须有同源基准谱才能合并。
 
 | 请求 | 结果 |
 | --- | --- |

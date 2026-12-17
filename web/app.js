@@ -1393,12 +1393,13 @@ async function saveEdits() {
   renderEditMatrix();
   editNotice('正在保存…');
   try {
-    const response = await fetch(`/api/edits${songQuery}`, {
+    const response = await BeatroomAPI.request(`/api/edits${songQuery}`, {
       method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(savePayload(draft)),
-    });
+    }, project.baseDigest);
     const result = await response.json();
     if (response.status === 409 && Number.isSafeInteger(result.revision)) await revisions?.conflict();
     if (!response.ok) throw new Error(result.error ?? `HTTP ${response.status}`);
+    project.baseDigest = response.headers?.get('X-Score-Digest');
     savedEdits = result;
     project.previousRevision = result.revision > 1 ? result.revision - 1 : null;
     draft = baseDraft();
@@ -1466,7 +1467,7 @@ function renderReviewMarkers() {
   const revisionToDownload = project.previousRevision;
   backup.hidden = !revisionToDownload;
   if (revisionToDownload) {
-    backup.href = `/api/revisions/${revisionToDownload}.json${songQuery}`;
+    backup.href = BeatroomAPI.link(`/api/revisions/${revisionToDownload}.json${songQuery}`);
     backup.download = `edits-r${revisionToDownload}.json`;
   }
 }
@@ -1762,7 +1763,7 @@ audio.addEventListener('error', () => {
 async function init() {
   if (printMode) document.body.dataset.mode = 'print';
   try {
-    const response = await fetch(`/api/project${songQuery}`, { cache: 'no-store' });
+    const response = await BeatroomAPI.request(`/api/project${songQuery}`, { cache: 'no-store' });
     if (!response.ok) {
       const reason = await response.json().catch(() => null);
       if (!printMode && response.status === 404 && !reason?.code) {
@@ -1776,13 +1777,14 @@ async function init() {
       throw new Error('歌曲地址与曲库不一致，请从曲库重新选择歌曲。');
     }
     get('drills-link').href = `/drills.html${songQuery}`;
-    practiceKey = ProgressKeys.song(project.projectId);
+    practiceKey = ProgressKeys.song(project.projectId, !printMode);
     globalThis.BeatroomMobile?.onProject(project, practiceKey, stemPreferenceKey);
     duration = Number(project.durationSeconds);
     savedEdits = project.edits ?? null;
     if (printMode) {
       const requested = query.get('revision');
-      if (project.recoveryRequired || requested === null || !/^\d+$/.test(requested) || Number(requested) !== revision()) {
+      if ((query.has('digest') && query.get('digest') !== project.baseDigest) ||
+          project.recoveryRequired || requested === null || !/^\d+$/.test(requested) || Number(requested) !== revision()) {
         throw new Error('谱面保存版本已变化。请从练习页重新打开打印。');
       }
     }

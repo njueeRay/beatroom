@@ -12,7 +12,7 @@ function tell(message) {
   byId('feedback').textContent = message;
 }
 async function getJson(path, method = 'GET') {
-  const response = await fetch(path, {method, cache: 'no-store'});
+  const response = await BeatroomAPI.request(path, {method, cache: 'no-store'});
   if (response.status === 404 && path.startsWith('/api/capabilities')) return {};
   if (!response.ok) throw new Error(String(response.status));
   return response.json();
@@ -40,7 +40,7 @@ window.addEventListener('pageshow', event => {
 
 function sessionDetails(project) {
   let saved;
-  try { saved = JSON.parse(localStorage.getItem(ProgressKeys.song(project.projectId))); }
+  try { saved = JSON.parse(localStorage.getItem(ProgressKeys.song(project.projectId, false))); }
   catch { /* The song remains playable without browser storage. */ }
   const clock = n => Math.floor(n / 60) + ':' + String(Math.floor(n % 60)).padStart(2, '0');
   const duration = project.durationSeconds;

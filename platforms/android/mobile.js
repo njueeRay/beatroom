@@ -21,10 +21,21 @@ globalThis.BeatroomMobile = (() => {
 
   function onProject(data, key, stems) {
     const {practice, durationSeconds} = data;
+    // Progress is optional. Private storage can be unavailable or full while
+    // the already verified song in app storage remains fully playable.
+    let storageFailed = false;
+    function missing(name) {
+      try { return localStorage.getItem(name) === null; }
+      catch { storageFailed = true; return false; }
+    }
+    function seed(name, value) {
+      try { localStorage.setItem(name, value); }
+      catch { storageFailed = true; }
+    }
     // Consume small media responses immediately. A suspended metadata-only
     // read can expire while a paused WebView is displaying the bookmark form.
     if (data.mediaBytes <= 8 * 1024 ** 2 || !data.mediaBytes && data.demo) get('audio').preload = 'auto';
-    if (practice && localStorage.getItem(key) === null) {
+    if (practice) {
       const validRange = r => Number.isFinite(r?.start) && Number.isFinite(r?.end) &&
         r.start >= 0 && r.start < r.end && r.end <= durationSeconds;
       if (practice.phrases !== undefined && !validPhraseLibrary(practice.phrases, validRange) ||
@@ -32,9 +43,10 @@ globalThis.BeatroomMobile = (() => {
           practice.memory !== undefined && !validMemory(practice.memory, durationSeconds)) {
         throw new Error('备份中的练习片段或背谱记录无效。请检查电脑上的原始资料。');
       }
-      localStorage.setItem(key, JSON.stringify(practice));
+      if (missing(key)) seed(key, JSON.stringify(practice));
     }
-    if (data.stems && localStorage.getItem(stems) === null) localStorage.setItem(stems, data.stems);
+    if (data.stems && missing(stems)) seed(stems, data.stems);
+    if (storageFailed) progressWarning('未能读取或保存设备进度或偏好。仍可练习，请检查存储空间并保留原备份。');
     get('annotation-visibility').hidden = false;
     get('show-sticking').closest('label').hidden = false;
     for (const id of ['show-lyrics', 'show-notes', 'show-sticking']) {

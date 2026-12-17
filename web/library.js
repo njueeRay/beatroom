@@ -64,7 +64,7 @@
 
   function resume(project) {
     let saved;
-    try { saved = JSON.parse(stored(ProgressKeys.song(project.projectId))); }
+    try { saved = JSON.parse(stored(ProgressKeys.song(project.projectId, false))); }
     catch { return ''; }
     if (!valid(saved?.time) || (valid(project.durationSeconds) && saved.time >= project.durationSeconds)) return '';
     return clock(saved.time);
@@ -82,7 +82,7 @@
   }
 
   async function api(url, options) {
-    const response = await fetch(url, {cache: 'no-store', ...options});
+    const response = await BeatroomAPI.request(url, {cache: 'no-store', ...options});
     const body = await response.json();
     if (!response.ok && !(response.status === 409 && body.job)) {
       throw new Error(body.error || '本机服务没有完成请求。');
@@ -246,7 +246,7 @@
           : '缺失或损坏，可从备份恢复';
         if (data) {
           const link = row.querySelector('a');
-          link.href = '/api/catalog/download?' + url + '&track=' + track;
+          link.href = BeatroomAPI.link('/api/catalog/download?' + url + '&track=' + track);
           link.hidden = false;
         }
       }

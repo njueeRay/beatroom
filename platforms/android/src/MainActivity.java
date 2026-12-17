@@ -7,6 +7,9 @@ import android.graphics.Insets;
 import android.media.*;
 import android.net.Uri;
 import android.os.*;
+import android.system.ErrnoException;
+import android.system.Os;
+import android.system.OsConstants;
 import android.view.*;
 import android.webkit.*;
 import android.widget.*;
@@ -22,6 +25,7 @@ public final class MainActivity extends Activity {
   private OfflineClient client;
   private File root;
   private boolean busy;
+  private Uri pendingImport;
   private final BroadcastReceiver noisy = new BroadcastReceiver() {
     @Override public void onReceive(Context context, Intent intent) {
       if (AudioManager.ACTION_AUDIO_BECOMING_NOISY.equals(intent.getAction())) interrupt();
@@ -64,7 +68,7 @@ public final class MainActivity extends Activity {
           | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
       getWindow().getInsetsController().setSystemBarsAppearance(flags, flags);
     }
-    load(null);
+    load(null, null);
   }
 
   // Chromium is the sole focus owner for media and Web Audio. A second native
@@ -102,46 +106,77 @@ public final class MainActivity extends Activity {
 
   @Override protected void onActivityResult(int request, int result, Intent intent) {
     super.onActivityResult(request, result, intent);
-    if (request != PICK || result != RESULT_OK || busy) return;
+    if (request != PICK || result != RESULT_OK) return;
     Uri uri = intent == null ? null : intent.getData();
     if (uri == null || !"content".equals(uri.getScheme())) message("请选择包含音轨的完整 .beatroom 文件。");
-    else load(uri);
+    else if (busy) pendingImport = uri;
+    else load(uri, null);
   }
 
-  private void load(Uri uri) {
+  private static void syncFolder(File directory) throws IOException {
+    try {
+      if (!directory.isDirectory()) throw new IOException();
+      FileDescriptor fd = Os.open(directory.getPath(), OsConstants.O_RDONLY, 0);
+      try { Os.fsync(fd); }
+      finally { Os.close(fd); }
+    } catch (ErrnoException error) { throw new IOException(error); }
+  }
+
+  private void load(Uri uri, String requested) {
     busy = true;
     if (uri != null) message("正在校验整曲包，完成后自动打开。");
     IO.execute(() -> {
       try {
-        if (!root.isDirectory() && !root.mkdir()) throw new IOException();
-        Brp.recover(root);
-        String key = getPreferences(MODE_PRIVATE).getString("song", null);
-        if (uri != null || !Brp.id(key) || !new File(root, key + "/project.json").isFile()) {
+        if (!root.isDirectory()) {
+          if (!root.mkdir()) throw new IOException();
+          syncFolder(root.getParentFile());
+        }
+        Brp.recover(root, MainActivity::syncFolder);
+        String key = requested != null ? requested : getPreferences(MODE_PRIVATE).getString("song", null);
+        if (uri != null || !Brp.usable(root, key)) {
+          if (uri == null && Brp.id(key)) {
+            try (InputStream demo = getAssets().open("demo.beatroom")) {
+              if (!key.equals(Brp.snapshot(demo))) {
+                throw new Brp.Invalid("本机副本不完整。请重新选择原来的整曲包修复，或从本机曲库打开其他歌曲。");
+              }
+            }
+          }
           try (InputStream input = uri == null ? getAssets().open("demo.beatroom")
               : getContentResolver().openInputStream(uri)) {
             if (input == null) throw new IOException();
-            key = Brp.install(input, root, root.getUsableSpace());
+            key = Brp.install(input, root, root.getUsableSpace(), MainActivity::syncFolder);
           }
+          if (!Brp.usable(root, key)) throw new IOException();
         }
         String selected = key;
-        runOnUiThread(() -> {
-          busy = false;
-          open(selected);
-        });
+        runOnUiThread(() -> completeLoad(selected, null));
       } catch (IOException | RuntimeException error) {
         String reason = error instanceof Brp.Invalid ? error.getMessage()
             : "无法读取整曲包。请检查文件完整性、访问权限和设备空间。原文件保持不变。";
-        runOnUiThread(() -> {
-          busy = false;
-          if (!isDestroyed() && !isFinishing()) {
-            new AlertDialog.Builder(this).setTitle("未能打开").setMessage(reason)
-                .setPositiveButton("重新选择", (dialog, which) -> pick())
-                .setNeutralButton("本机曲库", (dialog, which) -> library())
-                .setNegativeButton("取消", null).show();
-          }
-        });
+        runOnUiThread(() -> completeLoad(null, reason));
       }
     });
+  }
+
+  private void completeLoad(String selected, String reason) {
+    busy = false;
+    if (isDestroyed() || isFinishing()) return;
+    // The activity may have been recreated while the system picker was open.
+    // A returned document takes priority over either outcome of startup.
+    if (pendingImport != null) {
+      Uri next = pendingImport;
+      pendingImport = null;
+      load(next, null);
+    } else if (reason == null) {
+      open(selected);
+    } else {
+      new AlertDialog.Builder(this).setTitle("未能打开").setMessage(reason)
+          .setPositiveButton("重新选择", (dialog, which) -> pick())
+          .setNeutralButton("本机曲库", (dialog, which) -> library())
+          .setNegativeButton(client.active == null ? "打开示范" : "取消", (dialog, which) -> {
+            if (client.active == null) load(null, "");
+          }).show();
+    }
   }
 
   private void message(String text) {
@@ -175,7 +210,7 @@ public final class MainActivity extends Activity {
       runOnUiThread(() -> {
         if (isDestroyed() || isFinishing()) return;
         new AlertDialog.Builder(this).setTitle("本机曲库 · 只读")
-            .setItems(names.toArray(new String[0]), (dialog, i) -> open(keys.get(i)))
+            .setItems(names.toArray(new String[0]), (dialog, i) -> load(null, keys.get(i)))
             .setPositiveButton("导入整曲包", (dialog, i) -> pick())
             .setNegativeButton("返回", null).show();
       });

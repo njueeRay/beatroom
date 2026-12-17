@@ -1,4 +1,5 @@
 const http = require('node:http');
+const {createHash} = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const {EditError, backupPath, loadEdits, readEditRequest, saveEdits} = require('./practice-edits.cjs');
@@ -56,6 +57,13 @@ function getProject(projectId) {
   return {projectId, projectDir, editFile, readJson, project, title, artist: projectId === sampleId ? 'Kevin MacLeod' : ''};
 }
 
+// Hash parsed data, not disk bytes. A restored score can have the same
+// number and song ID as an unrelated branch of the same recording.
+function scoreIdentity(timeline, events) {
+  const base = createHash('sha256').update(JSON.stringify([timeline.bars, timeline.durationSeconds, events])).digest('hex');
+  return edits => edits ? createHash('sha256').update(base).update(JSON.stringify(edits)).digest('hex') : base;
+}
+
 function localRequest(req) {
   return req.headers.host === expectedHost &&
     [undefined, `http://${expectedHost}`].includes(req.headers.origin) &&
@@ -78,6 +86,12 @@ function sendFile(req, res, file, mime, seekable = false) {
   }
 
   const headers = {'Content-Type': mime, 'Cache-Control': 'no-cache'};
+  if (mime.startsWith('text/html')) {
+    const html = fs.readFileSync(file, 'utf8').replace('<head>',
+      '<head>\n  <meta name="beatroom-storage" content="' + host.storageId + '">');
+    res.writeHead(200, {...headers, 'Content-Length':Buffer.byteLength(html)});
+    return res.end(req.method === 'HEAD' ? undefined : html);
+  }
   let start = 0;
   let end = size - 1;
   let status = 200;
@@ -128,9 +142,16 @@ async function exportScore(req, res, format, query, context) {
   if (revision !== currentRevision) {
     return sendJson(res, 409, {error: '谱面已有较新的修订，请重新载入后导出。', revision: currentRevision});
   }
+  const events = readJson('events.json').events;
+  const digest = scoreIdentity(timeline, events)(edits);
+  if ((query.has('digest') && query.get('digest') !== digest) ||
+      (req.headers['x-score-digest'] && req.headers['x-score-digest'] !== digest)) {
+    return sendJson(res, 409, {error:'这份修订的内容已变化。请核对曲库，重新打开后导出。'});
+  }
+  query.set('digest', digest);
   const score = {
     title, artist, durationSeconds: project.durationSeconds, revision,
-    bars: edits?.bars ?? timeline.bars, events: edits?.events ?? readJson('events.json').events,
+    bars: edits?.bars ?? timeline.bars, events: edits?.events ?? events,
     stemStyle: query.get('stems') === 'split' ? 'split' : 'up',
     annotations: (edits?.annotations ?? []).filter(item => query.get(item.kind === 'lyric' ? 'lyrics' : 'notes') !== '0'),
     sticking: query.get('sticking') === '0' ? [] : edits?.sticking ?? [],
@@ -172,6 +193,18 @@ async function handleRequest(req, res) {
     return sendJson(res, 403, {error: '请从本机练习页发起请求。'});
   }
   if (privateRoute) res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+  // Browser writes from older tabs lack any library binding. Never let
+  // them mutate the host that happens to be listening after a restart.
+  const fromPage = req.headers['sec-fetch-site'] === 'same-origin';
+  const mutation = privateRoute && !['HEAD','GET'].includes(req.method);
+  const storage = req.headers['x-beatroom-storage'];
+  if ((privateRoute && storage !== undefined && storage !== host.storageId) ||
+      ((privateRoute || query.has('print')) && query.has('storage') && query.get('storage') !== host.storageId) ||
+      (mutation && fromPage && !storage)) {
+    req.resume();
+    return sendJson(res, 409, {code:'library_changed',
+      error:'此地址已切换曲库或页面已过期。请保留本页，在新标签核对曲库后再操作。'});
+  }
   if (host.readOnly && privateRoute && !['HEAD','GET'].includes(req.method) &&
       !['/api/transfer/history','/api/transfer/export','/api/transfer/inspect'].includes(url)) {
     req.resume();
@@ -280,7 +313,8 @@ async function handleProject(req, res, url, query, context) {
     return reanalysis.handle(req, res, url, query, context, sendJson);
   }
   if (url === '/api/revisions' || url.startsWith('/api/revisions/')) {
-    return handleRevisions(req, res, url, context, expectedHost, sendJson);
+    return handleRevisions(req, res, url, context, expectedHost, sendJson, (timeline, score) =>
+      scoreIdentity(timeline, readJson('events.json').events)(score));
   }
   if (req.method === 'PUT' && url === '/api/edits') {
     try {
@@ -291,7 +325,16 @@ async function handleProject(req, res, url, query, context) {
           catalog.isTrashed(projectId) || readJson('project.json').projectId !== projectId) {
         throw new EditError(409, '当前歌曲已变更或已移入回收区。请核对曲库后重开。');
       }
-      return sendJson(res, 200, saveEdits(editFile, request, readJson('timeline.json')));
+      const timeline = readJson('timeline.json');
+      const identity = scoreIdentity(timeline, readJson('events.json').events);
+      const expected = req.headers['x-score-digest'];
+      const saved = saveEdits(editFile, request, timeline, prior => {
+        if ((expected !== undefined || req.headers['x-beatroom-storage']) && expected !== identity(prior)) {
+          throw new EditError(409, '同一修订的内容已被替换。请保留草稿，在新标签重新打开并核对。');
+        }
+      });
+      res.setHeader('X-Score-Digest', identity(saved));
+      return sendJson(res, 200, saved);
     } catch (error) {
       req.resume();
       if (error instanceof EditError) {
@@ -335,7 +378,9 @@ async function handleProject(req, res, url, query, context) {
         recoveryCode = error.recoveryCode;
         recoveryMessage = error.recoveryReason ?? error.message;
       }
-      const suffix = `?song=${projectId}`;
+      const events = readJson('events.json').events;
+      const identity = scoreIdentity(timeline, events);
+      const suffix = `?song=${projectId}&storage=${host.storageId}`;
       const tracks = {original: `/audio/input.wav${suffix}`, drums: `/audio/drums.wav${suffix}`, backing: `/audio/drumless.wav${suffix}`};
       await Promise.all(Object.entries(tracks).map(async ([key, src]) => {
         const file = path.join(projectDir, path.basename(src.split('?')[0]));
@@ -352,7 +397,8 @@ async function handleProject(req, res, url, query, context) {
       return sendJson(res, 200, {
         title, artist, demo: project.demo === true,
         projectId, durationSeconds: project.durationSeconds, estimatedBpm: project.estimatedBpm,
-        timeline, events: readJson('events.json').events, tracks, edits,
+        timeline, events, tracks, edits, storageId:host.storageId,
+        r0Digest:identity(null), baseDigest:recoveryCode ? null : identity(edits),
         recoveryRequired: Boolean(recoveryCode), recoveryCode, recoveryMessage,
         capabilities:host.permissions({tracks,recoveryRequired:Boolean(recoveryCode)}),
         annotationSchemaVersion: 1, reviewSchemaVersion: 1, stickingSchemaVersion: 1,

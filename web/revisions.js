@@ -97,7 +97,8 @@ function createRevisionTools({apply}) {
   const copy = get('revision-copy'), picker = get('revision-select'), restore = get('revision-restore');
   const clash = get('revision-conflict'), inbox = get('revision-recovery');
   const prefix = 'beatroom/recovery/' + project.projectId + '/';
-  const key = prefix + crypto.randomUUID();
+  const storageId = project.storageId;
+  const key = prefix + (storageId ? storageId + '/' : '') + crypto.randomUUID();
   const pack = score => JSON.stringify({
     events: score.events, bars: score.bars, annotations: score.annotations ?? [],
     reviewMarkers: score.reviewMarkers ?? [], sticking: score.sticking ?? [],
@@ -107,6 +108,7 @@ function createRevisionTools({apply}) {
   const changed = () => steps[index] !== baseline;
   const locked = () => saving || calibrationPending;
   const recovery = project.recoveryRequired;
+  const readOnly = project.capabilities?.restore === false;
   const incomplete = ['original', 'drums', 'backing'].some(track => !project.tracks[track]);
 
   function action(label, click) {
@@ -124,15 +126,19 @@ function createRevisionTools({apply}) {
       const issue = ScoreLimits.writeIssue(payload);
       if (issue) throw new Error(issue);
     }
-    const response = await fetch('/api/' + path + songQuery, body === undefined ? {cache:'no-store'} :
+    const send = globalThis.BeatroomAPI?.request ?? fetch;
+    const response = await send('/api/' + path + songQuery, body === undefined ? {cache:'no-store'} :
       {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)});
     const result = await response.json();
     if (!response.ok) throw new Error(result.error || '操作失败，请重试。');
+    if (/^revisions\/\d+\.json$/.test(path)) result.baseDigest = response.headers?.get('X-Score-Digest');
     return result;
   }
   function checkpoint() {
     try {
-      if (changed()) localStorage.setItem(key, JSON.stringify({time:Date.now(), score:draft}));
+      if (changed()) localStorage.setItem(key, JSON.stringify({
+        time:Date.now(), storageId, baseDigest:project.baseDigest, score:draft,
+      }));
       else localStorage.removeItem(key);
     } catch {
       feedback.textContent = '浏览器未能更新恢复点，请手动保存或另存副本。';
@@ -175,8 +181,8 @@ function createRevisionTools({apply}) {
       : revisionLabel() + (dirty ? ' · 草稿' : '');
     undo.disabled = locked() || !index;
     redo.disabled = locked() || index === steps.length - 1;
-    copy.disabled = locked() || copying;
-    restore.disabled = locked() || copying || !preview || (recovery ? incomplete : pack(preview) === steps[index]);
+    copy.disabled = readOnly || locked() || copying;
+    restore.disabled = readOnly || locked() || copying || !preview || (recovery ? incomplete : pack(preview) === steps[index]);
     if (preview) get('revision-diff').textContent = recovery ?
       '与转录原稿相比  ' + revisionSummary(baseDraft(), preview) : '恢复后  ' + revisionSummary(draft, preview);
     if (other) renderConflict();
@@ -242,7 +248,7 @@ function createRevisionTools({apply}) {
     } catch (err) { if (token === generation) diff.textContent = err.message; }
   }
   async function saveCopy(score = draft) {
-    if (locked() || copying) return;
+    if (readOnly || locked() || copying) return;
     if (incomplete) {
       feedback.textContent = '音轨不完整，无法另存。请保留原目录，从完整备份恢复。';
       return;
@@ -284,15 +290,17 @@ function createRevisionTools({apply}) {
       if (next === disk && dirty && !confirm('将本页切到磁盘版？本次替换仍可撤销。')) return;
       const candidate = {...JSON.parse(pack(next)), revision:disk.revision};
       if (!canWriteScore(candidate)) return;
-      const prior = {savedEdits, previousRevision:project.previousRevision, other, baseline};
+      const prior = {savedEdits, previousRevision:project.previousRevision, baseDigest:project.baseDigest, other, baseline};
       savedEdits = disk;
       project.previousRevision = other.previousRevision;
+      project.baseDigest = other.baseDigest;
       other = null;
       clash.hidden = true;
       baseline = pack(baseDraft());
       if (!apply(candidate)) {
         savedEdits = prior.savedEdits;
         project.previousRevision = prior.previousRevision;
+        project.baseDigest = prior.baseDigest;
         other = prior.other;
         baseline = prior.baseline;
         sync();
@@ -312,13 +320,18 @@ function createRevisionTools({apply}) {
   }
   async function conflict() {
     const fresh = await request('project');
-    if (fresh.projectId !== project.projectId || !fresh.edits) {
+    if (fresh.projectId !== project.projectId || fresh.storageId !== storageId || !fresh.edits) {
       throw new Error('无法读取同一首歌的当前修订，请保留草稿并在新标签页核对曲库。');
+    }
+    if (fresh.edits.revision === revision() && fresh.baseDigest !== project.baseDigest) {
+      throw new Error('同一修订的基准谱已更换。请保留草稿并在新标签页核对，不能直接合并。');
     }
     const base = revision()
       ? await request('revisions/' + revision() + '.json').catch(() => null)
       : {events:fresh.events, bars:fresh.timeline.bars};
-    const commonBase = fresh.edits.revision > revision() && base && pack(base) === baseline;
+    const origin = revision() ? base?.baseDigest : fresh.r0Digest;
+    const commonBase = fresh.edits.revision > revision() && base && pack(base) === baseline &&
+      storageId && fresh.baseDigest && project.baseDigest && origin === project.baseDigest;
     other = {...fresh, commonBase};
     renderConflict();
     clash.scrollIntoView({block:'center'});
@@ -329,31 +342,53 @@ function createRevisionTools({apply}) {
     try {
       for (const id of Object.keys(localStorage)) {
         if (!id.startsWith(prefix) || id === key) continue;
+        const suffix = id.slice(prefix.length);
+        if (suffix.includes('/') && !suffix.startsWith(storageId + '/')) continue;
         const raw = localStorage.getItem(id);
+        if (raw === null) continue;
         let item;
         try { item = JSON.parse(raw); } catch { /* Allow removing a damaged checkpoint. */ }
+        if (item?.storageId && item.storageId !== storageId) continue;
         const valid = Number.isFinite(item?.time) && Number.isSafeInteger(item?.score?.revision);
-        if (valid && pack(item.score) === baseline) continue;
+        const identified = valid && storageId && storageId === item.storageId && item.baseDigest && project.baseDigest;
+        const comparable = identified && (item.score.revision < revision() ||
+          (item.score.revision === revision() && item.baseDigest === project.baseDigest));
+        if (comparable && pack(item.score) === baseline) continue;
         const row = document.createElement('div');
+        const download = action('下载草稿 JSON', () => {
+          const link = document.createElement('a');
+          link.download = 'beatroom-draft-' + project.projectId.slice(0,8) + '.json';
+          link.href = URL.createObjectURL(new Blob([raw], {type:'application/json'}));
+          link.click();
+          setTimeout(() => URL.revokeObjectURL(link.href), 1500);
+        });
+        const manual = '请下载草稿 JSON，回到原曲库对照谱面，手动补回所需修改。';
         const inspect = action('对照草稿', async () => {
           try {
+            const current = revision(), digest = project.baseDigest;
+            const stale = () => locked() || current !== revision() || digest !== project.baseDigest;
+            if (stale()) return;
+            const number = item.score.revision;
+            const base = number === current ? baseDraft() : number === 0 ?
+              {revision:0,events:project.events,bars:project.timeline.bars} :
+              await request('revisions/' + number + '.json').catch(() => null);
+            if (stale()) return;
+            const origin = number === current ? digest : number === 0 ? project.r0Digest : base?.baseDigest;
+            if (base?.revision !== number || item.baseDigest !== origin) {
+              feedback.textContent = '草稿所依据的修订已改变或不可用。' + manual;
+              return;
+            }
             const score = await request('revisions/validate', item.score);
-            if (locked()) return;
-            const current = revision();
-            let proposed = score;
-            if (score.revision !== current || dirty) {
-              let base;
-              if (score.revision === current) base = baseDraft();
-              else if (score.revision === 0) base = {revision:0, events:project.events, bars:project.timeline.bars};
-              else if (score.revision < current) base = await request('revisions/' + score.revision + '.json').catch(() => null);
-              if (locked() || current !== revision()) return;
-              if (base?.revision === score.revision) {
-                proposed = mergeRevisions(base, score, draft).result;
-              } else proposed = null;
-              if (!proposed) {
-                if (confirm('草稿与本页存在冲突或缺少基准，不能直接恢复。要把旧草稿另存为副本吗？')) await saveCopy(score);
-                return;
-              }
+            if (stale() || score.revision !== number) return;
+            if (localStorage.getItem(id) !== raw) {
+              feedback.textContent = '草稿记录已在另一页更新，请重新核对。';
+              recoveries();
+              return;
+            }
+            const proposed = number !== current || dirty ? mergeRevisions(base, score, draft).result : score;
+            if (!proposed) {
+              if (confirm('草稿与本页存在冲突，不能直接恢复。要把旧草稿另存为副本吗？')) await saveCopy(score);
+              return;
             }
             const message = revisionSummary(draft, proposed);
             if (!confirm(message + '\n合并到本页草稿？可撤销，磁盘版保持不变。')) return;
@@ -361,14 +396,16 @@ function createRevisionTools({apply}) {
             if (reviewPanel.hidden) get('review-toggle').click();
           } catch (err) { feedback.textContent = err.message; }
         });
-        inspect.disabled = !valid;
         const remove = action('移除记录', () => {
           if (!confirm('确认该页面已关闭，并移除这条浏览器草稿记录？')) return;
           if (localStorage.getItem(id) === raw) localStorage.removeItem(id);
           recoveries();
         });
         row.append(valid ? '浏览器草稿 · 基于修订 ' + item.score.revision + ' · ' +
-          new Date(item.time).toLocaleString('zh-CN') : '草稿记录已损坏', inspect, remove);
+          new Date(item.time).toLocaleString('zh-CN') : '草稿记录已损坏。');
+        if (comparable) row.append(inspect);
+        else row.append((identified ? '基准谱不一致。' : '无法确认原曲库和基准谱。') + manual);
+        row.append(download, remove);
         inbox.append(row);
         inbox.hidden = false;
       }
@@ -381,11 +418,12 @@ function createRevisionTools({apply}) {
       const link = document.createElement('a');
       link.href = '/transfer.html';
       link.textContent = '从完整备份恢复';
-      inbox.append(project.recoveryMessage || '当前谱面无法读取。', '请保留原目录。',
+      if (readOnly) inbox.append(project.recoveryMessage || '当前谱面无法读取。', '曲库只读，仅可预览历史。请保留原目录，切换到可写曲库后再另存副本或恢复备份。');
+      else inbox.append(project.recoveryMessage || '当前谱面无法读取。', '请保留原目录。',
         incomplete ? '音轨不完整，历史仅可预览，无法另存。请' : '可将通过校验的历史另存为副本，或', link, '。');
-      restore.textContent = '将此修订另存为副本';
+      restore.textContent = readOnly ? '只读曲库，无法另存副本' : '将此修订另存为副本';
       restore.onclick = () => {
-        if (preview && confirm('复制修订 ' + preview.revision + ' 和三条音轨到曲库？原项目保持不变。')) {
+        if (!readOnly && preview && confirm('复制修订 ' + preview.revision + ' 和三条音轨到曲库？原项目保持不变。')) {
           void saveCopy(preview);
         }
       };

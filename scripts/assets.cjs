@@ -38,6 +38,7 @@ const assets = {
     "library.js",
     "limits.js",
     "listen-checks.js",
+    "local-api.js",
     "mark.svg",
     "memory.css",
     "memory.js",

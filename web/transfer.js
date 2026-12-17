@@ -65,7 +65,7 @@
     const binary = body instanceof File;
     let response;
     try {
-      response = await fetch(url, body ? {
+      response = await BeatroomAPI.request(url, body ? {
         method: 'POST', body: binary ? body : JSON.stringify(body),
         headers: {'Content-Type': binary ? 'application/octet-stream' : 'application/json'},
       } : {});
@@ -157,7 +157,7 @@
   function personal() {
     if (!$('personal').checked) return {};
     try {
-      const saved = localStorage.getItem(practiceKey($('song').value));
+      const saved = localStorage.getItem(practiceKey($('song').value, false));
       return {practice: saved ? JSON.parse(saved) : null, stems: localStorage.getItem(stemKey)};
     } catch { throw new Error('无法读取进度。请检查浏览器存储，或取消附带进度。'); }
   }
@@ -181,7 +181,7 @@
       const historySelection = {token: historyPlan.token, count: +$('history-count').value};
       const result = await request('/api/transfer/export', {song, title, historySelection, media: $('full').checked, ...personal()});
       const a = document.createElement('a');
-      a.href = '/api/transfer/download?ticket=' + result.ticket;
+      a.href = BeatroomAPI.link('/api/transfer/download?ticket=' + result.ticket);
       a.download = '';
       a.click();
       notify('已请求下载 ' + bytes(result.size) + '，含 ' + result.history + ' 份历史修订。请在浏览器下载列表中确认。');

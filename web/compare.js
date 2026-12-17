@@ -166,7 +166,7 @@ function createComparison({apply, listen, stop}) {
     const params = new URLSearchParams(songQuery);
     if (id) params.set('id',id);
     const path = '/api/reanalysis' + (action === 'cancel' ? '/cancel' : '');
-    const response = await fetch(path + '?' + params, action
+    const response = await BeatroomAPI.request(path + '?' + params, action
       ? {method:'POST', headers:{'Content-Type':'application/json'}, body:'{}'}
       : {cache:'no-store'});
     const result = await response.json();

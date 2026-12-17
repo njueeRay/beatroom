@@ -179,7 +179,9 @@ function loadEdits(file, timeline) {
   }
 }
 
-function saveEdits(file, input, timeline) {
+// The revision number can repeat after restoring an older library. Check
+// the editor's actual starting point under the same lock as the replacement.
+function saveEdits(file, input, timeline, checkBase) {
   const changes = validateEdits(input, timeline);
   const lockFile = `${file}.lock`;
   const temporaryFile = `${file}.${crypto.randomUUID()}.tmp`;
@@ -200,6 +202,7 @@ function saveEdits(file, input, timeline) {
     if (input.revision !== revision) {
       throw new EditError(409, '已在其他页面保存较新版本，请重新加载后再修改。', revision);
     }
+    checkBase?.(prior);
     const saved = {
       revision: revision + 1, ...changes,
       annotations: changes.annotations ?? prior?.annotations ?? [],

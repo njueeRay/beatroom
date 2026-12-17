@@ -49,6 +49,7 @@ async function editor(bars = original, failure) {
   run(source('annotations'));
   run(source('score-time'));
   run(source('exports'));
+  run(source('local-api'));
   run(source('progress-key'));
   run(source('app'));
   ctx.fetch = async () => failure ?? {ok:true,json:async()=>model};

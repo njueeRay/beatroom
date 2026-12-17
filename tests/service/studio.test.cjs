@@ -180,7 +180,14 @@ test('旧标签跨服务重启仍绑定原曲，当前谱丢失时只读恢复�
   assert.equal((await put(song, score)).status, 409);
   assert.equal((await read(a)).annotations[0].text, '只改第一首');
   assert.deepEqual(await read(b), before);
-  assert.ok(Object.values((await project()).tracks).every(p => p.endsWith(song)));
+  const loaded = await project();
+  assert.match(loaded.storageId, /^[a-f0-9]{16}$/);
+  assert.equal(Object.keys(loaded.tracks).length, 3);
+  for (const route of Object.values(loaded.tracks)) {
+    const params = new URL(route, base).searchParams;
+    assert.deepEqual(params.getAll('song'), [a.id]);
+    assert.deepEqual(params.getAll('storage'), [loaded.storageId]);
+  }
   assert.equal((await fetch(base + '/api/export/midi' + song + '&revision=6')).status, 200);
   assert.equal((await fetch(base + '/api/revisions' + song)).status, 200);
   assert.equal((await fetch(base + '/api/revisions/copy', {method:'POST'})).status, 400);
