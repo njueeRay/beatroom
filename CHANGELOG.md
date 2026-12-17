@@ -2,7 +2,9 @@
 
 ## [Unreleased]
 
-- 新增 [Windows x64 Flutter 客户端预览](platforms/flutter/README.md)。独立窗口支持本地曲库、导入分析、三轨跟练、63 条基本功、校谱、打印与备份。使用单独的进度文件。现有 Web 启动方式不变。
+## [0.10.0-dev.3] - 2026-12-18
+
+- 新增 Windows x64 Flutter 客户端预览（源码内的 `platforms/flutter/README.md`）。独立窗口支持本地曲库、导入分析、三轨跟练、63 条基本功、校谱、打印与备份。使用单独的进度文件。现有 Web 启动方式不变。
 
 ## [0.9.0-rc.6] - 本地候选版
 
