@@ -325,6 +325,43 @@ Future<void> main(List<String> args) async {
     verifyMidi(await File('$prefix.midi').readAsBytes());
     verifyXml(await File('$prefix.musicxml').readAsString());
     stdout.writeln('PASS restarted, MIDI and MusicXML edits verified');
+    final light = File('$prefix-light.beatroom');
+    await api.export(
+      song,
+      'beatroom',
+      light.path,
+      practice,
+      true,
+      media: false,
+      personal: false,
+    );
+    final plan = await api.json('/api/transfer/inspect', file: light);
+    check(
+      plan['media'] == false && plan['practice'] == null,
+      'private light backup',
+    );
+    final linked = await api.json(
+      '/api/transfer/restore?token=${plan["token"]}&match=$songId',
+      file: light,
+    );
+    check(linked['projectId'] != songId, 'independent linked song');
+    final old = await api.json(
+      '/api/transfer/state',
+      body: {
+        'song': songId,
+        'duration': plan['duration'],
+        'practice': practice,
+        'stems': 'split',
+      },
+    );
+    check(same(old['practice'], practice), 'legacy progress validation');
+    final history = await api.json('/api/revisions?song=$songId');
+    check((history['versions'] as List).isNotEmpty, 'saved history');
+    final ref = await api.json('/api/reference?song=$songId');
+    check(ref['revision'] == 2, 'reference base');
+    print(
+      'PASS lightweight backup without practice, matched WAVs, legacy state, history, reference',
+    );
     final archive = File('$prefix.beatroom');
     final preview = await api.json('/api/transfer/inspect', file: archive);
     final restored = await api.json(

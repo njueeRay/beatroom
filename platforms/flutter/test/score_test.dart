@@ -52,6 +52,49 @@ ScoreMap example() {
 }
 
 void main() {
+  testWidgets(
+    'rhythm grid uses the same times and hides practice parts without editing',
+    (tester) async {
+      final source = example();
+      final raw = jsonEncode(source);
+      double? at;
+      Future<void> render(bool hide) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: ScoreView(
+                project: source,
+                position: 0,
+                onSeek: (v) => at = v,
+                columns: 1,
+                scale: 1,
+                playing: false,
+                split: true,
+                loopStart: 1,
+                loopEnd: 1,
+                follow: true,
+                grid: true,
+                hidden: hide ? {'kick'} : {},
+                showLyrics: !hide,
+                showHands: !hide,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      await render(false);
+      expect(find.text('底鼓'), findsWidgets);
+      expect(find.text('Cue'), findsOneWidget);
+      await tester.tap(find.text('●').first);
+      expect(at, 0);
+      await render(true);
+      expect(find.text('底鼓'), findsNothing);
+      expect(find.text('Cue'), findsNothing);
+      expect(jsonEncode(source), raw);
+    },
+  );
   test(
     'regroup consecutive measures preserves all anchors, original and following measure numbers',
     () {

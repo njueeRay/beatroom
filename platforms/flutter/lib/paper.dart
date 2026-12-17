@@ -5,7 +5,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:flutter/painting.dart';
+import 'package:flutter/rendering.dart';
 
 import 'score.dart';
 import 'score_model.dart';
@@ -407,4 +407,25 @@ Stream<List<int>> _encode(_Book book) async* {
     'trailer\n<< /Size $size /Root 1 0 R /Info 3 0 R >>\n'
     'startxref\n$xref\n%%EOF\n',
   );
+}
+
+class PageProof extends CustomPainter {
+  PageProof(ScoreMap song, int columns, double scale, bool split, int page)
+    : book = _Book(song, columns, scale.clamp(.75, 1.5), split) {
+    index = page.clamp(0, book.pages.length - 1);
+  }
+  final _Book book;
+  late final int index;
+  int get count => book.pages.length;
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.save();
+    canvas.clipRect(Offset.zero & size);
+    canvas.scale(size.width / _width, size.height / _height);
+    book.paint(canvas, index);
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(PageProof oldDelegate) => true;
 }

@@ -3,9 +3,9 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'score_model.dart';
 
-const scoreInk = Color(0xFF20242A);
-const scoreAccent = Color(0xFFF45420);
-const scoreMuted = Color(0xFF707883);
+const scoreInk = Color(0xFF20232C);
+const scoreAccent = Color(0xFFED510D);
+const scoreMuted = Color(0xFF635C54);
 
 /// Staff metrics in logical engraving units. Reflow changes the space between
 /// beat anchors, never the aspect ratio of the ink, stems or hand labels.
@@ -41,15 +41,17 @@ class StaffPainter extends CustomPainter {
     this.hands,
     this.scale,
     this.signature,
-    this.split,
-  );
+    this.split, {
+    this.compactMargins = false,
+  });
   final Measure measure;
   final Map<Strike, String> hands;
   final double scale;
-  final bool signature, split;
+  final bool signature, split, compactMargins;
 
   @override
   bool shouldRepaint(StaffPainter old) =>
+      old.compactMargins != compactMargins ||
       old.measure != measure ||
       old.scale != scale ||
       old.signature != signature ||
@@ -63,7 +65,7 @@ class StaffPainter extends CustomPainter {
       scale,
       math.min(
         size.width / measure.minimumWidth,
-        size.height / StaffGeometry.height,
+        size.height / (compactMargins ? 108 : StaffGeometry.height),
       ),
     );
     final geometry = StaffGeometry(measure, size.width / ratio, signature);
@@ -130,7 +132,7 @@ class _Engraver {
   void draw(bool split) {
     final bar = g.measure;
     final thin = Paint()
-      ..color = const Color(0xFF677078)
+      ..color = const Color(0xFF353641)
       ..strokeWidth = .85;
     for (int i = 0; i < 5; i++) {
       canvas.drawLine(

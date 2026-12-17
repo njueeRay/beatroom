@@ -7,6 +7,15 @@ import 'package:ffi/ffi.dart';
 
 typedef Data = Map<String, dynamic>;
 
+final _drop = DynamicLibrary.executable()
+    .lookupFunction<Pointer<Utf16> Function(), Pointer<Utf16> Function()>(
+      'br_drop',
+    );
+String? takeDrop() {
+  final file = _drop();
+  return file == nullptr ? null : file.toDartString();
+}
+
 class RoomError implements Exception {
   final String message;
   const RoomError(this.message);
@@ -295,6 +304,9 @@ class LocalService {
     String path,
     Data practice,
     bool split, {
+    bool media = true,
+    bool personal = true,
+    String visibility = '',
     Future<bool> Function(int total, int recent)? confirmHistory,
   }) async {
     final id = song['projectId'], rev = song['edits']?['revision'] ?? 0;
@@ -315,9 +327,10 @@ class LocalService {
         '/api/transfer/export',
         body: {
           'song': id,
-          'media': true,
-          'practice': practice,
-          'stems': style,
+          'media': media,
+          if (personal && practice.isNotEmpty)
+            'practice': {...practice}..remove('updatedAt'),
+          if (personal) 'stems': style,
           'title': song['title'],
           'historySelection': {'token': plan['token'], 'count': recent},
         },
@@ -331,7 +344,7 @@ class LocalService {
       res = await _send('/api/transfer/download?ticket=${info['ticket']}');
     } else {
       res = await _send(
-        '/api/export/$type?song=$id&revision=$rev&stems=$style',
+        '/api/export/$type?song=$id&revision=$rev&stems=$style$visibility',
         digest: song['baseDigest'],
       );
       if (res.headers.value('X-Score-Revision') != '$rev') {

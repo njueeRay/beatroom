@@ -5,9 +5,9 @@ const path = require('node:path');
 const vm = require('node:vm');
 const source = fs.readFileSync(path.resolve(__dirname, '../../web/drill-library.js'), 'utf8');
 const data = vm.runInNewContext(source + `
-({groups: DRILL_GROUPS, parts: DRILL_PARTS, exercises: DRILL_LIBRARY.map(x => {
+({groups: DRILL_GROUPS, parts: DRILL_PARTS, focus:DRILL_FOCUS.map(x=>x.slice(0,3)), exercises: DRILL_LIBRARY.map(x => {
  const steps=x.subdivisions*(x.beats || 4)*x.bars;
- return {...x, cells:Array.from({length:steps},(_,n)=>({
+ return {...x, focus:DRILL_FOCUS.filter(f=>f[3](x)).map(f=>f[0]), cells:Array.from({length:steps},(_,n)=>({
     count:drillCount(x,n),hits:drillActions(x,n)
  }))};
 })})`, {}, {timeout:2000});

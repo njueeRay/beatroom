@@ -1,6 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
+import 'drill_sound.dart';
+import 'score_model.dart';
 import 'package:flutter/foundation.dart';
 import 'service.dart';
 import 'audio.dart';
@@ -55,6 +58,8 @@ class ProgressStore {
           readOnly = true;
         }
       }
+      if (state.containsKey('last') && state[state['last']] is! Data)
+        readOnly = true;
     } catch (_) {
       readOnly = true;
     }
@@ -79,6 +84,8 @@ class Room extends ChangeNotifier {
   List<Data> songs = [];
   Data? project, draft;
   Data prefs = {};
+  // Temporary coaching exercises must never replace the normal resume target.
+  Data? beforeExercise;
   bool get dirty => draft != null;
   Data get song => project!;
   String get id => song['projectId'];
@@ -137,10 +144,35 @@ class Room extends ChangeNotifier {
     store.load();
     await refresh();
     _timer = Timer.periodic(const Duration(milliseconds: 32), (_) {
-      if (!playing) return;
       try {
+        if (preparing) {
+          final tick = _prep!;
+          final left = (_prepBeats - (tick.position / _step).floor()).clamp(
+            1,
+            _prepBeats,
+          );
+          if (left != remaining) {
+            remaining = left;
+            notifyListeners();
+          }
+          if (!tick.playing) {
+            _stopPrep();
+            _play();
+          }
+          return;
+        }
+        if (!playing) return;
+        final prior = position;
         time.value = _playhead;
+        if (loop && position < prior - .08) {
+          rounds++;
+          if (ramp && speed < 1)
+            setSpeed(((speed * 100).round() + 5).clamp(50, 100) / 100);
+          if (memory) masked = !masked;
+          notifyListeners();
+        }
         if (!audio.playing) {
+          _drums?.pause();
           playing = false;
           persist();
           notifyListeners();
@@ -148,10 +180,133 @@ class Room extends ChangeNotifier {
         if (DateTime.now().difference(_last).inSeconds >= 5) persist();
       } catch (e) {
         playing = false;
+        _stopPrep();
+        try {
+          audio.pause();
+          _drums?.pause();
+        } catch (_) {
+          /* Preserve first error. */
+        }
         issue = e.toString();
         notifyListeners();
       }
     });
+  }
+
+  bool grid = false,
+      showLyrics = true,
+      showNotes = true,
+      showHands = true,
+      countIn = false;
+  bool ramp = false, memory = false, masked = false;
+  int rounds = 0;
+  Set<String> hidden = {};
+  Map<double, String> sections = {};
+  DeckAudio? _prep, _drums;
+  File? _prepFile, _drumFile;
+  bool get overlay => _drums != null;
+  bool get preparing => _prep != null;
+  int remaining = 0, _prepBeats = 4;
+  double _step = .5;
+
+  void _stopPrep() {
+    _prep?.dispose();
+    _prep = null;
+    _removeScratch(_prepFile);
+    _prepFile = null;
+    remaining = 0;
+  }
+
+  void _removeScratch(File? file) {
+    try {
+      if (file != null && file.existsSync()) file.deleteSync();
+    } on FileSystemException {
+      /* Optional audio cache. */
+    }
+  }
+
+  File _scratch(String kind) {
+    final dir = Directory('${api.home.path}/tmp')..createSync(recursive: true);
+    return File(
+      '${dir.path}/$kind-$pid-${DateTime.now().microsecondsSinceEpoch}.wav',
+    );
+  }
+
+  void _startPrep() {
+    final beats = (bars[index]['beats'] as List);
+    _prepBeats = beats.length.clamp(1, 12);
+    final bpm = ((song['estimatedBpm'] as num?) ?? 90) * speed;
+    final rate = bpm.round().clamp(20, 300);
+    _step = 60 / rate;
+    final clip = synthesizeDrill(
+      {
+        'beats': _prepBeats,
+        'subdivisions': 1,
+        'cells': List.filled(_prepBeats, {'hits': []}),
+      },
+      rate,
+      false,
+      true,
+      true,
+      {},
+    );
+    try {
+      final file = _prepFile = _scratch('prep');
+      file.writeAsBytesSync(clip.bytes);
+      _prep = DeckAudio();
+      _prep!
+        ..open(file.absolute.path)
+        ..play();
+      remaining = _prepBeats;
+      notifyListeners();
+    } catch (_) {
+      _stopPrep();
+      rethrow;
+    }
+  }
+
+  void _syncDrums() {
+    final deck = _drums;
+    if (deck == null) return;
+    deck.setRate(speed);
+    deck.setLoop(null, null);
+    deck.seek(audio.position);
+    deck.setLoop(loop ? start - lead : null, loop ? end - lead : null);
+  }
+
+  void resetTraining() {
+    _stopPrep();
+    _drums?.dispose();
+    _drums = null;
+    _removeScratch(_drumFile);
+    _drumFile = null;
+    beforeExercise = null;
+    ramp = memory = masked = false;
+    rounds = 0;
+  }
+
+  void setOverlay(bool enabled) {
+    _drums?.dispose();
+    _drums = null;
+    _removeScratch(_drumFile);
+    _drumFile = null;
+    if (enabled) {
+      final file = _drumFile = _scratch('overlay');
+      try {
+        final score = ScoreDraft({...song, if (dirty) 'edits': draft});
+        _renderOverlay(file, score, duration, hidden);
+        _drums = DeckAudio();
+        _drums!.open(file.absolute.path);
+        _syncDrums();
+        if (playing) _drums!.play();
+      } catch (_) {
+        _drums?.dispose();
+        _drums = null;
+        _removeScratch(file);
+        rethrow;
+      }
+    }
+    notifyListeners();
   }
 
   Future<void> refresh() async {
@@ -178,9 +333,28 @@ class Room extends ChangeNotifier {
         ? p['track']
         : tracks.keys.firstWhere(available.containsKey);
     audio.open(api.wave(data, choice));
+    resetTraining();
+    _undo.clear();
+    _redo.clear();
     project = data;
     draft = null;
     prefs = p;
+    follow = p['follow'] != false;
+    grid = (p['gridView'] ?? p['grid']) == true;
+    countIn = (p['countIn'] ?? p['prep']) == true;
+    showLyrics = p['lyrics'] != false;
+    showNotes = p['notes'] != false;
+    showHands = p['hands'] != false;
+    hidden = {
+      for (final id in kitLabels.keys)
+        if (p['hidden'] is List && p['hidden'].contains(id)) id,
+    };
+    sections = {
+      if (p['sections'] is Map)
+        for (final e in (p['sections'] as Map).entries)
+          if (double.tryParse(e.key) != null && e.value is String)
+            double.parse(e.key): e.value as String,
+    };
     track = choice;
     playing = false;
     issue = null;
@@ -220,13 +394,18 @@ class Room extends ChangeNotifier {
     audio.open(api.wave(song, key));
     track = key;
     _configure();
-    if (resume) toggle();
+    if (resume) _play();
     persist();
     notifyListeners();
   }
 
   void pause() {
+    if (preparing) {
+      _stopPrep();
+      notifyListeners();
+    }
     if (playing) {
+      _drums?.pause();
       audio.pause();
       playing = false;
       time.value = _playhead;
@@ -236,17 +415,33 @@ class Room extends ChangeNotifier {
   }
 
   void toggle() {
-    if (playing) {
+    if (playing || preparing) {
       pause();
       return;
     }
     if (position >= duration - .01) seek(loop ? start : 0);
+    if (countIn) {
+      _startPrep();
+      return;
+    }
+    _play();
+  }
+
+  void _play() {
+    _syncDrums();
     audio.play();
+    try {
+      _drums?.play();
+    } catch (_) {
+      audio.pause();
+      rethrow;
+    }
     playing = true;
     notifyListeners();
   }
 
   void seek(double at) {
+    if (preparing) _stopPrep();
     at = at.clamp(0, duration);
     if (loop && (at < start || at >= end)) {
       audio.setLoop(null, null);
@@ -254,6 +449,7 @@ class Room extends ChangeNotifier {
     }
     audio.seek(_sourceTime(at));
     time.value = lead > 0 ? _playhead : at;
+    _syncDrums();
     notifyListeners();
   }
 
@@ -267,18 +463,50 @@ class Room extends ChangeNotifier {
       end = b!;
     }
     time.value = _playhead;
+    _syncDrums();
     persist();
     notifyListeners();
   }
 
   void setSpeed(double value) {
+    if (preparing) pause();
     audio.setRate(value);
     speed = value;
+    _drums?.setRate(value);
     persist();
     notifyListeners();
   }
 
+  final List<Data?> _undo = [], _redo = [];
+  bool get canUndo => _undo.isNotEmpty;
+  bool get canRedo => _redo.isNotEmpty;
+  void undo() {
+    if (canUndo) {
+      _redo.add(draft);
+      _apply(_undo.removeLast());
+    }
+  }
+
+  void redo() {
+    if (canRedo) {
+      _undo.add(draft);
+      _apply(_redo.removeLast());
+    }
+  }
+
   void setDraft(Data? edit) {
+    if (edit == null) {
+      _undo.clear();
+    } else {
+      if (_undo.length >= 40) _undo.removeAt(0);
+      _undo.add(draft);
+    }
+    _redo.clear();
+    _apply(edit);
+  }
+
+  void _apply(Data? edit) {
+    if (overlay) setOverlay(false);
     // Only measure selections follow calibration. A timestamp bookmark
     // continues to refer to the recording, even on an identical downbeat.
     if (loop && barLoop) {
@@ -311,13 +539,17 @@ class Room extends ChangeNotifier {
   Future<void> save() async {
     if (!dirty) return;
     final result = await api.save(song, draft!);
+    _undo.clear();
+    _redo.clear();
     project = result;
     draft = null;
     notifyListeners();
   }
 
   Data get practice => {
-    for (final k in ['phrases', 'memory', 'phraseCuts', 'countIn', 'gridView'])
+    'countIn': countIn,
+    'gridView': grid,
+    for (final k in ['phrases', 'memory', 'phraseCuts'])
       if (prefs.containsKey(k)) k: prefs[k],
     'time': position.clamp(0, duration),
     'track': track,
@@ -330,13 +562,34 @@ class Room extends ChangeNotifier {
     if (project == null) return;
     _last = DateTime.now();
     try {
+      final original = beforeExercise;
       store.save(id, {
         ...practice,
         'barLoop': barLoop,
         'earlyAttack': earlyAttack,
         'stems': split ? 'split' : 'up',
+        'updatedAt': DateTime.now().millisecondsSinceEpoch,
+        'follow': follow,
+        'lyrics': showLyrics,
+        'notes': showNotes,
+        'hands': showHands,
+        'hidden': hidden.toList(),
+        'sections': {
+          for (final e in sections.entries) e.key.toString(): e.value,
+        },
         'columns': columns,
         'scale': scale,
+        if (original != null) ...{
+          'barLoop': original['byBar'],
+          'time': original['position'],
+          'speed': original['speed'] == 1 ? '1' : original['speed'].toString(),
+          'track': original['track'],
+          'loop': original['loop'],
+          'range': {'start': original['start'], 'end': original['end']},
+          'hidden': (original['hidden'] as Set<String>).toList(),
+          'gridView': original['grid'],
+          'countIn': original['count'],
+        },
       });
       if (issue != null) {
         issue = null;
@@ -353,6 +606,8 @@ class Room extends ChangeNotifier {
   Future<void> back() async {
     pause();
     await refresh();
+    persist();
+    resetTraining();
     project = null;
     draft = null;
     notifyListeners();
@@ -362,7 +617,73 @@ class Room extends ChangeNotifier {
     _timer?.cancel();
     pause();
     persist();
+    resetTraining();
     audio.dispose();
     await api.stop();
+  }
+}
+
+// Stream one second at a time. A long song never needs a second full-size
+// PCM buffer. Decays crossing a block boundary are included in both blocks.
+void renderReferenceSample(File file, ScoreDraft score, double duration) =>
+    _renderOverlay(file, score, duration, {});
+void _renderOverlay(
+  File file,
+  ScoreDraft score,
+  double duration,
+  Set<String> hidden,
+) {
+  const hz = 24000;
+  final frames = (duration * hz).ceil();
+  if (frames > 0x7fffffe0) throw const RoomError('音频超过 WAV 长度上限');
+  final header = ByteData(44);
+  header.setUint32(0, 0x52494646);
+  header.setUint32(4, 36 + frames * 2, Endian.little);
+  header.setUint32(8, 0x57415645);
+  header.setUint32(12, 0x666d7420);
+  header.setUint32(16, 16, Endian.little);
+  header.setUint16(20, 1, Endian.little);
+  header.setUint16(22, 1, Endian.little);
+  header.setUint32(24, hz, Endian.little);
+  header.setUint32(28, hz * 2, Endian.little);
+  header.setUint16(32, 2, Endian.little);
+  header.setUint16(34, 16, Endian.little);
+  header.setUint32(36, 0x64617461);
+  header.setUint32(40, frames * 2, Endian.little);
+  final voices = {
+    for (final key in kitLabels.keys)
+      if (!hidden.contains(key)) key: drumVoice(key),
+  };
+  final offsets = {for (final key in voices.keys) key: 0};
+  final out = file.openSync(mode: FileMode.write);
+  try {
+    out.writeFromSync(header.buffer.asUint8List());
+    for (int start = 0; start < frames; start += hz) {
+      final size = (frames - start).clamp(1, hz);
+      final samples = Int16List(size);
+      for (final entry in voices.entries) {
+        final hits = score.events[entry.key]!;
+        final voice = entry.value;
+        for (int i = offsets[entry.key]!; i < hits.length; i++) {
+          final at = (hits[i] * hz).round() - start;
+          if (at >= size) break;
+          if (at + voice.length <= 0) {
+            offsets[entry.key] = i + 1;
+            continue;
+          }
+          for (
+            int j = at < 0 ? -at : 0;
+            j < voice.length && at + j < size;
+            j++
+          ) {
+            samples[at + j] = (samples[at + j] + (voice[j] * 14500).round())
+                .clamp(-32768, 32767);
+          }
+        }
+      }
+      out.writeFromSync(samples.buffer.asUint8List());
+    }
+  } finally {
+    out.closeSync();
   }
 }

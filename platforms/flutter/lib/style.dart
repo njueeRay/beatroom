@@ -1,11 +1,12 @@
 import 'package:flutter/material.dart';
 
-const paper = Color(0xfffbf8f1);
-const ink = Color(0xff20242a);
-const accent = Color(0xffec500e);
-const muted = Color(0xff666b70);
-const line = Color(0xffdedbd3);
-const pale = Color(0xffffe5d3);
+const paper = Color(0xfffcf8ee);
+const ink = Color(0xff20232c);
+const accent = Color(0xffed510d);
+const muted = Color(0xff635c54);
+const line = Color(0xffd6cfc1);
+const pale = Color(0xffffe3cc);
+const rust = Color(0xffb53708);
 const heavy = FontWeight.w800;
 const gap = SizedBox(width: 12);
 const rule = Divider(height: 1, thickness: 1, color: line);
@@ -14,7 +15,7 @@ const digits = [FontFeature.tabularFigures()];
 ThemeData get roomTheme {
   final scheme = ColorScheme.fromSeed(
     seedColor: accent,
-    primary: accent,
+    primary: rust,
     onPrimary: Colors.white,
     surface: paper,
     onSurface: ink,
@@ -23,8 +24,20 @@ ThemeData get roomTheme {
   );
   return ThemeData(
     useMaterial3: true,
+    dialogTheme: const DialogThemeData(
+      backgroundColor: paper,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.all(Radius.circular(14)),
+      ),
+    ),
+    popupMenuTheme: const PopupMenuThemeData(
+      color: paper,
+      surfaceTintColor: Colors.transparent,
+    ),
     colorScheme: scheme,
-    fontFamily: 'Microsoft YaHei UI',
+    fontFamily: 'Segoe UI',
+    fontFamilyFallback: const ['Microsoft YaHei UI', 'Microsoft YaHei'],
     scaffoldBackgroundColor: paper,
     dividerColor: line,
     tooltipTheme: const TooltipThemeData(
@@ -40,7 +53,7 @@ ThemeData get roomTheme {
       style: FilledButton.styleFrom(
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 17),
         textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        shape: const StadiumBorder(),
       ),
     ),
     textButtonTheme: TextButtonThemeData(
@@ -49,6 +62,8 @@ ThemeData get roomTheme {
         textStyle: const TextStyle(fontWeight: FontWeight.w600),
       ),
     ),
+    focusColor: const Color(0x33b53708),
+    hoverColor: const Color(0xfff2ebdd),
     splashFactory: NoSplash.splashFactory,
   );
 }
@@ -74,15 +89,15 @@ Widget brand({double size = 31}) => Row(
   mainAxisSize: MainAxisSize.min,
   children: [
     Image.asset('assets/mark.png', width: size, height: size),
-    const SizedBox(width: 7),
+    const SizedBox(width: 8),
     Text(
       'Beatroom',
       style: TextStyle(
-        fontSize: size * .81,
+        fontSize: size / 1.3,
         color: ink,
         fontFamily: 'Segoe UI',
-        fontWeight: FontWeight.w900,
-        letterSpacing: -1.1,
+        fontWeight: FontWeight.w700,
+        letterSpacing: -size * .04,
       ),
     ),
   ],
@@ -181,5 +196,133 @@ Future<String?> ask(
         ),
       ],
     ),
+  );
+}
+
+/// Common desktop header shared by the collection and drill pages.
+class RoomNav extends StatelessWidget {
+  const RoomNav({
+    super.key,
+    required this.active,
+    required this.song,
+    required this.drills,
+    required this.library,
+    required this.upload,
+    this.hasSong = false,
+  });
+  final String active;
+  final VoidCallback song, drills, library, upload;
+  final bool hasSong;
+
+  @override
+  Widget build(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+    final w = size.width;
+    final narrow = w < 750;
+    final brandSize = (w * .0255).clamp(24.0, 39.0);
+    final spacing = SizedBox(width: (w * .0275).clamp(10.0, 42.0));
+    Widget link(String key, String text, VoidCallback onTap) {
+      final selected = key == active;
+      return Semantics(
+        selected: selected,
+        child: InkWell(
+          onTap: onTap,
+          hoverColor: const Color(0xfff2ebdd),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 3),
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              border: Border(
+                bottom: BorderSide(
+                  width: 5,
+                  color: selected ? accent : Colors.transparent,
+                ),
+              ),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.only(top: 5),
+              child: label(
+                text,
+                size: (w * .0124).clamp(15.0, 19.0),
+                weight: FontWeight.w700,
+                color: selected ? rust : ink,
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Center(
+      child: Container(
+        height: (size.height * .08).clamp(64.0, 86.0),
+        width: (w * .94).clamp(0.0, 1440.0),
+        decoration: const BoxDecoration(
+          border: Border(bottom: BorderSide(color: ink, width: 1.5)),
+        ),
+        child: Row(
+          children: [
+            InkWell(
+              onTap: library,
+              child: narrow
+                  ? Image.asset(
+                      'assets/mark.png',
+                      width: 34,
+                      semanticLabel: 'Beatroom 曲库',
+                    )
+                  : brand(size: brandSize * 1.3),
+            ),
+            SizedBox(width: (w * .03).clamp(10.0, 46.0)),
+            link('song', hasSong ? '回到原曲' : '歌曲跟练', song),
+            spacing,
+            link('drills', '基本功', drills),
+            spacing,
+            link('library', '我的曲库', library),
+            const Spacer(),
+            if (narrow)
+              IconButton(
+                onPressed: upload,
+                tooltip: '导入歌曲',
+                icon: const Icon(Icons.add),
+              )
+            else
+              FilledButton.icon(
+                style:
+                    FilledButton.styleFrom(
+                      backgroundColor: ink,
+                      minimumSize: const Size(44, 44),
+                      visualDensity: VisualDensity.standard,
+                      padding: const EdgeInsets.symmetric(horizontal: 18),
+                    ).copyWith(
+                      backgroundColor: WidgetStateProperty.resolveWith(
+                        (s) => s.contains(WidgetState.hovered) ? rust : ink,
+                      ),
+                    ),
+                onPressed: upload,
+                icon: const Icon(Icons.add, size: 18),
+                label: Text(
+                  '导入歌曲',
+                  style: TextStyle(
+                    fontSize: (w * .011).clamp(14.0, 17.0),
+                    fontWeight: heavy,
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class DrumArt extends StatelessWidget {
+  const DrumArt({super.key});
+
+  @override
+  Widget build(BuildContext context) => Image.asset(
+    'assets/snare.png',
+    fit: BoxFit.contain,
+    filterQuality: FilterQuality.high,
+    excludeFromSemantics: true,
   );
 }

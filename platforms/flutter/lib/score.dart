@@ -50,9 +50,19 @@ class ScoreView extends StatefulWidget {
     required this.loopEnd,
     required this.follow,
     this.onEdit,
+    this.grid = false,
+    this.showHands = true,
+    this.showLyrics = true,
+    this.showNotes = true,
+    this.masked = false,
+    this.hidden = const {},
+    this.sections = const {},
   });
 
   final ScoreMap project;
+  final bool grid, showHands, showLyrics, showNotes, masked;
+  final Set<String> hidden;
+  final Map<double, String> sections;
   final double position, scale;
   final ValueChanged<double> onSeek;
   final ValueChanged<int>? onEdit;
@@ -82,7 +92,15 @@ class _ScoreViewState extends State<ScoreView> {
 
   void load() {
     edits = widget.project['edits'];
-    sheet = ScoreSheet(ScoreDraft(widget.project));
+    final draft = ScoreDraft(widget.project);
+    for (final id in widget.hidden) {
+      draft.events[id]?.clear();
+    }
+    if (!widget.showHands) draft.hands.clear();
+    draft.annotations.removeWhere(
+      (cue) => cue['kind'] == 'note' ? !widget.showNotes : !widget.showLyrics,
+    );
+    sheet = ScoreSheet(draft);
     lastRow = -1;
     jump = true;
   }
@@ -90,7 +108,11 @@ class _ScoreViewState extends State<ScoreView> {
   @override
   void didUpdateWidget(ScoreView old) {
     super.didUpdateWidget(old);
-    if (edits != widget.project['edits'] ||
+    if (old.showHands != widget.showHands ||
+        old.showLyrics != widget.showLyrics ||
+        old.showNotes != widget.showNotes ||
+        old.hidden != widget.hidden ||
+        edits != widget.project['edits'] ||
         old.project['projectId'] != widget.project['projectId'] ||
         old.project['timeline'] != widget.project['timeline']) {
       load();
@@ -155,10 +177,18 @@ class _ScoreViewState extends State<ScoreView> {
           maxColumns,
           widget.columns > 0
               ? widget.columns
-              : (w / (335 * scale)).floor().clamp(1, 4).toInt(),
+              : (w / ((w < 990 ? 405 : 485) * scale))
+                    .floor()
+                    .clamp(1, 4)
+                    .toInt(),
         );
         final paper = math.max(w, min);
-        final extent = StaffGeometry.height * scale + 72;
+        final preferred = StaffGeometry.height * scale + 64;
+        final visible = math.max(1, (box.maxHeight / (preferred - 8)).floor());
+        final extent = math.max(
+          StaffGeometry.height * scale + 51,
+          math.min(preferred * 1.55, box.maxHeight / visible),
+        );
         final row = current ~/ count;
         showRow(row, count, extent);
         final body = Scrollbar(
@@ -188,6 +218,10 @@ class _ScoreViewState extends State<ScoreView> {
                             measure.number >= widget.loopStart! &&
                             measure.number <= widget.loopEnd!;
                         return _PrintedMeasure(
+                          grid: widget.grid,
+                          hidden: widget.hidden,
+                          masked: widget.masked && inLoop,
+                          section: widget.sections[measure.start],
                           measure: measure,
                           hands: sheet.draft.hands,
                           position: current == idx ? widget.position : null,
@@ -226,6 +260,10 @@ class _ScoreViewState extends State<ScoreView> {
 
 class _PrintedMeasure extends StatelessWidget {
   const _PrintedMeasure({
+    required this.grid,
+    required this.hidden,
+    required this.masked,
+    required this.section,
     required this.measure,
     required this.hands,
     required this.position,
@@ -243,12 +281,76 @@ class _PrintedMeasure extends StatelessWidget {
   final ValueChanged<double> onSeek;
   final ValueChanged<int>? onEdit;
   final double scale;
-  final bool signature, split, inLoop;
+  final bool signature, split, inLoop, grid, masked;
+  final Set<String> hidden;
+  final String? section;
+  Widget rhythmGrid() {
+    final rows = kitLabels.entries
+        .where((e) => !hidden.contains(e.key))
+        .toList();
+    if (rows.isEmpty) return const Center(child: Text('所有鼓件已隐藏'));
+    final cell = position == null
+        ? -1
+        : (measure.pulseAt(position!) * 4).floor();
+    return Column(
+      children: [
+        for (final row in rows)
+          Expanded(
+            child: Row(
+              children: [
+                SizedBox(
+                  width: 40,
+                  child: Text(row.value, style: const TextStyle(fontSize: 11)),
+                ),
+                for (int i = 0; i < measure.slots.length; i++)
+                  Expanded(
+                    child: InkWell(
+                      onTap: () => onSeek(measure.slotTime(i)),
+                      child: Builder(
+                        builder: (_) {
+                          final hits = measure.slots[i].where(
+                            (e) => e.drum == row.key,
+                          );
+                          return Container(
+                            margin: EdgeInsets.only(
+                              right: i % 4 == 3 ? 3 : 1,
+                              bottom: 1,
+                            ),
+                            alignment: Alignment.center,
+                            color: cell == i
+                                ? scoreAccent
+                                : hits.isNotEmpty
+                                ? scoreInk
+                                : i % 4 == 0
+                                ? const Color(0xffefe4cf)
+                                : const Color(0xfff4eddf),
+                            child: hits.isEmpty
+                                ? null
+                                : Text(
+                                    hands[hits.first] ?? '●',
+                                    style: const TextStyle(
+                                      fontSize: 11,
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                          );
+                        },
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final current = position != null;
-    final height = StaffGeometry.height * scale;
+    final height = (StaffGeometry.height - 14) * scale;
+    final tight = hands.isEmpty && !grid;
+
     final title = measure.number == 0
         ? '序'
         : measure.number.toString().padLeft(2, '0');
@@ -267,7 +369,7 @@ class _PrintedMeasure extends StatelessWidget {
           children: [
             const SizedBox(height: 8),
             SizedBox(
-              height: 25,
+              height: 30,
               child: Row(
                 children: [
                   InkWell(
@@ -278,12 +380,24 @@ class _PrintedMeasure extends StatelessWidget {
                         title,
                         style: TextStyle(
                           fontWeight: FontWeight.w700,
-                          fontSize: 14,
-                          color: current ? scoreAccent : scoreMuted,
+                          fontSize: 23,
+                          color: const Color(0xffed510d),
                         ),
                       ),
                     ),
                   ),
+                  if (section != null)
+                    Flexible(
+                      child: Text(
+                        section!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: scoreAccent,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
                   if (inLoop)
                     const Expanded(
                       child: Divider(
@@ -331,67 +445,77 @@ class _PrintedMeasure extends StatelessWidget {
             ),
             SizedBox(
               height: height,
-              child: LayoutBuilder(
-                builder: (context, box) {
-                  final g = StaffGeometry(
-                    measure,
-                    box.maxWidth / scale,
-                    signature,
-                  );
-                  final beat = current
-                      ? measure
-                            .pulseAt(position!)
-                            .floor()
-                            .clamp(0, measure.pulses.length - 1)
-                      : 0;
-                  return GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTapUp: (event) =>
-                        onSeek(g.seek(event.localPosition.dx / scale)),
-                    onDoubleTap: onEdit == null
-                        ? null
-                        : () => onEdit!(measure.number),
-                    child: Stack(
-                      clipBehavior: Clip.hardEdge,
-                      children: [
-                        if (current)
-                          Positioned.fill(
-                            child: ColoredBox(color: scoreAccent.withAlpha(9)),
-                          ),
-                        if (current)
-                          Positioned(
-                            left: (g.lead + beat * g.beat) * scale,
-                            top: 7 * scale,
-                            bottom: 7 * scale,
-                            width: g.beat * scale,
-                            child: const ColoredBox(color: Color(0x19F45420)),
-                          ),
-                        Positioned.fill(
-                          child: RepaintBoundary(
-                            child: CustomPaint(
-                              painter: StaffPainter(
-                                measure,
-                                hands,
-                                scale,
-                                signature,
-                                split,
+              child: masked
+                  ? InkWell(
+                      onTap: () => onSeek(measure.start),
+                      child: const Center(child: Text('凭记忆演奏 · 下轮显示')),
+                    )
+                  : grid
+                  ? rhythmGrid()
+                  : LayoutBuilder(
+                      builder: (context, box) {
+                        final ratio = math.min(
+                          box.maxWidth / measure.minimumWidth,
+                          height / (tight ? 108 : StaffGeometry.height),
+                        );
+                        final g = StaffGeometry(
+                          measure,
+                          box.maxWidth / ratio,
+                          signature,
+                        );
+                        final beat = current
+                            ? measure
+                                  .pulseAt(position!)
+                                  .floor()
+                                  .clamp(0, measure.pulses.length - 1)
+                            : 0;
+                        return GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTapUp: (event) =>
+                              onSeek(g.seek(event.localPosition.dx / ratio)),
+                          onDoubleTap: onEdit == null
+                              ? null
+                              : () => onEdit!(measure.number),
+                          child: Stack(
+                            clipBehavior: Clip.hardEdge,
+                            children: [
+                              if (current)
+                                Positioned(
+                                  left: (g.lead + beat * g.beat) * ratio,
+                                  top: 11 * scale,
+                                  bottom: 15 * scale,
+                                  width: g.beat * ratio,
+                                  child: const ColoredBox(
+                                    color: Color(0xffffe3cc),
+                                  ),
+                                ),
+                              Positioned.fill(
+                                child: RepaintBoundary(
+                                  child: CustomPaint(
+                                    painter: StaffPainter(
+                                      measure,
+                                      hands,
+                                      ratio,
+                                      signature,
+                                      split,
+                                      compactMargins: tight,
+                                    ),
+                                  ),
+                                ),
                               ),
-                            ),
+                              if (current)
+                                Positioned(
+                                  left: (g.lead + beat * g.beat) * ratio - 1,
+                                  top: 11 * scale,
+                                  bottom: 15 * scale,
+                                  width: 4,
+                                  child: const ColoredBox(color: scoreAccent),
+                                ),
+                            ],
                           ),
-                        ),
-                        if (current)
-                          Positioned(
-                            left: g.cursor(position!) * scale - 1,
-                            top: 9 * scale,
-                            bottom: 8 * scale,
-                            width: 2,
-                            child: const ColoredBox(color: scoreAccent),
-                          ),
-                      ],
+                        );
+                      },
                     ),
-                  );
-                },
-              ),
             ),
             Expanded(child: _Captions(measure, position, onSeek)),
           ],

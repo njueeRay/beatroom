@@ -7,15 +7,25 @@ import 'package:flutter/services.dart';
 import 'audio.dart';
 import 'drill_sound.dart';
 
-const _ink = Color(0xFF20242A);
-const _accent = Color(0xFFF45420);
-const _quiet = Color(0xFF707883);
-const _paper = Color(0xFFFAF8F3);
+import 'style.dart'
+    show RoomNav, DrumArt, paper, ink, muted, accent, rust, line, pale;
+
 typedef _Data = Map<String, dynamic>;
 
 class DrillsPage extends StatefulWidget {
-  const DrillsPage({super.key, required this.scratch});
+  const DrillsPage({
+    super.key,
+    required this.scratch,
+    this.song,
+    this.library,
+    this.upload,
+    this.hasSong = false,
+    this.progress,
+  });
   final Directory scratch;
+  final VoidCallback? song, library, upload;
+  final bool hasSong;
+  final File? progress;
   @override
   State<DrillsPage> createState() => _DrillsPageState();
 }
@@ -32,9 +42,9 @@ class _DrillsPageState extends State<DrillsPage> {
   late _Data _current;
   String _group = 'intro';
   String? _error;
-  int _bpm = 70, _cursor = 0, _prep = 0;
+  int _bpm = 60, _cursor = 0, _prep = 0;
   bool _lead = true, _loop = true, _click = true, _left = false;
-  bool _running = false, _finished = false;
+  bool _running = false, _finished = false, _located = false;
   File? _sample;
   DeckAudio? _audio;
   DrillSound? _sound;
@@ -67,6 +77,12 @@ class _DrillsPageState extends State<DrillsPage> {
         }
         _all = (data['exercises'] as List).cast<_Data>();
         _current = _all.first;
+        for (final p in data['focus'] ?? []) {
+          _targets[p[0]] = p[1];
+          _keywords[p[0]] = p[2];
+        }
+        _restore();
+        _reveal();
       });
     } catch (_) {
       if (mounted) setState(() => _error = '无法载入练习目录，请检查应用安装。');
@@ -81,6 +97,7 @@ class _DrillsPageState extends State<DrillsPage> {
     _running = false;
     _finished = false;
     _prep = _cursor = 0;
+    _located = false;
     try {
       if (_sample?.existsSync() == true) _sample!.deleteSync();
     } on FileSystemException {
@@ -91,6 +108,9 @@ class _DrillsPageState extends State<DrillsPage> {
 
   @override
   void dispose() {
+    _save();
+    _stopPreview();
+    _picker.dispose();
     _release();
     _focus.dispose();
     _search.dispose();
@@ -100,7 +120,14 @@ class _DrillsPageState extends State<DrillsPage> {
 
   void _prepare() {
     if (_audio != null) return;
-    final clip = synthesizeDrill(_current, _bpm, _lead, _loop, _click, _muted);
+    final clip = synthesizeDrill(
+      _current,
+      _bpm,
+      _lead,
+      _loop,
+      _click,
+      _demo ? _muted : _parts.toSet(),
+    );
     final dir = widget.scratch.absolute..createSync(recursive: true);
     final file = File(
       dir.path +
@@ -117,6 +144,7 @@ class _DrillsPageState extends State<DrillsPage> {
     final deck = _audio!;
     deck.open(file.path);
     if (_loop) deck.setLoop(clip.lead, clip.end, leadIn: true);
+    if (_located || _cursor > 0) deck.seek(clip.lead + _cursor * clip.step);
   }
 
   void _transport(VoidCallback action) {
@@ -129,6 +157,7 @@ class _DrillsPageState extends State<DrillsPage> {
           ? e.message.toString()
           : '示范音轨无法打开，请检查临时目录和音频设备。';
     }
+    _save();
     if (mounted) setState(() {});
   }
 
@@ -151,6 +180,8 @@ class _DrillsPageState extends State<DrillsPage> {
       setState(() {});
     } else if (i != _cursor || prep != _prep) {
       setState(() {
+        if (i < _cursor && _loop) _round++;
+        if (i ~/ _steps != _cursor ~/ _steps) _follow(i);
         _cursor = i;
         _prep = prep;
       });
@@ -159,6 +190,7 @@ class _DrillsPageState extends State<DrillsPage> {
 
   void _start() {
     if (_finished) _release();
+    _stopPreview();
     _prepare();
     _audio!.play();
     _running = true;
@@ -189,27 +221,52 @@ class _DrillsPageState extends State<DrillsPage> {
   void _restart() {
     _focus.requestFocus();
     _transport(() {
+      final resume = _running;
       _release();
-      _start();
+      _round = 1;
+      _follow(0);
+      if (resume) _start();
     });
   }
 
   void _seek(int cell) {
     _transport(() {
-      _prepare();
-      final clip = _sound!;
-      _audio!.seek(clip.lead + cell * clip.step);
+      final clip = _sound;
+      if (clip != null) _audio!.seek(clip.lead + cell * clip.step);
+      _located = true;
       _prep = 0;
       _finished = false;
       _cursor = cell;
+      _round = 1;
+      _follow(cell);
     });
   }
 
   void _configure(VoidCallback change) {
     final resume = _running;
     _transport(() {
+      final position = _audio?.position;
+      final phase = position == null
+          ? _cursor.toDouble()
+          : (position - _sound!.lead) / _sound!.step;
+      final old = _cursor;
+      final located = _located;
+      final finished = _finished;
+      final prepared = _audio != null;
       _release();
       change();
+      _cursor = old;
+      _located = located;
+      if (prepared && !finished) {
+        _prepare();
+        final clip = _sound!;
+        _audio!.seek(
+          (clip.lead + phase * clip.step)
+              .clamp(0.0, clip.end - .0001)
+              .toDouble(),
+        );
+      }
+      _finished = finished;
       if (resume) _start();
     });
   }
@@ -219,10 +276,14 @@ class _DrillsPageState extends State<DrillsPage> {
     setState(() {
       _release();
       _current = ex;
-      _group = ex['group'];
+      _round = 1;
+      _bars.clear();
+      _stopPreview();
       _muted.clear();
       _error = null;
     });
+    _save();
+    _reveal();
     if (_scroll.hasClients) _scroll.jumpTo(0);
     _focus.requestFocus();
   }
@@ -241,32 +302,227 @@ class _DrillsPageState extends State<DrillsPage> {
       ? s
       : s.replaceAllMapped(RegExp('L|R'), (m) => m[0] == 'L' ? 'R' : 'L');
 
+  int _round = 1;
+  bool _demo = true, _showHands = false, _canSave = true;
+  final _targets = <String, String>{};
+  final _keywords = <String, String>{};
+  final _picker = ScrollController();
+  final _bars = <int, GlobalKey>{};
+  DeckAudio? _preview;
+  File? _previewFile;
+  Timer? _cleanup;
+  void _restore() {
+    final file = widget.progress;
+    if (file == null || !file.existsSync()) return;
+    try {
+      final x = jsonDecode(file.readAsStringSync()) as _Data;
+      _current =
+          _all.where((e) => e['id'] == x['id']).firstOrNull ?? _all.first;
+      int number(String key, int max, int fallback) =>
+          x[key] is int && x[key] >= 0 && x[key] <= max ? x[key] : fallback;
+      _bpm = math.max(40, number('bpm', 200, 60));
+      _cursor = number('position', _cells.length - 1, 0);
+      _located = x['located'] == true || _cursor > 0;
+      _loop = x['loop'] != false;
+      _lead = x['lead'] != false;
+      _demo = x['demo'] != false;
+      _click = x['click'] != false;
+      _left = x['left'] == true;
+      _showHands = x['hands'] == true;
+      _group = _filters.containsKey(x['group'])
+          ? x['group']
+          : _current['group'];
+      if (x['query'] is String) _search.text = x['query'];
+      if (x['mute'] is List)
+        _muted.addAll(_parts.where((p) => x['mute'].contains(p)));
+    } catch (_) {
+      _canSave = false;
+      _error = '练习记录无法读取，已保留原件';
+    }
+  }
+
+  void _save() {
+    final f = widget.progress;
+    if (!_canSave || f == null || _all.isEmpty) return;
+    try {
+      final tmp = File('${f.path}.$pid.tmp');
+      tmp.writeAsStringSync(
+        jsonEncode({
+          'id': _current['id'],
+          'bpm': _bpm,
+          'position': _cursor,
+          'located': _located,
+          'loop': _loop,
+          'lead': _lead,
+          'click': _click,
+          'demo': _demo,
+          'left': _left,
+          'hands': _showHands,
+          'group': _group,
+          'query': _search.text,
+          'mute': _muted.toList(),
+        }),
+      );
+      tmp.renameSync(f.path);
+    } on FileSystemException {
+      _error = '练习进度暂未保存，请检查曲库写入权限';
+    }
+  }
+
+  void _stopPreview() {
+    _cleanup?.cancel();
+    _preview?.dispose();
+    _preview = null;
+    try {
+      _previewFile?.deleteSync();
+    } on FileSystemException {
+      /* transient */
+    }
+    _previewFile = null;
+  }
+
+  void _listen(String id) {
+    _stopPreview();
+    try {
+      widget.scratch.createSync(recursive: true);
+      final f = File(
+        '${widget.scratch.path}/voice-$pid-${DateTime.now().microsecondsSinceEpoch}.wav',
+      )..createSync(exclusive: true);
+      _previewFile = f;
+      f.writeAsBytesSync(
+        synthesizeDrill(
+          {
+            'cells': [
+              {
+                'hits': [
+                  {'id': id},
+                ],
+              },
+            ],
+            'subdivisions': 1,
+          },
+          120,
+          false,
+          false,
+          false,
+          {},
+        ).bytes,
+      );
+      _preview = DeckAudio();
+      _preview!.open(f.path);
+      _preview!.play();
+      _cleanup = Timer(const Duration(seconds: 1), _stopPreview);
+    } catch (_) {
+      _stopPreview();
+      setState(() => _error = '无法试听，请检查音频设备');
+    }
+  }
+
+  void _follow(int index) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final c = _bars[index ~/ _steps]?.currentContext;
+      if (c == null) return;
+      Scrollable.ensureVisible(
+        c,
+        alignmentPolicy: index == 0
+            ? ScrollPositionAlignmentPolicy.keepVisibleAtStart
+            : ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+        duration: const Duration(milliseconds: 100),
+      );
+    });
+  }
+
+  void _reveal() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_picker.hasClients) return;
+      final row = _matches.indexOf(_current);
+      if (row < 0) return;
+      final p = _picker.position;
+      if (row * 76 < p.pixels ||
+          (row + 1) * 76 > p.pixels + p.viewportDimension) {
+        _picker.jumpTo((row * 76.0).clamp(0.0, p.maxScrollExtent).toDouble());
+      }
+    });
+  }
+
+  Map<String, String> get _filters => {
+    'all': '全部练习',
+    ..._targets,
+    ..._groupNames,
+  };
+  List<_Data> get _matches {
+    final q = String.fromCharCodes(
+      _search.text.runes.map(
+        (v) => v >= 0xff01 && v <= 0xff5e ? v - 0xfee0 : v,
+      ),
+    ).trim().toLowerCase();
+    final term = q.replaceFirst(RegExp(r'^pas\s*#?\s*'), '');
+    final number = int.tryParse(term.replaceFirst(RegExp('^#'), ''));
+    return _all.where((ex) {
+      final focus = (ex['focus'] as List? ?? []);
+      if (q == 'pas') return ex['number'] != null;
+      if (term.isEmpty)
+        return _group == 'all' ||
+            _group == ex['group'] ||
+            focus.contains(_group);
+      if (number != null) return number == ex['number'];
+      final corpus = [
+        ex['name'],
+        ex['english'],
+        _groupNames[ex['group']],
+        ex['meter'] ?? '4/4',
+        ex['read'],
+        ex['goal'],
+        for (final p in (ex['drums'] as Map).keys) _partNames[p],
+        for (final f in focus) ...[_targets[f], _keywords[f]],
+      ].whereType<String>().join(' ').toLowerCase();
+      return term.split(RegExp(r'\s+')).every(corpus.contains);
+    }).toList();
+  }
+
+  void _filter(String g) {
+    setState(() => _group = g);
+    if (_picker.hasClients) _picker.jumpTo(0);
+    _save();
+  }
+
+  Widget _text(
+    String s, {
+    double size = 15,
+    Color color = ink,
+    bool bold = false,
+    int? lines,
+  }) => Text(
+    s,
+    maxLines: lines,
+    overflow: lines == null ? null : TextOverflow.ellipsis,
+    style: TextStyle(
+      fontSize: size,
+      letterSpacing: size >= 31 ? -size * .04 : null,
+      color: color,
+      fontWeight: bold ? FontWeight.w700 : FontWeight.w400,
+    ),
+  );
+  double get _width => MediaQuery.sizeOf(context).width;
+  double get _gutter => (_width * .026).clamp(20.0, 44.0).toDouble();
   @override
   Widget build(BuildContext context) {
-    final narrow = MediaQuery.sizeOf(context).width < 880;
+    final narrow = _width <= 800;
     final ready = _all.isNotEmpty;
+    void back() => Navigator.of(context).maybePop();
     return Scaffold(
       key: _scaffold,
-      backgroundColor: _paper,
-      appBar: AppBar(
-        leading: const BackButton(),
-        backgroundColor: _paper,
-        surfaceTintColor: Colors.transparent,
-        title: const Text('基本功', style: TextStyle(fontWeight: FontWeight.bold)),
-        actions: [
-          if (narrow && ready)
-            TextButton.icon(
-              onPressed: () => _scaffold.currentState?.openDrawer(),
-              label: const Text('练习目录'),
-              icon: const Icon(Icons.view_list_outlined),
-            ),
-          const SizedBox(width: 14),
-        ],
-      ),
+      backgroundColor: paper,
       drawer: narrow && ready
           ? Drawer(
-              backgroundColor: Colors.white,
-              child: SafeArea(child: _catalog()),
+              backgroundColor: paper,
+              child: SafeArea(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: _catalog(),
+                ),
+              ),
             )
           : null,
       body: !ready
@@ -275,26 +531,52 @@ class _DrillsPageState extends State<DrillsPage> {
                   ? const CircularProgressIndicator()
                   : Text(_error!),
             )
-          : Row(
+          : Column(
               children: [
-                if (!narrow)
-                  SizedBox(
-                    width: 264,
-                    child: Material(color: Colors.white, child: _catalog()),
-                  ),
+                RoomNav(
+                  active: 'drills',
+                  song: widget.song ?? back,
+                  library: widget.library ?? back,
+                  upload: widget.upload ?? back,
+                  hasSong: widget.hasSong,
+                  drills: () => _focus.requestFocus(),
+                ),
                 Expanded(
-                  child: Focus(
-                    focusNode: _focus,
-                    autofocus: true,
-                    onKeyEvent: (_, event) {
-                      if (event.logicalKey != LogicalKeyboardKey.space ||
-                          !_focus.hasPrimaryFocus) {
-                        return KeyEventResult.ignored;
-                      }
-                      if (event is KeyDownEvent) _playPause();
-                      return KeyEventResult.handled;
-                    },
-                    child: _practice(narrow),
+                  child: Center(
+                    child: SizedBox(
+                      width: math.min(1440.0, _width * .94),
+                      child: Row(
+                        children: [
+                          if (!narrow) ...[
+                            Container(
+                              width: (_width * .23)
+                                  .clamp(248.0, 350.0)
+                                  .toDouble(),
+                              padding: EdgeInsets.only(right: _gutter),
+                              decoration: const BoxDecoration(
+                                border: Border(right: BorderSide(color: line)),
+                              ),
+                              child: _catalog(),
+                            ),
+                            SizedBox(width: _gutter),
+                          ],
+                          Expanded(
+                            child: Focus(
+                              focusNode: _focus,
+                              autofocus: true,
+                              onKeyEvent: (_, e) {
+                                if (e.logicalKey != LogicalKeyboardKey.space ||
+                                    !_focus.hasPrimaryFocus)
+                                  return KeyEventResult.ignored;
+                                if (e is KeyDownEvent) _playPause();
+                                return KeyEventResult.handled;
+                              },
+                              child: _workspace(narrow),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
               ],
@@ -303,477 +585,817 @@ class _DrillsPageState extends State<DrillsPage> {
   }
 
   Widget _catalog() {
-    final keyword = _search.text.trim().toLowerCase();
-    final matches = _all.where((ex) {
-      if (keyword.isEmpty) return ex['group'] == _group;
-      return [
-        ex['name'],
-        ex['english'],
-        ex['meter'],
-        _groupNames[ex['group']],
-        ex['id'],
-      ].whereType<String>().any((v) => v.toLowerCase().contains(keyword));
-    }).toList();
+    final rows = _matches;
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
-          child: TextField(
-            controller: _search,
-            onChanged: (_) => setState(() {}),
-            decoration: InputDecoration(
-              isDense: true,
-              hintText: '搜索 ' + _all.length.toString() + ' 项练习',
-              prefixIcon: const Icon(Icons.search, size: 20),
-              suffixIcon: keyword.isEmpty
-                  ? null
-                  : IconButton(
-                      icon: const Icon(Icons.close, size: 17),
-                      tooltip: '清除搜索',
-                      onPressed: () => setState(_search.clear),
-                    ),
-            ),
-          ),
+        SizedBox(
+          height: (MediaQuery.sizeOf(context).height * .04 - 5)
+              .clamp(20.0, 40.0)
+              .toDouble(),
         ),
-        Expanded(
-          child: ListView(
-            key: ValueKey(_group + keyword),
-            padding: const EdgeInsets.all(12),
-            children: [
-              if (keyword.isEmpty)
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 7,
-                  children: [
-                    for (final item in _groupNames.entries)
-                      ChoiceChip(
-                        visualDensity: VisualDensity.compact,
-                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        showCheckmark: false,
-                        selected: _group == item.key,
-                        selectedColor: _ink,
-                        backgroundColor: Colors.white,
-                        labelStyle: TextStyle(
-                          fontSize: 13,
-                          color: _group == item.key ? Colors.white : _ink,
-                        ),
-                        label: Text(item.value),
-                        onSelected: (_) => setState(() => _group = item.key),
-                      ),
-                  ],
-                ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(8, 20, 8, 8),
-                child: Text(
-                  (keyword.isEmpty ? _groupNames[_group]! : '搜索结果') +
-                      '   /   ' +
-                      matches.length.toString(),
-                  style: const TextStyle(color: _quiet, fontSize: 12),
-                ),
-              ),
-              for (final ex in matches)
-                ListTile(
-                  selected: _current == ex,
-                  selectedColor: _ink,
-                  selectedTileColor: const Color(0xFFFFEFE7),
-                  dense: true,
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 10),
-                  title: Text(
-                    ex['name'],
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: _current == ex
-                          ? FontWeight.bold
-                          : FontWeight.normal,
-                    ),
-                  ),
-                  trailing: _current == ex
-                      ? Icon(
-                          _running
-                              ? Icons.graphic_eq
-                              : Icons.play_arrow_rounded,
-                          size: 19,
-                          color: _accent,
-                        )
-                      : null,
-                  onTap: () => _select(ex),
-                ),
-              if (matches.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.all(12),
-                  child: Text('换个关键词再试试。'),
-                ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _practice(bool narrow) {
-    final gutter = narrow ? 18.0 : 34.0;
-    final topLine = [
-      _groupNames[_current['group']],
-      if (_current['number'] != null) 'PAS ' + _current['number'].toString(),
-      _current['meter'] ?? '4/4',
-      _current['bars'].toString() + ' 小节',
-      _current['english'],
-    ].whereType<String>().join('    /    ');
-    return Column(
-      children: [
-        Expanded(
-          child: ListView(
-            controller: _scroll,
-            padding: EdgeInsets.fromLTRB(gutter, 22, gutter, 22),
-            children: [
-              Text(
-                topLine,
-                style: const TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: _quiet,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                _current['name'],
-                style: const TextStyle(
-                  fontSize: 32,
-                  fontWeight: FontWeight.w800,
-                  color: _ink,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                _mirrorText(_current['read']),
-                style: const TextStyle(fontSize: 16, height: 1.6),
-              ),
-              const SizedBox(height: 18),
-              Row(
-                children: [
-                  Icon(Icons.emoji_objects_outlined, color: _accent, size: 18),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      '练习目标   ' + _mirrorText(_current['goal']),
-                      style: const TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 22),
-              for (int b = 0; b < _current['bars']; b++) _grid(b),
-              const SizedBox(height: 8),
-              Text(
-                'R 右手   L 左手   脚 踩下   · 休止' +
-                    (_current['technique'] != null
-                        ? '     小写为倚音   > 重音   ≋ 反弹'
-                        : '') +
-                    '     点格子跳拍，点鼓名静音。',
-                style: const TextStyle(
-                  color: _quiet,
-                  fontSize: 13,
-                  height: 1.6,
-                ),
-              ),
-              const SizedBox(height: 12),
-              _options(),
-              if (_error != null)
-                Text(_error!, style: const TextStyle(color: Colors.red)),
-            ],
-          ),
-        ),
-        _controls(narrow),
-      ],
-    );
-  }
-
-  Widget _grid(int bar) {
-    return LayoutBuilder(
-      builder: (context, box) {
-        final maxBeats = math.max(
-          1,
-          ((box.maxWidth - 95) / (35 * _sub)).floor(),
-        );
-        final perRow = math.min(_beats, maxBeats);
-        final rows = (_beats / perRow).ceil();
-        final n = (_beats / rows).ceil();
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        Row(
           children: [
-            Text(
-              '第 ' + (bar + 1).toString() + ' 小节',
-              style: const TextStyle(
-                color: _quiet,
-                fontWeight: FontWeight.w600,
-                fontSize: 12,
-              ),
+            _text(
+              '练习库',
+              size: (_width * .022).clamp(22.0, 32.0).toDouble(),
+              bold: true,
             ),
-            const SizedBox(height: 8),
-            for (int first = 0; first < _beats; first += n)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 14),
-                child: _line(
-                  bar * _steps + first * _sub,
-                  math.min(n, _beats - first) * _sub,
+            const SizedBox(width: 8),
+            _text('${_all.length} 条', color: rust, bold: true),
+          ],
+        ),
+        const SizedBox(height: 14),
+        Focus(
+          onKeyEvent: (_, e) {
+            if (e is! KeyDownEvent || e.logicalKey != LogicalKeyboardKey.escape)
+              return KeyEventResult.ignored;
+            if (_search.text.isEmpty) {
+              _scaffold.currentState?.closeDrawer();
+              _focus.requestFocus();
+            } else {
+              _search.clear();
+              _filter('all');
+            }
+            return KeyEventResult.handled;
+          },
+          child: SizedBox(
+            height: 46,
+            child: TextField(
+              controller: _search,
+              onChanged: (q) => _filter('all'),
+              style: const TextStyle(fontSize: 14),
+              decoration: InputDecoration(
+                hintText: '搜「手脚不协调」、PAS 编号',
+                hintStyle: const TextStyle(fontSize: 14, color: muted),
+                prefixIcon: const Icon(Icons.search, size: 19),
+                prefixIconConstraints: const BoxConstraints(minWidth: 38),
+                constraints: const BoxConstraints.tightFor(height: 46),
+                contentPadding: const EdgeInsets.symmetric(vertical: 12),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(6),
+                  borderSide: const BorderSide(color: Color(0xffbcb19f)),
                 ),
               ),
-          ],
-        );
-      },
-    );
-  }
-
-  Widget _line(int from, int count) {
-    return Column(
-      children: [
-        for (final id in ['', ..._parts])
-          Row(
-            children: [
-              SizedBox(
-                width: 90,
-                child: id.isEmpty
-                    ? const Padding(
-                        padding: EdgeInsets.only(left: 6),
-                        child: Text(
-                          '数拍',
-                          style: TextStyle(color: _quiet, fontSize: 12),
+            ),
+          ),
+        ),
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            Expanded(
+              child: Container(
+                height: 44,
+                padding: const EdgeInsets.only(left: 12),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(7),
+                  border: Border.all(color: line),
+                ),
+                child: DropdownButtonHideUnderline(
+                  child: DropdownButton<String>(
+                    isExpanded: true,
+                    value: _group,
+                    items: [
+                      for (final e in _filters.entries)
+                        DropdownMenuItem(
+                          value: e.key,
+                          child: _text(e.value, lines: 1, bold: true),
                         ),
-                      )
-                    : Tooltip(
-                        message: _muted.contains(id) ? '取消静音' : '静音',
-                        child: InkWell(
-                          onTap: () => _configure(() {
-                            if (!_muted.remove(id)) _muted.add(id);
-                          }),
-                          child: SizedBox(
-                            height: 48,
-                            child: Row(
-                              children: [
-                                Icon(
-                                  _muted.contains(id)
-                                      ? Icons.volume_off_outlined
-                                      : Icons.volume_up_outlined,
-                                  color: _quiet,
-                                  size: 16,
-                                ),
-                                const SizedBox(width: 4),
-                                Expanded(
-                                  child: Text(
-                                    _partNames[id] ?? id,
-                                    style: TextStyle(
-                                      color: _muted.contains(id)
-                                          ? _quiet
-                                          : _ink,
-                                      fontSize: 13,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
+                    ],
+                    onChanged: (g) {
+                      if (g != null) {
+                        _search.clear();
+                        _filter(g);
+                      }
+                    },
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            _text(
+              rows.isEmpty ? '无匹配' : '${rows.length} 条',
+              color: muted,
+              size: 14,
+            ),
+          ],
+        ),
+        const SizedBox(height: 16),
+        if (rows.isEmpty)
+          TextButton(
+            onPressed: () {
+              _search.clear();
+              _filter('all');
+            },
+            child: const Text('清除筛选'),
+          ),
+        Expanded(
+          child: ListView.builder(
+            controller: _picker,
+            itemCount: rows.length,
+            itemExtent: 76,
+            itemBuilder: (_, i) {
+              final e = rows[i], selected = e == _current;
+              return InkWell(
+                onTap: () => _select(e),
+                child: Container(
+                  padding: const EdgeInsets.only(left: 5, right: 4),
+                  decoration: BoxDecoration(
+                    color: selected ? pale : null,
+                    border: Border(
+                      top: const BorderSide(color: line),
+                      left: BorderSide(
+                        color: selected ? accent : Colors.transparent,
+                        width: 4,
+                      ),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      SizedBox(
+                        width: 43,
+                        child: Text(
+                          (i + 1).toString().padLeft(2, '0'),
+                          style: TextStyle(
+                            fontFamily: 'Georgia',
+                            fontStyle: FontStyle.italic,
+                            color: selected ? rust : muted,
+                            fontSize: 25,
                           ),
                         ),
                       ),
-              ),
-              for (int i = from; i < from + count; i++)
-                Expanded(child: _cell(id, i)),
-            ],
-          ),
-      ],
-    );
-  }
-
-  Widget _cell(String id, int step) {
-    final active = _prep == 0 && step == _cursor;
-    final cell = _cells[step];
-    final onBeat = step % _sub == 0;
-    final tech = _current['technique']?['$step'];
-    final hit = (cell['hits'] as List).where((e) => e['id'] == id).firstOrNull;
-    final accent = tech?['accent'] == true;
-    final buzz = tech?['buzz'] == true;
-    final String grace = _hand(tech?['grace'] ?? '').toLowerCase();
-    final text = id.isEmpty
-        ? cell['count']
-        : hit == null
-        ? '·'
-        : grace + _hand(hit['limb']);
-    final muted = _muted.contains(id);
-    final bg = id.isEmpty
-        ? Colors.transparent
-        : active
-        ? _accent
-        : hit != null && !muted
-        ? _ink
-        : onBeat
-        ? const Color(0xFFEAE6DF)
-        : Colors.white;
-    final fg = id.isEmpty
-        ? (active
-              ? _accent
-              : onBeat
-              ? _ink
-              : _quiet)
-        : active || hit != null && !muted
-        ? Colors.white
-        : _quiet;
-    final detail = hit == null ? '' : _mirrorText(hit['side']);
-    return Padding(
-      padding: EdgeInsets.fromLTRB(onBeat ? 3 : 1, 1, 1, 1),
-      child: Material(
-        color: bg,
-        borderRadius: BorderRadius.circular(5),
-        child: InkWell(
-          onTap: () => _seek(step),
-          child: Tooltip(
-            message: [_partNames[id] ?? '数拍', cell['count'], detail].join(' '),
-            child: SizedBox(
-              height: id.isEmpty ? 28 : 46,
-              child: Center(
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (hit != null && (accent || buzz))
-                        Text(
-                          accent ? '>' : '≋',
-                          style: TextStyle(color: fg, height: 1, fontSize: 12),
-                        ),
-                      Text(
-                        text,
-                        style: TextStyle(
-                          color: fg,
-                          fontSize: id.isEmpty ? 13 : 17,
-                          fontWeight: FontWeight.w600,
+                      Expanded(
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            _text(
+                              e['name'],
+                              size: 16,
+                              bold: true,
+                              color: selected ? rust : ink,
+                              lines: 1,
+                            ),
+                            const SizedBox(height: 4),
+                            _text(
+                              e['number'] != null
+                                  ? 'PAS ${e['number']} · ${e['english']}'
+                                  : e['english'] ??
+                                        '${e['bars']} 小节 · 每拍 ${e['subdivisions']} 格',
+                              size: 13,
+                              color: muted,
+                              lines: 1,
+                            ),
+                          ],
                         ),
                       ),
                     ],
                   ),
                 ),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _workspace(bool narrow) {
+    final matches = _matches;
+    final index = matches.indexOf(_current);
+    final art = (_width * .12).clamp(96.0, 200.0).toDouble();
+    final vh = MediaQuery.sizeOf(context).height;
+    final short = vh < 720;
+    final title = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            _text(_groupNames[_current['group']]!, color: rust, bold: true),
+            const SizedBox(width: 10),
+            _text(
+              index < 0 ? '筛选外' : '${index + 1} / ${matches.length}',
+              color: muted,
+            ),
+            if (_current['number'] != null)
+              _text(' · PAS ${_current['number']}', color: muted),
+          ],
+        ),
+        const SizedBox(height: 5),
+        _text(
+          _current['name'],
+          size: (_width * .036).clamp(28.8, 57.6).toDouble(),
+          bold: true,
+        ),
+        const SizedBox(height: 5),
+        _text(
+          [
+            '${_current['meter'] ?? '4/4'} 拍',
+            '${_current['bars']} 小节',
+            _current['english'],
+          ].whereType<String>().join(' · '),
+          color: muted,
+        ),
+      ],
+    );
+    final browse = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        IconButton.outlined(
+          style: IconButton.styleFrom(minimumSize: const Size.square(44)),
+          tooltip: '上一条',
+          onPressed: index > 0 ? () => _select(matches[index - 1]) : null,
+          icon: const Icon(Icons.chevron_left, size: 18),
+        ),
+        const SizedBox(width: 6),
+        if (_width <= 1050)
+          IconButton.outlined(
+            style: IconButton.styleFrom(minimumSize: const Size.square(44)),
+            tooltip: '下一条',
+            onPressed: index >= 0 && index + 1 < matches.length
+                ? () => _select(matches[index + 1])
+                : null,
+            icon: const Icon(Icons.chevron_right, size: 18),
+          )
+        else
+          OutlinedButton(
+            onPressed: index >= 0 && index + 1 < matches.length
+                ? () => _select(matches[index + 1])
+                : null,
+            style: OutlinedButton.styleFrom(
+              foregroundColor: ink,
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              minimumSize: const Size(82, 44),
+            ),
+            child: const Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [Text('下一条'), Icon(Icons.chevron_right, size: 18)],
+            ),
+          ),
+      ],
+    );
+    return Column(
+      children: [
+        Expanded(
+          child: SingleChildScrollView(
+            controller: _scroll,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (narrow)
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      TextButton.icon(
+                        onPressed: () => _scaffold.currentState?.openDrawer(),
+                        icon: const Icon(Icons.menu),
+                        label: const Text('练习目录'),
+                      ),
+                      browse,
+                    ],
+                  ),
+                Padding(
+                  padding: EdgeInsets.symmetric(
+                    vertical: narrow
+                        ? 10
+                        : short
+                        ? (vh * .034 - 12).clamp(10.0, 12.0).toDouble()
+                        : (vh * .034 - 4).clamp(12.0, 34.0).toDouble(),
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(child: title),
+                      if (!narrow) browse,
+                      if (_width > 860) ...[
+                        const SizedBox(width: 14),
+                        SizedBox(
+                          width: art,
+                          height: art * .68,
+                          child: const DrumArt(),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                const Divider(color: ink, thickness: 1, height: 1),
+                if (_error != null) _text(_error!, color: rust),
+                _position(),
+                for (int bar = 0; bar < _current['bars']; bar++) _measure(bar),
+                _actions(),
+                const Divider(height: 1, color: line),
+                const SizedBox(height: 11),
+                _tip(
+                  Icons.lightbulb_outline,
+                  '怎么练',
+                  _mirrorText(_current['read']),
+                ),
+                const SizedBox(height: 7),
+                _tip(
+                  Icons.check_circle_outline,
+                  '自查',
+                  _mirrorText(_current['goal']),
+                ),
+                if (_current['number'] != null)
+                  Wrap(
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      _text(
+                        'R 右手，L 左手，小写表示提前轻击，> 是重音，≋ 是多次反弹。',
+                        color: muted,
+                        size: 14,
+                      ),
+                      TextButton(
+                        onPressed: () async {
+                          const url = 'https://pas.org/rudiments/';
+                          await Clipboard.setData(
+                            const ClipboardData(text: url),
+                          );
+                          if (mounted)
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text('已复制 PAS 原谱与示范网址')),
+                            );
+                        },
+                        child: const Text(
+                          'PAS 原谱与示范 · 复制 https://pas.org/rudiments/',
+                        ),
+                      ),
+                    ],
+                  ),
+                if (_parts.length > 1 ||
+                    _muted.isNotEmpty ||
+                    _current['hands'] == true)
+                  Wrap(
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      if (_muted.isNotEmpty)
+                        TextButton(
+                          onPressed: () => _configure(_muted.clear),
+                          child: Text('${_muted.length} 件已静音 · 全部恢复'),
+                        )
+                      else if (_parts.length > 1)
+                        _text('点鼓件名可静音', size: 13, color: muted),
+                      if (_current['hands'] == true)
+                        TextButton(
+                          onPressed: () {
+                            setState(() => _left = !_left);
+                            _save();
+                          },
+                          child: Text(_left ? '左手起手' : '右手起手'),
+                        ),
+                    ],
+                  ),
+                const SizedBox(height: 16),
+              ],
+            ),
+          ),
+        ),
+        _controls(),
+      ],
+    );
+  }
+
+  Widget _tip(IconData icon, String name, String body) => Row(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Icon(icon, size: 19, color: rust),
+      const SizedBox(width: 7),
+      SizedBox(width: 58, child: _text(name, size: 16, bold: true)),
+      Expanded(child: _text(body, size: 16, color: muted)),
+    ],
+  );
+
+  Widget _position() {
+    final status = _prep > 0
+        ? '预备 $_prep / $_beats'
+        : _running
+        ? '第 $_round 轮 · 第 ${_cursor ~/ _steps + 1} 小节'
+        : _finished
+        ? '完成'
+        : _cursor > 0 || _audio != null || _located
+        ? '已暂停'
+        : _lead
+        ? '预备 $_beats 拍后开始'
+        : '直接开始';
+    return SizedBox(
+      height: 52,
+      child: Row(
+        children: [
+          if (_width > 540) ...[
+            for (int j = 0; j < _beats; j++)
+              Container(
+                width: 10,
+                height: 10,
+                margin: const EdgeInsets.only(right: 5),
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(color: j < _prep ? rust : muted),
+                  color: j < _prep ? accent : null,
+                ),
+              ),
+            const SizedBox(width: 6),
+          ],
+          Tooltip(
+            message: '切换预备拍',
+            child: InkWell(
+              onTap: () => _configure(() => _lead = !_lead),
+              child: _text(status, color: rust, bold: true, size: 14),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: SliderTheme(
+              data: SliderTheme.of(context).copyWith(
+                trackHeight: 2,
+                thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7),
+                overlayShape: SliderComponentShape.noOverlay,
+              ),
+              child: Slider(
+                min: 0,
+                max: (_cells.length - 1).toDouble(),
+                value: _cursor.toDouble(),
+                activeColor: accent,
+                inactiveColor: const Color(0xffbcb19f),
+                onChanged: _prep > 0
+                    ? null
+                    : (v) {
+                        if (v.round() != _cursor) _seek(v.round());
+                      },
               ),
             ),
           ),
-        ),
+        ],
       ),
     );
   }
 
-  Widget _options() {
-    Widget option(String label, bool value, VoidCallback toggle) => FilterChip(
-      selected: value,
-      label: Text(label),
-      onSelected: (_) => toggle(),
-    );
-    return Wrap(
-      spacing: 8,
-      runSpacing: 4,
-      children: [
-        option('预备拍', _lead, () => _configure(() => _lead = !_lead)),
-        option('节拍器', _click, () => _configure(() => _click = !_click)),
-        option('循环', _loop, () => _configure(() => _loop = !_loop)),
-        if (_current['hands'] == true)
-          option('左手起', _left, () => setState(() => _left = !_left)),
-      ],
-    );
-  }
-
-  Widget _controls(bool narrow) {
-    final bar = _cursor ~/ _steps + 1;
-    final beat = (_cursor % _steps) ~/ _sub + 1;
-    final text = _finished
-        ? '完成'
-        : _prep > 0
-        ? '预备  $_prep / $_beats'
-        : '第 $bar 小节  ·  第 $beat 拍';
-    final buttons = Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        IconButton(
-          onPressed: _restart,
-          tooltip: '从头开始',
-          icon: const Icon(Icons.replay_rounded),
-        ),
-        const SizedBox(width: 6),
-        IconButton.filled(
-          style: IconButton.styleFrom(
-            backgroundColor: _accent,
-            foregroundColor: Colors.white,
-          ),
-          iconSize: 33,
-          padding: const EdgeInsets.all(12),
-          onPressed: _playPause,
-          tooltip: _running ? '暂停' : '播放',
-          icon: Icon(_running ? Icons.pause_rounded : Icons.play_arrow_rounded),
-        ),
-        SizedBox(width: narrow ? 6 : 14),
-        Flexible(
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Text(
-              text,
-              style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+  Widget _measure(int bar) => LayoutBuilder(
+    key: _bars.putIfAbsent(bar, () => GlobalKey()),
+    builder: (_, box) {
+      final n = math.max(1, ((box.maxWidth - 76) / (_sub * 28)).floor());
+      return Column(
+        children: [
+          SizedBox(
+            height: 32,
+            child: Row(
+              children: [
+                _text('第 ${bar + 1} 小节', bold: true),
+                const Spacer(),
+                if (_current['number'] == null)
+                  Tooltip(
+                    message: '切换格内手别',
+                    child: InkWell(
+                      onTap: () {
+                        setState(() => _showHands = !_showHands);
+                        _save();
+                      },
+                      child: _text(
+                        _showHands ? 'R / L 手别　空格休止' : '● 击打　空格休止',
+                        size: 13,
+                        color: muted,
+                      ),
+                    ),
+                  ),
+              ],
             ),
           ),
-        ),
-      ],
-    );
-    final tempo = Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        IconButton(
-          onPressed: _bpm > 40 ? () => _configure(() => _bpm--) : null,
-          tooltip: '减 1 BPM',
-          icon: const Icon(Icons.remove),
-        ),
+          for (int i = 0; i < _beats; i += n)
+            _line(bar * _steps + i * _sub, math.min(_beats - i, n) * _sub),
+        ],
+      );
+    },
+  );
+  Widget _line(int start, int count) => Column(
+    children: [
+      for (final id in ['', ..._parts])
         SizedBox(
-          width: narrow ? 104 : 148,
-          child: Slider(
-            min: 40,
-            max: 160,
-            divisions: 120,
-            value: _bpm.toDouble(),
-            onChanged: (v) => setState(() => _bpm = v.round()),
-            onChangeEnd: (_) => _configure(() {}),
+          height: id.isEmpty
+              ? 44
+              : _parts.length == 1
+              ? (MediaQuery.sizeOf(context).height * .12)
+                    .clamp(72.0, 140.0)
+                    .toDouble()
+              : 46,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SizedBox(
+                width: 76,
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: id.isEmpty
+                      ? _text('鼓件', color: muted, bold: true)
+                      : Tooltip(
+                          message: _muted.contains(id) ? '取消静音' : '静音',
+                          child: InkWell(
+                            onTap: () => _configure(() {
+                              if (!_muted.remove(id)) _muted.add(id);
+                            }),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 6),
+                              child: _text(
+                                '${_muted.contains(id) ? "× " : ""}${_partNames[id]}',
+                                size: 14,
+                                bold: true,
+                                color: _muted.contains(id) ? rust : muted,
+                              ),
+                            ),
+                          ),
+                        ),
+                ),
+              ),
+              for (int i = start; i < start + count; i++)
+                Expanded(child: _cell(id, i)),
+            ],
           ),
         ),
-        IconButton(
-          onPressed: _bpm < 160 ? () => _configure(() => _bpm++) : null,
-          tooltip: '加 1 BPM',
-          icon: const Icon(Icons.add),
-        ),
-        SizedBox(
-          width: 80,
-          child: Text(
-            '$_bpm BPM',
-            style: const TextStyle(fontWeight: FontWeight.w700),
+    ],
+  );
+  Widget _cell(String id, int i) {
+    final active = _prep == 0 && i == _cursor;
+    final cell = _cells[i];
+    final tech = _current['technique']?['$i'];
+    final hit = (cell['hits'] as List).where((e) => e['id'] == id).firstOrNull;
+    final label = id.isEmpty
+        ? cell['count']
+        : hit == null
+        ? ''
+        : tech != null
+        ? '${tech['accent'] ? '>' : ''}${_hand(tech['grace']).toLowerCase()}${_hand(hit['limb'])}${tech['buzz'] ? '≋' : ''}'
+        : _showHands || _current['hands'] == true
+        ? _hand(hit['limb'])
+        : '●';
+    final filled = id.isNotEmpty && active && hit != null;
+    return InkWell(
+      key: ValueKey('step-$id-$i'),
+      onTap: () => _seek(i),
+      child: Container(
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: filled
+              ? ink
+              : active
+              ? pale
+              : id.isEmpty
+              ? null
+              : const Color(0xfff4eddf),
+          border: Border(
+            left: BorderSide(
+              width: active ? 3 : 1,
+              color: active
+                  ? accent
+                  : id.isEmpty
+                  ? Colors.transparent
+                  : i % _sub == 0
+                  ? const Color(0xffbcb19f)
+                  : paper,
+            ),
+            bottom: const BorderSide(color: paper),
           ),
         ),
-      ],
-    );
-    return DecoratedBox(
-      decoration: const BoxDecoration(
-        color: Colors.white,
-        border: Border(top: BorderSide(color: Color(0xFFDEDCD5))),
-      ),
-      child: Padding(
-        padding: EdgeInsets.symmetric(
-          horizontal: narrow ? 12 : 22,
-          vertical: 14,
-        ),
-        child: SizedBox(
-          width: double.infinity,
-          child: Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 12,
-            runSpacing: 6,
-            children: [buttons, tempo],
+        child: Opacity(
+          opacity: _muted.contains(id) ? 0.35 : 1,
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: label == '●'
+                ? Icon(
+                    Icons.circle,
+                    size: 18,
+                    color: filled ? paper : ink,
+                    semanticLabel: '击打',
+                  )
+                : _text(
+                    label,
+                    size: id.isEmpty ? 18 : 20,
+                    bold: true,
+                    color: filled
+                        ? paper
+                        : active
+                        ? rust
+                        : ink,
+                  ),
           ),
         ),
       ),
     );
   }
+
+  Widget _actions() {
+    final cell = _cells[_cursor];
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 15),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 47,
+            child: Center(
+              child: _text(cell['count'], size: 30, color: rust, bold: true),
+            ),
+          ),
+          const SizedBox(
+            height: 38,
+            child: VerticalDivider(color: line, width: 1),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Wrap(
+              spacing: 12,
+              children: [
+                if ((cell['hits'] as List).isEmpty) _text('休止', color: muted),
+                for (final h in cell['hits'])
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _text(_hand(h['limb']), size: 28, bold: true),
+                      const SizedBox(width: 5),
+                      _text('${_mirrorText(h['side'])}${_partNames[h['id']]}'),
+                    ],
+                  ),
+              ],
+            ),
+          ),
+          if (_parts.length == 1)
+            TextButton(
+              style: TextButton.styleFrom(
+                foregroundColor: rust,
+                padding: EdgeInsets.zero,
+                textStyle: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.normal,
+                ),
+              ),
+              onPressed: () => _listen(_parts.first),
+              child: const Text('▶ 单鼓试听'),
+            )
+          else
+            PopupMenuButton<String>(
+              onSelected: _listen,
+              itemBuilder: (_) => [
+                for (final p in _parts)
+                  PopupMenuItem(value: p, child: Text(_partNames[p]!)),
+              ],
+              child: _text('▶ 单鼓试听', color: rust, size: 14),
+            ),
+        ],
+      ),
+    );
+  }
+
+  void _tempo(int v) => _configure(() => _bpm = v.clamp(40, 200).toInt());
+  Future<void> _editBpm() async {
+    final input = TextEditingController(text: '$_bpm');
+    input.selection = TextSelection(
+      baseOffset: 0,
+      extentOffset: input.text.length,
+    );
+    final n = await showDialog<int>(
+      context: context,
+      builder: (ctx) {
+        void apply() {
+          final value = int.tryParse(input.text);
+          if (value != null) Navigator.pop(ctx, value);
+        }
+
+        return AlertDialog(
+          title: const Text('练习速度'),
+          content: TextField(
+            controller: input,
+            autofocus: true,
+            onSubmitted: (_) => apply(),
+            keyboardType: TextInputType.number,
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+            decoration: const InputDecoration(labelText: '40–200 BPM'),
+          ),
+          actions: [
+            IconButton(
+              tooltip: '减 1 BPM',
+              onPressed: () => input.text =
+                  '${((int.tryParse(input.text) ?? _bpm) - 1).clamp(40, 200)}',
+              icon: const Icon(Icons.remove),
+            ),
+            IconButton(
+              tooltip: '加 1 BPM',
+              onPressed: () => input.text =
+                  '${((int.tryParse(input.text) ?? _bpm) + 1).clamp(40, 200)}',
+              icon: const Icon(Icons.add),
+            ),
+            FilledButton(onPressed: apply, child: const Text('确定')),
+          ],
+        );
+      },
+    );
+    if (mounted && n != null) _tempo(n);
+  }
+
+  Widget _controls() => LayoutBuilder(
+    builder: (_, box) {
+      final small = box.maxWidth < 550;
+      final compact = box.maxWidth < 690;
+      final tiny = box.maxWidth < 380;
+      final play = Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          IconButton.filled(
+            tooltip: _running ? '暂停' : '播放',
+            onPressed: _playPause,
+            style: IconButton.styleFrom(
+              backgroundColor: accent,
+              foregroundColor: Colors.white,
+              fixedSize: Size.square(small ? 48 : 64),
+            ),
+            icon: Icon(
+              _running ? Icons.pause_rounded : Icons.play_arrow_rounded,
+              size: small ? 28 : 36,
+            ),
+          ),
+          IconButton(
+            tooltip: '回到开头',
+            onPressed: _restart,
+            icon: const Icon(Icons.skip_previous_rounded),
+          ),
+        ],
+      );
+      final tempo = Container(
+        padding: EdgeInsets.symmetric(horizontal: small ? 0 : 11, vertical: 1),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(28),
+          border: Border.all(color: const Color(0xffa49a8a)),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            IconButton(
+              tooltip: '减 5 BPM',
+              onPressed: _bpm <= 40 ? null : () => _tempo(_bpm - 5),
+              icon: const Icon(Icons.remove, size: 18),
+            ),
+            InkWell(
+              onTap: _editBpm,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: _text('$_bpm BPM', bold: true, size: 15),
+              ),
+            ),
+            IconButton(
+              tooltip: '加 5 BPM',
+              onPressed: _bpm >= 200 ? null : () => _tempo(_bpm + 5),
+              icon: const Icon(Icons.add, size: 18),
+            ),
+          ],
+        ),
+      );
+      Widget toggle(
+        String title,
+        IconData icon,
+        bool active,
+        VoidCallback fn,
+      ) => FilterChip(
+        selected: active,
+        onSelected: (_) => _configure(fn),
+        label: _text(
+          title,
+          color: active ? paper : ink,
+          size: tiny ? 12 : 14,
+          bold: true,
+        ),
+        selectedColor: ink,
+        backgroundColor: paper,
+        shape: const StadiumBorder(),
+        showCheckmark: false,
+        avatar: compact
+            ? null
+            : Icon(icon, size: 16, color: active ? paper : ink),
+        padding: EdgeInsets.symmetric(
+          vertical: tiny ? 4 : 13,
+          horizontal: compact ? 2 : 6,
+        ),
+        side: BorderSide(color: active ? ink : line),
+      );
+      final toggles = Wrap(
+        spacing: 6,
+        children: [
+          toggle('循环', Icons.repeat, _loop, () => _loop = !_loop),
+          toggle('节拍器', Icons.timer_outlined, _click, () => _click = !_click),
+          toggle(
+            '示范鼓声',
+            Icons.surround_sound_outlined,
+            _demo,
+            () => _demo = !_demo,
+          ),
+        ],
+      );
+      return Container(
+        width: double.infinity,
+        decoration: const BoxDecoration(
+          border: Border(top: BorderSide(width: 2, color: ink)),
+        ),
+        padding: EdgeInsets.symmetric(vertical: small ? 6 : 12),
+        child: Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 6,
+          children: [play, tempo, toggles],
+        ),
+      );
+    },
+  );
 }

@@ -93,6 +93,76 @@ void main() {
     expect(withBuzz.bytes, isNot(orderedEquals(plain.bytes)));
   });
 
+  testWidgets('saved drill, exact PAS and problem search survive restart', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1490, 706);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final dir = Directory.systemTemp.createTempSync('drill-lesson-');
+    final state = File('${dir.path}/progress.json');
+    addTearDown(() {
+      if (state.existsSync()) state.deleteSync();
+      dir.deleteSync();
+    });
+    Future<void> open() async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: DrillsPage(scratch: dir, progress: state),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await open();
+    expect(find.text('60 BPM'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('step-snare-2')));
+    await tester.pumpAndSettle();
+    expect(jsonDecode(state.readAsStringSync())['position'], 2);
+    await tester.tap(find.byTooltip('加 5 BPM'));
+    await tester.pumpAndSettle();
+    expect(jsonDecode(state.readAsStringSync())['position'], 2);
+    await tester.tap(find.byTooltip('回到开头'));
+    await tester.pumpAndSettle();
+    expect(jsonDecode(state.readAsStringSync())['position'], 0);
+    expect(find.byTooltip('播放'), findsOneWidget);
+    await tester.tap(find.byTooltip('减 5 BPM'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '手脚不协调 底鼓');
+    await tester.pumpAndSettle();
+    expect(find.text('四拍基本节奏'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'ＰＡＳ ＃２０');
+    await tester.pumpAndSettle();
+    expect(find.text('1 条'), findsOneWidget);
+    final name =
+        catalogue.singleWhere((e) => e['number'] == 20)['name'] as String;
+    await tester.tap(find.text(name));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('加 5 BPM'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilterChip, '示范鼓声'));
+    await tester.pumpAndSettle();
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+    expect(jsonDecode(state.readAsStringSync())['id'], 'pas-20');
+    await open();
+    expect(find.text('65 BPM'), findsOneWidget);
+    expect(find.text(' · PAS 20'), findsOneWidget);
+    expect(find.text('1 条'), findsOneWidget);
+    expect(
+      find.descendant(of: find.byType(ListView), matching: find.text(name)),
+      findsOneWidget,
+    );
+    expect(
+      tester
+          .widget<FilterChip>(find.widgetWithText(FilterChip, '示范鼓声'))
+          .selected,
+      isFalse,
+    );
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
   testWidgets(
     'browse, search, select 6/8, adjust tempo, then inspect narrow layout',
     (tester) async {
@@ -112,9 +182,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.textContaining('两大拍'), findsOneWidget);
       expect(find.text('踩镲'), findsOneWidget);
-      await tester.tap(find.byTooltip('加 1 BPM'));
+      await tester.tap(find.byTooltip('加 5 BPM'));
       await tester.pumpAndSettle();
-      expect(find.text('71 BPM'), findsOneWidget);
+      expect(find.text('65 BPM'), findsOneWidget);
       await tester.tap(find.widgetWithText(FilterChip, '循环'));
       await tester.pumpAndSettle();
       expect(

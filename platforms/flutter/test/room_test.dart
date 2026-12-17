@@ -1,4 +1,5 @@
 import 'dart:io';
+import '../lib/main.dart' show parseLyrics;
 import 'package:flutter_test/flutter_test.dart';
 import '../lib/room.dart';
 import '../lib/audio.dart';
@@ -67,6 +68,15 @@ List<Data> bars(double t) => [
 ];
 
 void main() {
+  test('LRC offset, repeated timestamps and silent boundary', () {
+    final cues = parseLyrics(
+      '[offset:-100]\n[00:01.10][00:04.10]练习\n[00:02.10]\n[00:12]尾部',
+      10,
+    );
+    expect(cues.map((c) => c['start']), [1.0, 4.0]);
+    expect(cues.first['end'], 2.0);
+    expect(cues.last['end'], isNull);
+  });
   late Directory dir;
   late Room room;
   late _Deck deck;
@@ -165,9 +175,50 @@ void main() {
       expect([deck.start, deck.end], [2, 6]);
     },
   );
+  test('history distinguishes one step from discarding every draft', () async {
+    await room.open('song');
+    room.setLoop(2, 4, byBar: true);
+    room.setDraft({'bars': bars(2.1)});
+    room.setDraft({'bars': bars(2.2)});
+    room.setDraft({'bars': bars(2.3)});
+    room.undo();
+    expect(deck.start, 2.2);
+    room.redo();
+    expect(deck.start, 2.3);
+    room.undo();
+    room.setDraft({'bars': bars(2.4)});
+    expect(room.canRedo, false);
+    room.setDraft(null);
+    expect(room.canUndo || room.dirty, false);
+    expect(deck.start, 2);
+  });
+  test(
+    'grid, count-in and marks round trip independently of transfer metadata',
+    () async {
+      await room.open('song');
+      room.grid = room.countIn = true;
+      room.sections = {2.0: 'section'};
+      room.hidden = {'hihat'};
+      room.setSpeed(.65);
+      final local = (ProgressStore(dir)..load()).getFor('song');
+      expect(local['updatedAt'], isA<int>());
+      expect(room.practice.containsKey('updatedAt'), false);
+      expect(room.practice['gridView'], true);
+      expect(room.practice['countIn'], true);
+      await room.open('song', progress: local);
+      expect(room.countIn && room.grid, true);
+      expect(room.sections[2], 'section');
+      expect(room.speed, .65);
+      expect(room.hidden, {'hihat'});
+    },
+  );
   test('damaged progress is retained, song still opens', () async {
     final file = room.store.file;
-    for (final src in ['{', '{"last":"song","song":{"speed":true}}']) {
+    for (final src in [
+      '{',
+      '{"last":"song"}',
+      '{"last":"song","song":{"speed":true}}',
+    ]) {
       file.writeAsStringSync(src);
       room.store.load();
       await room.open('song');

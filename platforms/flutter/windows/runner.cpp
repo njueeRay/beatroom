@@ -20,10 +20,27 @@
 
 #include "runner_files.h"
 
+// Marshal window changes to the host thread; never resize from a Dart isolate.
+constexpr UINT kFullscreen = WM_APP + 3;
+extern "C" __declspec(dllexport) void br_fullscreen(int active) {
+  PostMessageW(beatroom::owner, kFullscreen, active != 0, 0);
+}
+
+// A drop is delivered on the host thread. Dart drains it on its UI isolate.
+#include <atomic>
+static std::atomic<wchar_t*> pending_drop{nullptr};
+extern "C" __declspec(dllexport) const wchar_t* br_drop() {
+  static std::wstring path;
+  auto file = pending_drop.exchange(nullptr);
+  if (!file) return nullptr;
+  path.assign(file);
+  delete[] file;
+  return path.c_str();
+}
 namespace {
 constexpr wchar_t kTitle[] = L"Beatroom";
-constexpr wchar_t kWindowClass[] = L"Beatroom.Flutter.Main";
-constexpr wchar_t kInstance[] = L"Local\\Beatroom.Flutter.Desktop";
+constexpr wchar_t kWindowClass[] = L"Beatroom.Flutter.Main.v3";
+constexpr wchar_t kInstance[] = L"Local\\Beatroom.Flutter.Desktop.v3";
 constexpr DWORD kStyle = WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN;
 constexpr UINT kActivate = WM_APP + 1;
 constexpr UINT kExitReply = WM_APP + 2;
@@ -129,6 +146,40 @@ void request_exit(HWND window) {
 }
 
 LRESULT CALLBACK window_proc(HWND window, UINT msg, WPARAM w, LPARAM l) {
+  if (msg == kFullscreen) {
+    static WINDOWPLACEMENT prior{};
+    static bool fullscreen = false;
+    if (fullscreen == (w != 0)) return 0;
+    const UINT flags = SWP_FRAMECHANGED | SWP_NOZORDER | SWP_NOACTIVATE;
+    if (w) {
+      prior.length = sizeof(prior);
+      MONITORINFO info{};
+      info.cbSize = sizeof(info);
+      if (!GetWindowPlacement(window, &prior) ||
+          !GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), &info)) return 0;
+      if (IsZoomed(window)) ShowWindow(window, SW_RESTORE);
+      SetWindowLongPtrW(window, GWL_STYLE, WS_VISIBLE | WS_POPUP | WS_CLIPCHILDREN);
+      const auto& r = info.rcMonitor;
+      SetWindowPos(window, nullptr, r.left, r.top, r.right-r.left, r.bottom-r.top, flags);
+    } else {
+      SetWindowLongPtrW(window, GWL_STYLE, WS_VISIBLE | kStyle);
+      SetWindowPlacement(window, &prior);
+      SetWindowPos(window, nullptr, 0, 0, 0, 0, flags | SWP_NOSIZE | SWP_NOMOVE);
+    }
+    fullscreen = w != 0;
+    return 0;
+  }
+  if (msg == WM_DROPFILES) {
+    HDROP drop = reinterpret_cast<HDROP>(w);
+    if (DragQueryFileW(drop, 0xffffffff, nullptr, 0) == 1) {
+      UINT n = DragQueryFileW(drop, 0, nullptr, 0);
+      auto text = new wchar_t[n+1]();
+      DragQueryFileW(drop, 0, text, n+1);
+      delete[] pending_drop.exchange(text);
+    }
+    DragFinish(drop);
+    return 0;
+  }
   if (controller && msg == WM_CLOSE) {
     request_exit(window);
     return 0;
@@ -287,6 +338,7 @@ bool start_flutter(HWND window) {
 int run(HINSTANCE module) {
   HWND window = create_window(module);
   if (!window) return fail(L"无法创建练习室窗口。");
+  DragAcceptFiles(window, TRUE);
   beatroom::owner = window;
   if (!start_flutter(window)) {
     DestroyWindow(window);

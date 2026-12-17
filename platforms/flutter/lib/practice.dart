@@ -1,6 +1,9 @@
 import 'dart:math' as math;
+import 'dart:ffi' as ffi;
+import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 import 'style.dart';
+import 'score_model.dart';
 import 'score.dart';
 import 'room.dart';
 
@@ -30,6 +33,7 @@ class _PracticeState extends State<Practice> {
   @override
   void initState() {
     super.initState();
+    HardwareKeyboard.instance.addHandler(_keys);
     r.api.json('/api/waveform?song=${r.id}').then((value) {
       if (mounted) setState(() => peaks = value['peaks']);
     }, onError: (_) {});
@@ -149,12 +153,22 @@ class _PracticeState extends State<Practice> {
     );
   }
 
-  Future<void> bookmark() async {
+  Future<void> bookmark([String kind = 'point']) async {
     if (r.bookmarks.length >= 100) {
       tell(context, '书签已满，请先删除旧书签。');
       return;
     }
-    final mark = r.loop ? r.start : r.position;
+    final bar = r.bars[r.index];
+    final mark = kind == 'bar'
+        ? seconds(bar['start'])
+        : kind == 'range'
+        ? r.start
+        : r.position;
+    final until = kind == 'bar'
+        ? seconds(bar['end'])
+        : kind == 'range'
+        ? r.end
+        : null;
     if (mark >= r.duration) return;
     final title = await ask(
       context,
@@ -162,11 +176,7 @@ class _PracticeState extends State<Practice> {
       '第 ${r.bars[r.locate(mark)]['number']} 小节',
     );
     if (title == null || title.isEmpty || !mounted) return;
-    r.bookmarks.add({
-      'name': title,
-      'start': mark,
-      'end': r.loop ? r.end : null,
-    });
+    r.bookmarks.add({'name': title, 'start': mark, 'end': until});
     r.persist();
     setState(() {});
   }
@@ -225,6 +235,14 @@ class _PracticeState extends State<Practice> {
               onPressed: () => Navigator.pop(c),
               child: const Text('关闭'),
             ),
+            for (final kind in ['bar', if (r.loop) 'range'])
+              TextButton(
+                onPressed: () {
+                  Navigator.pop(c);
+                  bookmark(kind);
+                },
+                child: Text(kind == 'bar' ? '保存本小节' : '保存循环段'),
+              ),
             FilledButton(
               onPressed: () {
                 Navigator.pop(c);
@@ -243,7 +261,17 @@ class _PracticeState extends State<Practice> {
     icon: const Icon(Icons.tune),
     onSelected: (v) {
       setState(() {
-        if (v == 'split') {
+        if (kitLabels.containsKey(v)) {
+          r.hidden = {...r.hidden};
+          if (!r.hidden.remove(v)) r.hidden.add(v);
+          if (r.overlay) widget.run(() => r.setOverlay(true));
+        } else if (v == 'lyrics') {
+          r.showLyrics = !r.showLyrics;
+        } else if (v == 'notes') {
+          r.showNotes = !r.showNotes;
+        } else if (v == 'hands') {
+          r.showHands = !r.showHands;
+        } else if (v == 'split') {
           r.split = !r.split;
         } else if (v == 'follow') {
           r.follow = !r.follow;
@@ -254,6 +282,29 @@ class _PracticeState extends State<Practice> {
       r.persist();
     },
     itemBuilder: (_) => [
+      for (final e in kitLabels.entries)
+        CheckedPopupMenuItem(
+          value: e.key,
+          checked: !r.hidden.contains(e.key),
+          child: Text(e.value),
+        ),
+      const PopupMenuDivider(),
+      CheckedPopupMenuItem(
+        value: 'lyrics',
+        checked: r.showLyrics,
+        child: const Text('显示歌词'),
+      ),
+      CheckedPopupMenuItem(
+        value: 'notes',
+        checked: r.showNotes,
+        child: const Text('显示提示'),
+      ),
+      CheckedPopupMenuItem(
+        value: 'hands',
+        checked: r.showHands,
+        child: const Text('显示左右手'),
+      ),
+      const PopupMenuDivider(),
       for (final col in [0, 1, 2, 3, 4, 5, 6])
         CheckedPopupMenuItem(
           value: '$col',
@@ -274,88 +325,457 @@ class _PracticeState extends State<Practice> {
     ],
   );
 
-  Widget header() {
+  bool focus = false;
+  void _fullscreen(bool active) {
+    final call = ffi.DynamicLibrary.executable()
+        .lookupFunction<ffi.Void Function(ffi.Int32), void Function(int)>(
+          'br_fullscreen',
+        );
+    call(active ? 1 : 0);
+  }
+
+  void _changeFocus() {
+    _fullscreen(!focus);
+    setState(() => focus = !focus);
+  }
+
+  bool _keys(KeyEvent event) {
+    if (!mounted ||
+        ModalRoute.of(context)?.isCurrent != true ||
+        event is! KeyDownEvent)
+      return false;
+    if (event.logicalKey == LogicalKeyboardKey.f11 ||
+        focus && event.logicalKey == LogicalKeyboardKey.escape) {
+      _changeFocus();
+      return true;
+    }
+    return false;
+  }
+
+  @override
+  void dispose() {
+    HardwareKeyboard.instance.removeHandler(_keys);
+    if (focus) _fullscreen(false);
+    super.dispose();
+  }
+
+  Map<String, dynamic>? get saved => r.beforeExercise;
+  Map<String, dynamic> get project => {
+    ...r.song,
+    if (r.dirty) 'edits': r.draft,
+  };
+  void remember() {
+    r.beforeExercise ??= {
+      'track': r.track,
+      'speed': r.speed,
+      'loop': r.loop,
+      'start': r.start,
+      'end': r.end,
+      'byBar': r.barLoop,
+      'hidden': r.hidden,
+      'position': r.position,
+      'overlay': r.overlay,
+      'grid': r.grid,
+      'count': r.countIn,
+    };
+  }
+
+  void restore() {
+    final data = saved;
+    if (data == null) return;
+    r.pause();
+    r.resetTraining();
+    r.hidden = data['hidden'];
+    r.grid = data['grid'];
+    r.countIn = data['count'];
+    r.selectTrack(data['track']);
+    r.setSpeed(data['speed']);
+    r.setLoop(
+      data['loop'] ? data['start'] : null,
+      data['loop'] ? data['end'] : null,
+      byBar: data['byBar'],
+    );
+    r.seek(data['position']);
+    if (data['overlay']) r.setOverlay(true);
+
+    r.persist();
+    setState(() {});
+  }
+
+  void loopBars(int first, int last) {
+    final begin = seconds(r.bars[first]['start']);
+    r.setLoop(begin, seconds(r.bars[last]['end']), byBar: true);
+    r.seek(begin);
+    r.rounds = 0;
+  }
+
+  void train(String id) {
+    if (id == 'restore') {
+      restore();
+      return;
+    }
+    remember();
+    if (id == 'ramp' || id == 'memory') {
+      if (!r.loop) loopBars(r.index, r.index);
+      if (id == 'ramp') {
+        r.ramp = !r.ramp;
+        if (r.ramp && r.speed >= 1) r.setSpeed(.75);
+      } else {
+        r.memory = !r.memory;
+        r.masked = r.memory;
+      }
+    } else {
+      final i = r.index;
+      if (id == 'fill') {
+        final first = i > 0 ? i - 1 : i;
+        loopBars(first, math.min(i + 1, r.bars.length - 1));
+      } else {
+        loopBars(i, math.min(i + 1, r.bars.length - 1));
+      }
+      r.setSpeed(.75);
+      if (id != 'fill') {
+        r.hidden = {
+          for (final key in kitLabels.keys)
+            if (id == 'kick' && key != 'kick' ||
+                id == 'pair' && key != 'kick' && key != 'snare')
+              key,
+        };
+        r.grid = true;
+        r.setOverlay(true);
+      }
+    }
+    r.persist();
+    setState(() {});
+  }
+
+  Future<void> navigate(String type) async {
+    final sheet = ScoreSheet(ScoreDraft(project));
+    final rows = <(double, String, String)>[];
+    if (type == 'section') {
+      for (final e in r.sections.entries) rows.add((e.key, e.value, '段落'));
+      rows.sort((a, b) => a.$1.compareTo(b.$1));
+    } else if (type == 'clock') {
+      final median = sheet.measures.map((m) => m.pulses.length).toList()
+        ..sort();
+      final standard = median[median.length ~/ 2];
+      for (final m in sheet.measures) {
+        final intervals = [
+          for (int j = 0; j < m.pulses.length; j++)
+            m.boundary(j + 1) - m.pulses[j],
+        ];
+        if (m.pulses.length != standard ||
+            intervals.reduce(math.max) > intervals.reduce(math.min) * 1.25) {
+          rows.add((
+            m.start,
+            '${m.title}    ${m.meter}',
+            '${m.pulses.length} 拍 · 可能为真实变拍，先听再校',
+          ));
+        }
+      }
+    } else if (type == 'entry') {
+      var muted = true;
+      for (final m in sheet.measures) {
+        final hits = m.slots.expand((x) => x);
+        if (muted && hits.isNotEmpty)
+          rows.add((hits.map((e) => e.time).reduce(math.min), m.title, '进鼓'));
+        muted = hits.isEmpty;
+      }
+    } else {
+      for (final e in sheet.draft.annotations)
+        rows.add((
+          secondsOf(e),
+          e['text'] as String,
+          e['kind'] == 'lyric' ? '歌词' : '提示',
+        ));
+    }
+    final anchor = seconds(r.bars[r.index]['start']);
+    final result = await showDialog<double>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text(
+          {'entry': '进鼓定位', 'section': '段落', 'clock': '拍点与分组复核'}[type] ??
+              '歌词与提示',
+        ),
+        content: SizedBox(
+          width: 490,
+          height: 340,
+          child: rows.isEmpty
+              ? Center(
+                  child: Text(type == 'clock' ? '未发现明显异拍，仍可手工校谱。' : '暂无记录'),
+                )
+              : ListView.builder(
+                  itemCount: rows.length,
+                  itemBuilder: (c, i) {
+                    final row = rows[i];
+                    return ListTile(
+                      leading: Text(clock(row.$1)),
+                      title: Text(row.$2),
+                      subtitle: Text(row.$3),
+                      onTap: () => Navigator.pop(c, row.$1),
+                      trailing: type == 'section'
+                          ? IconButton(
+                              icon: const Icon(Icons.delete_outline),
+                              tooltip: '删除段落标记',
+                              onPressed: () {
+                                r.sections.remove(row.$1);
+                                r.persist();
+                                Navigator.pop(c);
+                                setState(() {});
+                              },
+                            )
+                          : null,
+                    );
+                  },
+                ),
+        ),
+        actions: [
+          if (type == 'section')
+            TextButton(
+              onPressed: () async {
+                final title = await ask(c, '标记本小节', r.sections[anchor] ?? '主歌');
+                if (!c.mounted || title == null || title.trim().isEmpty) return;
+                r.sections[anchor] = title.trim();
+                r.persist();
+                Navigator.pop(c);
+                setState(() {});
+              },
+              child: const Text('标记本小节'),
+            ),
+          TextButton(
+            onPressed: () => Navigator.pop(c),
+            child: const Text('关闭'),
+          ),
+        ],
+      ),
+    );
+    if (result != null && mounted)
+      widget.run(() {
+        r.seek(result);
+        if (type == 'clock')
+          loopBars(r.index, math.min(r.index + 1, r.bars.length - 1));
+      });
+  }
+
+  void command(String id) {
+    switch (id) {
+      case 'bookmark':
+        bookmarks();
+      case 'lyrics':
+      case 'entry':
+      case 'section':
+      case 'clock':
+        navigate(id);
+      case 'edit':
+        widget.edit(r.number);
+      case 'again':
+        r.seek(r.loop ? r.start : seconds(r.bars[r.index]['start']));
+      case 'drums':
+      case 'backing':
+        r.selectTrack(id);
+      case 'overlay':
+        r.setOverlay(!r.overlay);
+      case 'prep':
+        if (r.preparing) r.pause();
+        setState(() => r.countIn = !r.countIn);
+        r.persist();
+      case 'kick':
+      case 'pair':
+      case 'all':
+      case 'fill':
+      case 'ramp':
+      case 'memory':
+      case 'restore':
+        train(id);
+      default:
+        widget.export(id);
+    }
+  }
+
+  Widget menu(bool edit) {
     final editable = r.song['capabilities']?['edit'] == true;
+    final options = edit
+        ? <String, String>{
+            if (editable) 'edit': '校正当前小节 · Ctrl+E',
+            if (editable) 'lrc': '导入 LRC 歌词…',
+            'history': '历史修订…',
+            'reference': '参考谱复核…',
+            'clock': '拍点与分组复核…',
+            if (!r.dirty && r.song['recoveryRequired'] != true) ...{
+              'pdf': '导出 PDF 鼓谱…',
+              'midi': '导出 MIDI 演奏…',
+              'musicxml': '导出 MusicXML 乐谱…',
+              'beatroom': '备份整曲与练习进度…',
+            },
+          }
+        : <String, String>{
+            if (r.song['tracks']['drums'] != null) 'drums': '听原鼓',
+            if (r.song['tracks']['backing'] != null) 'backing': '我来打',
+            'again': '再来一次',
+            'prep': '${r.countIn ? '✓ ' : ''}预备一小节',
+            'overlay': '${r.overlay ? '✓ ' : ''}谱面合成鼓叠听',
+            'bookmark': '练习书签…',
+            'lyrics': '歌词与提示…',
+            'section': '段落…',
+            'entry': '进鼓定位…',
+            if (saved != null) 'restore': '退出训练 · 恢复原设置',
+            'kick': '两节慢练 75% · 底鼓',
+            'pair': '两节慢练 75% · 底鼓和军鼓',
+            'all': '两节慢练 75% · 全部',
+            'fill': '过门练习 · 带前后小节',
+            'ramp': '${r.ramp ? '✓ ' : ''}每轮提速 5%',
+            'memory': '${r.memory ? '✓ ' : ''}背谱 · 隔轮遮谱',
+          };
+    return PopupMenuButton<String>(
+      tooltip: edit ? '校谱工具' : '练习工具',
+      popUpAnimationStyle: AnimationStyle.noAnimation,
+      onSelected: (v) async {
+        await WidgetsBinding.instance.endOfFrame;
+        if (mounted) widget.run(() => command(v));
+      },
+      itemBuilder: (_) => [
+        for (final e in options.entries)
+          PopupMenuItem(value: e.key, child: Text(e.value)),
+      ],
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+        decoration: BoxDecoration(
+          border: Border(
+            bottom: BorderSide(
+              width: 4,
+              color: edit ? Colors.transparent : accent,
+            ),
+          ),
+        ),
+        child: Row(
+          children: [
+            label(
+              edit ? '校谱' : '练习',
+              size: MediaQuery.sizeOf(context).width > 1260 ? 29 : 20,
+              weight: heavy,
+              color: edit ? ink : accent,
+            ),
+            const Icon(Icons.expand_more, size: 15),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget header() {
+    final wide = MediaQuery.sizeOf(context).width >= 1140;
     return SizedBox(
-      height: 68,
+      height: 54,
       child: Row(
         children: [
+          if (wide || !r.dirty) ...[
+            brand(size: wide ? 49 : 31),
+            const SizedBox(width: 32),
+            const VerticalDivider(indent: 5, endIndent: 5, color: ink),
+            const SizedBox(width: 18),
+          ],
           IconButton(
             tooltip: '返回曲库',
             onPressed: widget.back,
             icon: const Icon(Icons.arrow_back_rounded),
           ),
-          gap,
-          Expanded(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                label(r.song['title'], size: 23, weight: heavy),
-                label(
-                  '${(r.song['estimatedBpm'] as num?)?.toStringAsFixed(1) ?? '—'} BPM    ·    ${r.bars.length} 小节    ·    ${r.dirty
-                      ? '未保存'
-                      : r.revision == 0
-                      ? '初稿'
-                      : '修订 ${r.revision}'}',
-                  size: 12,
-                  color: r.dirty ? accent : muted,
-                ),
-              ],
+          TextButton(
+            onPressed: widget.back,
+            child: label('曲库', weight: heavy, size: wide ? 23 : 17),
+          ),
+          TextButton(
+            onPressed: () => widget.export('drills'),
+            child: label(
+              '基本功',
+              weight: heavy,
+              size: wide ? 20 : 17,
+              color: muted,
             ),
           ),
-          action(Icons.bookmarks_outlined, '书签', bookmarks),
-          action(
-            Icons.edit_note_rounded,
-            '校谱',
-            editable ? () => widget.edit(r.number) : null,
-          ),
+          const Spacer(),
+          menu(false),
+          SizedBox(width: wide ? 34 : 12),
+          menu(true),
+          if (r.canUndo || r.canRedo) ...[
+            IconButton(
+              onPressed: r.canUndo ? r.undo : null,
+              icon: const Icon(Icons.undo),
+              tooltip: '撤销一步 · Ctrl+Z',
+            ),
+            IconButton(
+              onPressed: r.canRedo ? r.redo : null,
+              icon: const Icon(Icons.redo),
+              tooltip: '重做 · Ctrl+Y',
+            ),
+          ],
           if (r.dirty) ...[
             IconButton(
-              tooltip: '撤销本次修改',
+              tooltip: '放弃全部未保存修改',
               onPressed: () async {
                 if (await confirm(context, '放弃未保存的修改？', '将恢复到上次保存的鼓谱。', '放弃修改'))
                   r.setDraft(null);
               },
-              icon: const Icon(Icons.undo),
+              icon: const Icon(Icons.delete_sweep_outlined),
             ),
             FilledButton(onPressed: widget.save, child: const Text('保存')),
           ],
+        ],
+      ),
+    );
+  }
+
+  Widget songHeading() {
+    return SizedBox(
+      height: MediaQuery.sizeOf(context).height < 650 ? 114 : 127,
+      child: Row(
+        children: [
+          ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: MediaQuery.sizeOf(context).width * .24,
+            ),
+            child: label(
+              r.song['title'],
+              size: MediaQuery.sizeOf(context).width > 1200 ? 64 : 40,
+              weight: heavy,
+            ),
+          ),
           gap,
-          PopupMenuButton<String>(
-            tooltip: '导出与备份',
-            popUpAnimationStyle: AnimationStyle.noAnimation,
-            enabled: !r.dirty && r.song['recoveryRequired'] != true,
-            onSelected: (type) async {
-              // Finish removing popup semantics before opening another route.
-              await WidgetsBinding.instance.endOfFrame;
-              if (mounted) widget.export(type);
-            },
-            itemBuilder: (_) => const [
-              PopupMenuItem(value: 'pdf', child: Text('PDF 鼓谱…')),
-              PopupMenuItem(value: 'midi', child: Text('MIDI 演奏…')),
-              PopupMenuItem(value: 'musicxml', child: Text('MusicXML 乐谱…')),
-              PopupMenuDivider(),
-              PopupMenuItem(value: 'beatroom', child: Text('备份整曲与练习进度…')),
-            ],
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 17, vertical: 10),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(12),
-                color: r.dirty ? line : ink,
-              ),
-              child: Row(
-                children: [
-                  const Icon(
-                    Icons.file_download_outlined,
-                    size: 19,
-                    color: Colors.white,
-                  ),
-                  const SizedBox(width: 5),
-                  label('导出', color: Colors.white, weight: heavy),
-                ],
+          const Padding(
+            padding: EdgeInsets.only(top: 24),
+            child: SizedBox(height: 32, child: VerticalDivider(color: ink)),
+          ),
+          gap,
+          Padding(
+            padding: const EdgeInsets.only(top: 24),
+            child: label(
+              r.bars[r.index]['timeSignature'] ?? '—',
+              weight: heavy,
+              size: MediaQuery.sizeOf(context).width > 1260 ? 30 : 22,
+            ),
+          ),
+          gap,
+          const Padding(
+            padding: EdgeInsets.only(top: 24),
+            child: SizedBox(height: 32, child: VerticalDivider(color: ink)),
+          ),
+          gap,
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.only(top: 30),
+              child: Tooltip(
+                message:
+                    '${r.bars.length} 小节 · ${r.dirty ? '未保存' : '修订 ${r.revision}'}',
+                child: label(
+                  '原速 约 ${(r.song['estimatedBpm'] as num?)?.toStringAsFixed(1) ?? '—'} BPM  ·  练习速度 ${((r.song['estimatedBpm'] ?? 0) * r.speed).toStringAsFixed(1)} BPM (${(r.speed * 100).round()}%)',
+                  size: MediaQuery.sizeOf(context).width > 1260 ? 24 : 16,
+                  weight: FontWeight.w500,
+                ),
               ),
             ),
+          ),
+          const SizedBox(width: 14),
+          SizedBox(
+            width: MediaQuery.sizeOf(context).width > 1260 ? 174 : 150,
+            child: const DrumArt(),
           ),
         ],
       ),
@@ -365,25 +785,45 @@ class _PracticeState extends State<Practice> {
   Widget field() {
     final at = r.bars[r.index];
     return SizedBox(
-      height: 52,
+      height: 44,
       child: Row(
         children: [
           TextButton(
+            style: TextButton.styleFrom(padding: EdgeInsets.zero),
             onPressed: goTo,
             child: label(
-              '第 ${r.number} 小节   /   第 ${r.beat} 拍',
-              weight: heavy,
-              color: accent,
+              '第 ${r.number} 小节 · 第 ${r.beat} 拍',
+              weight: FontWeight.w500,
+              color: muted,
             ),
           ),
           gap,
-          label(
-            '${at['timeSignature']}    ·    ${((r.song['estimatedBpm'] ?? 0) * r.speed).toStringAsFixed(1)} BPM',
-            size: 13,
-            color: muted,
-          ),
+          if (focus)
+            label(
+              '${at['timeSignature']}    ·    ${((r.song['estimatedBpm'] ?? 0) * r.speed).toStringAsFixed(1)} BPM',
+              size: 13,
+              color: muted,
+            ),
           const Spacer(),
-          if (r.dirty) label('预览修改', color: accent),
+          if (r.preparing)
+            label('预备  ${r.remaining}', color: accent, weight: heavy),
+          if (saved != null)
+            IconButton(
+              tooltip: '结束训练，恢复原设置',
+              onPressed: () => widget.run(restore),
+              icon: const Icon(Icons.stop_circle_outlined),
+            ),
+          if (saved != null && MediaQuery.sizeOf(context).width >= 1050)
+            label('第 ${r.rounds + 1} 轮', color: accent),
+          if (MediaQuery.sizeOf(context).width > 1000)
+            action(Icons.music_note_outlined, '五线谱', () {
+              setState(() => r.grid = false);
+              r.persist();
+            }, active: !r.grid),
+          action(Icons.grid_view_rounded, r.grid ? '切回五线谱' : '节奏格', () {
+            setState(() => r.grid = !r.grid);
+            r.persist();
+          }, active: r.grid),
           IconButton(
             tooltip: '缩小谱面',
             onPressed: r.scale <= .75
@@ -406,17 +846,112 @@ class _PracticeState extends State<Practice> {
             icon: const Icon(Icons.add_circle_outline, size: 20),
           ),
           layoutMenu(),
+          IconButton(
+            tooltip: focus ? '退出专注' : '专注跟练',
+            onPressed: _changeFocus,
+            icon: Icon(focus ? Icons.fullscreen_exit : Icons.fullscreen),
+          ),
         ],
       ),
     );
   }
 
-  Widget player() {
-    final active = r.playing;
+  Widget rail() {
+    final first = r.loop ? r.locate(r.start) : r.index;
+    final last = r.loop ? r.locate(r.end - .0001) : r.index;
+    final page = last - first < 8 && r.index >= first && r.index <= last
+        ? math.max(first ~/ 8 * 8, last - 7)
+        : r.index ~/ 8 * 8;
+    final p = math.min(math.max(0, r.bars.length - 8), page);
+    final n = math.min(8, r.bars.length);
+    final now = r.bars[r.index];
+    final fraction =
+        ((r.position - seconds(now['start'])) /
+                (seconds(now['end']) - seconds(now['start'])))
+            .clamp(0.0, 1.0);
     return Column(
+      mainAxisSize: MainAxisSize.min,
       children: [
         SizedBox(
-          height: 46,
+          height: 42,
+          child: LayoutBuilder(
+            builder: (context, box) => Stack(
+              children: [
+                const Positioned(
+                  left: 0,
+                  right: 0,
+                  top: 12,
+                  child: Divider(height: 1, color: ink),
+                ),
+                Row(
+                  children: [
+                    for (int i = p; i < p + n; i++)
+                      Expanded(
+                        child: InkWell(
+                          onTap: () => widget.run(
+                            () => r.seek(seconds(r.bars[i]['start'])),
+                          ),
+                          child: Stack(
+                            children: [
+                              Positioned(
+                                top: 5,
+                                height: 14,
+                                left: 0,
+                                right: 0,
+                                child: DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    border: Border(
+                                      left: const BorderSide(color: ink),
+                                      right: i == p + n - 1
+                                          ? const BorderSide(color: ink)
+                                          : BorderSide.none,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              Positioned(
+                                top: 13,
+                                bottom: 0,
+                                left: 0,
+                                right: 0,
+                                child: ColoredBox(
+                                  color: r.loop && i >= first && i <= last
+                                      ? pale
+                                      : Colors.transparent,
+                                  child: Center(
+                                    child: label(
+                                      '${r.bars[i]['number']}',
+                                      size: box.maxWidth < 255 ? 11 : 14,
+                                      weight: i == r.index
+                                          ? heavy
+                                          : FontWeight.w500,
+                                      color: i == r.index ? accent : ink,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                Positioned(
+                  left: box.maxWidth * (r.index - p + fraction) / n - 1,
+                  top: 0,
+                  child: const IgnorePointer(
+                    child: ColoredBox(
+                      color: accent,
+                      child: SizedBox(width: 2, height: 21),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        SizedBox(
+          height: 26,
           child: Row(
             children: [
               label(clock(scrub ?? r.position), size: 13, weight: heavy),
@@ -444,7 +979,7 @@ class _PracticeState extends State<Practice> {
                           if (target != null) widget.run(() => r.seek(target));
                         },
                         child: CustomPaint(
-                          size: Size(box.maxWidth, 38),
+                          size: Size(box.maxWidth, 23),
                           painter: _Wave(
                             peaks,
                             (scrub ?? r.position) / r.duration,
@@ -462,137 +997,220 @@ class _PracticeState extends State<Practice> {
             ],
           ),
         ),
-        SizedBox(
-          height: 76,
-          child: Row(
-            children: [
-              action(
-                Icons.repeat_rounded,
-                r.loop
-                    ? (r.locate(r.start) == r.locate(r.end - .0001)
-                          ? '第 ${r.bars[r.locate(r.start)]['number']} 节循环'
-                          : '${r.bars[r.locate(r.start)]['number']} – ${r.bars[r.locate(r.end - .0001)]['number']} 循环')
-                    : '本节循环',
-                loopBar,
-                active: r.loop,
-              ),
-              if (r.lead > 0) label('−40 ms', size: 12, color: muted),
-              IconButton(
-                tooltip: '设置循环起止小节',
-                onPressed: range,
-                icon: const Icon(Icons.expand_more),
-              ),
-              const Spacer(),
-              IconButton(
-                tooltip: '上一小节',
-                onPressed: () => widget.run(() => jump(-1)),
-                icon: const Icon(Icons.skip_previous_rounded),
-              ),
-              gap,
-              IconButton.filled(
-                onPressed: () => widget.run(r.toggle),
-                tooltip: active ? '暂停 · 空格' : '播放 · 空格',
-                iconSize: 36,
-                style: IconButton.styleFrom(
-                  backgroundColor: accent,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.all(11),
-                ),
-                icon: Icon(
-                  active ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                ),
-              ),
-              gap,
-              IconButton(
-                tooltip: '下一小节',
-                onPressed: () => widget.run(() => jump(1)),
-                icon: const Icon(Icons.skip_next_rounded),
-              ),
-              const Spacer(),
-              PopupMenuButton<double>(
-                tooltip: '练习速度',
-                initialValue: r.speed,
-                onSelected: (v) => widget.run(() => r.setSpeed(v)),
-                itemBuilder: (_) => [
-                  for (final s in [
-                    .5,
-                    .6,
-                    .7,
-                    .75,
-                    .8,
-                    .85,
-                    .9,
-                    .95,
-                    1.0,
-                    1.1,
-                    1.25,
-                  ])
-                    PopupMenuItem(
-                      value: s,
-                      child: Text('${(s * 100).round()}%'),
-                    ),
-                ],
-                child: Padding(
-                  padding: const EdgeInsets.all(8),
+      ],
+    );
+  }
+
+  Widget player() {
+    final active = r.playing || r.preparing;
+    final first = r.loop ? r.bars[r.locate(r.start)]['number'] : r.number;
+    final last = r.loop ? r.bars[r.locate(r.end - .0001)]['number'] : r.number;
+    final narrow = MediaQuery.sizeOf(context).width < 1140;
+    final transport = SizedBox(
+      height: narrow
+          ? 58
+          : (MediaQuery.sizeOf(context).height * .13 - 8).clamp(86.0, 130.0),
+      child: LayoutBuilder(
+        builder: (context, box) => FittedBox(
+          fit: BoxFit.scaleDown,
+          child: SizedBox(
+            width: math.max(box.maxWidth, narrow ? 900.0 : 1090.0),
+            height: 80,
+            child: Row(
+              children: [
+                InkWell(
+                  onTap: () => widget.run(() {
+                    r.pause();
+                    r.seek(
+                      r.loop ? r.start : seconds(r.bars[r.index]['start']),
+                    );
+                    r.toggle();
+                  }),
                   child: Row(
                     children: [
-                      label(
-                        '${(r.speed * 100).round()}%',
-                        size: 17,
-                        weight: heavy,
+                      Icon(
+                        Icons.repeat_rounded,
+                        size: 42,
+                        color: r.loop ? accent : ink,
                       ),
-                      const Icon(Icons.expand_more, size: 18),
+                      gap,
+                      Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          label(
+                            r.loop ? '循环重来' : '本节重来',
+                            size: 22,
+                            weight: heavy,
+                            color: r.loop ? accent : ink,
+                          ),
+                          label(
+                            '第 $first${last == first ? '' : '–$last'} 小节',
+                            size: 14,
+                          ),
+                        ],
+                      ),
                     ],
                   ),
                 ),
-              ),
-              gap,
-              Container(
-                padding: const EdgeInsets.all(4),
-                decoration: BoxDecoration(
-                  color: const Color(0xffedeae2),
-                  borderRadius: BorderRadius.circular(25),
-                ),
-                child: Row(
-                  children: [
-                    for (final item in tracks.entries)
-                      TextButton(
-                        style: TextButton.styleFrom(
-                          foregroundColor: r.track == item.key
-                              ? Colors.white
-                              : ink,
-                          backgroundColor: r.track == item.key
-                              ? ink
-                              : Colors.transparent,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 15,
-                          ),
-                        ),
-                        onPressed: r.song['tracks'][item.key] == null
-                            ? null
-                            : () => widget.run(() => r.selectTrack(item.key)),
-                        child: Text(item.value),
-                      ),
+                PopupMenuButton<String>(
+                  tooltip: '循环设置',
+                  icon: const Icon(Icons.expand_more),
+                  onSelected: (id) {
+                    if (id == 'range') {
+                      range();
+                    } else {
+                      loopBar();
+                    }
+                  },
+                  itemBuilder: (_) => [
+                    PopupMenuItem(
+                      value: 'toggle',
+                      child: Text(r.loop ? '关闭循环' : '循环本小节'),
+                    ),
+                    const PopupMenuItem(
+                      value: 'range',
+                      child: Text('设置循环起止小节…'),
+                    ),
                   ],
                 ),
-              ),
-            ],
+                SizedBox(width: ((box.maxWidth - 1090) * .32).clamp(0.0, 98.0)),
+                const VerticalDivider(indent: 18, endIndent: 18, color: ink),
+                gap,
+                if (narrow) const Spacer() else Expanded(child: rail()),
+                gap,
+                IconButton(
+                  tooltip: '上一小节',
+                  onPressed: () => widget.run(() => jump(-1)),
+                  icon: const Icon(Icons.skip_previous_rounded),
+                ),
+                gap,
+                IconButton.filled(
+                  onPressed: () => widget.run(r.toggle),
+                  tooltip: active ? '暂停 · 空格' : '播放 · 空格',
+                  iconSize: 45,
+                  style: IconButton.styleFrom(
+                    backgroundColor: accent,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.all(11),
+                  ),
+                  icon: Icon(
+                    active ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                  ),
+                ),
+                gap,
+                IconButton(
+                  tooltip: '下一小节',
+                  onPressed: () => widget.run(() => jump(1)),
+                  icon: const Icon(Icons.skip_next_rounded),
+                ),
+                gap,
+                const VerticalDivider(indent: 20, endIndent: 20, color: ink),
+                gap,
+                PopupMenuButton<double>(
+                  tooltip: '练习速度',
+                  initialValue: r.speed,
+                  onSelected: (v) => widget.run(() => r.setSpeed(v)),
+                  itemBuilder: (_) => [
+                    for (final s in [
+                      .5,
+                      .6,
+                      .65,
+                      .7,
+                      .75,
+                      .8,
+                      .85,
+                      .9,
+                      .95,
+                      1.0,
+                      1.1,
+                      1.25,
+                    ])
+                      PopupMenuItem(
+                        value: s,
+                        child: Text('${(s * 100).round()}%'),
+                      ),
+                  ],
+                  child: Container(
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(32),
+                      border: Border.all(color: muted),
+                    ),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 24,
+                      vertical: 10,
+                    ),
+                    child: Row(
+                      children: [
+                        label(
+                          '${(r.speed * 100).round()}%',
+                          size: 20,
+                          weight: heavy,
+                        ),
+                        const Icon(Icons.expand_more, size: 18),
+                      ],
+                    ),
+                  ),
+                ),
+                gap,
+                Container(
+                  padding: const EdgeInsets.all(4),
+                  decoration: BoxDecoration(
+                    border: Border.all(color: muted),
+                    borderRadius: BorderRadius.circular(25),
+                  ),
+                  child: Row(
+                    children: [
+                      for (final item in tracks.entries)
+                        TextButton(
+                          style: TextButton.styleFrom(
+                            foregroundColor: r.track == item.key
+                                ? Colors.white
+                                : ink,
+                            backgroundColor: r.track == item.key
+                                ? ink
+                                : Colors.transparent,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 13,
+                              vertical: 15,
+                            ),
+                          ),
+                          onPressed: r.song['tracks'][item.key] == null
+                              ? null
+                              : () => widget.run(() => r.selectTrack(item.key)),
+                          child: Text(
+                            item.value,
+                            style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
-        const SizedBox(height: 8),
-      ],
+      ),
+    );
+    if (!narrow) return transport;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [rail(), transport],
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final pad = MediaQuery.sizeOf(context).width > 1120 ? 34.0 : 16.0;
+    final width = MediaQuery.sizeOf(context).width;
+    final pad = math.max(width * .03, (width - 1440) * .5);
     return Padding(
       padding: EdgeInsets.symmetric(horizontal: pad),
       child: Column(
         children: [
-          header(),
+          if (!focus) header(),
           const Divider(height: 1, thickness: 1.4, color: ink),
           if (r.issue != null || r.song['recoveryRequired'] == true)
             label(r.issue ?? '当前谱异常，正在只读查看原谱', color: accent),
@@ -601,18 +1219,29 @@ class _PracticeState extends State<Practice> {
               valueListenable: r.time,
               builder: (context, t, _) => Column(
                 children: [
+                  if (!focus) ...[
+                    songHeading(),
+                    const Divider(height: 1, thickness: 1, color: ink),
+                  ],
                   field(),
                   Expanded(
                     child: Material(
-                      color: const Color(0xfffffefa),
+                      color: paper,
                       borderRadius: BorderRadius.circular(12),
                       clipBehavior: Clip.antiAlias,
                       child: Padding(
-                        padding: const EdgeInsets.fromLTRB(11, 7, 0, 7),
+                        padding: const EdgeInsets.only(top: 10),
                         child: ScoreView(
                           project: r.dirty
                               ? {...r.song, 'edits': r.draft}
                               : r.song,
+                          grid: r.grid,
+                          hidden: r.hidden,
+                          masked: r.masked,
+                          sections: r.sections,
+                          showHands: r.showHands,
+                          showLyrics: r.showLyrics,
+                          showNotes: r.showNotes,
                           position: t,
                           onSeek: (v) => widget.run(() => r.seek(v)),
                           columns: r.columns,
@@ -633,6 +1262,7 @@ class _PracticeState extends State<Practice> {
                       ),
                     ),
                   ),
+                  const Divider(height: 1, color: ink),
                   player(),
                 ],
               ),

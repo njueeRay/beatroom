@@ -30,7 +30,30 @@ class _Editor extends StatefulWidget {
 }
 
 class _EditorState extends State<_Editor> {
-  late final ScoreDraft draft = widget.draft;
+  late ScoreDraft draft = widget.draft;
+  final List<(String, bool)> history = [], future = [];
+  (String, bool) snapshot() => (jsonEncode(draft.toEdits()), grouped);
+  void record((String, bool) old) {
+    if (history.length >= 40) history.removeAt(0);
+    history.add(old);
+    future.clear();
+  }
+
+  void travel(bool back) {
+    final src = back ? history : future;
+    if (src.isEmpty || pending) return;
+    setState(() {
+      (back ? future : history).add(snapshot());
+      final last = src.removeLast();
+      draft = ScoreDraft({'edits': jsonDecode(last.$1)});
+      grouped = last.$2;
+      changed = last.$1 != original;
+      issue = null;
+      readBar();
+      resetCalibration();
+    });
+  }
+
   late final String original;
   late Measure bar;
   late String meter;
@@ -76,6 +99,7 @@ class _EditorState extends State<_Editor> {
 
   bool applyCalibration() {
     if (!pending) return true;
+    final prior = snapshot();
     final error = draft.calibrate(
       index,
       double.tryParse(downbeat.text.trim()) ?? double.nan,
@@ -84,6 +108,7 @@ class _EditorState extends State<_Editor> {
     setState(() {
       issue = error;
       if (error == null) {
+        record(prior);
         changed = true;
         readBar();
         resetCalibration();
@@ -99,6 +124,7 @@ class _EditorState extends State<_Editor> {
 
   void update(VoidCallback edit) {
     setState(() {
+      record(snapshot());
       edit();
       readBar();
       changed = true;
@@ -475,121 +501,166 @@ class _EditorState extends State<_Editor> {
   Widget build(BuildContext context) {
     return _EscapeGuard(
       onCancel: cancel,
-      child: Dialog(
-        backgroundColor: Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-        insetPadding: const EdgeInsets.symmetric(horizontal: 22, vertical: 18),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 816, maxHeight: 735),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(26, 20, 14, 12),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        '校谱   ' + bar.title,
-                        style: const TextStyle(
-                          color: scoreInk,
-                          fontSize: 22,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                    regroupButton(),
-                    IconButton(
-                      onPressed: cancel,
-                      tooltip: '取消',
-                      icon: const Icon(Icons.close),
-                    ),
-                  ],
-                ),
-              ),
-              const Divider(height: 1),
-              Flexible(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(26, 23, 26, 10),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      calibration(),
-                      const SizedBox(height: 20),
-                      Wrap(
-                        spacing: 12,
-                        runSpacing: 6,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          SegmentedButton<String>(
-                            showSelectedIcon: false,
-                            segments: const [
-                              ButtonSegment(value: 'hit', label: Text('鼓点')),
-                              ButtonSegment(value: 'L', label: Text('L 左手')),
-                              ButtonSegment(value: 'R', label: Text('R 右手')),
-                              ButtonSegment(
-                                value: 'erase',
-                                label: Text('清除手别'),
-                              ),
-                            ],
-                            selected: {mode},
-                            onSelectionChanged: (value) =>
-                                setState(() => mode = value.first),
-                          ),
-                          Text(
-                            switch (mode) {
-                              'hit' => '点空格补一击，点已有鼓点移除。数字表示同格多击。',
-                              'erase' => '只移除左右手标记，保留击打。',
-                              _ => '点鼓点标记手别，再点取消。点空格可直接补一击。',
-                            },
+      child: CallbackShortcuts(
+        bindings: {
+          const SingleActivator(LogicalKeyboardKey.keyZ, control: true): () =>
+              travel(true),
+          const SingleActivator(LogicalKeyboardKey.keyY, control: true): () =>
+              travel(false),
+          const SingleActivator(
+            LogicalKeyboardKey.keyZ,
+            control: true,
+            shift: true,
+          ): () =>
+              travel(false),
+        },
+        child: Focus(
+          autofocus: true,
+          child: Dialog(
+            backgroundColor: Colors.white,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+            ),
+            insetPadding: const EdgeInsets.symmetric(
+              horizontal: 22,
+              vertical: 18,
+            ),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 816, maxHeight: 735),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(26, 20, 14, 12),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            '校谱   ' + bar.title,
                             style: const TextStyle(
-                              color: scoreMuted,
-                              fontSize: 12,
+                              color: scoreInk,
+                              fontSize: 22,
+                              fontWeight: FontWeight.w700,
                             ),
                           ),
+                        ),
+                        IconButton(
+                          onPressed: pending || history.isEmpty
+                              ? null
+                              : () => travel(true),
+                          tooltip: '撤销一步 · Ctrl+Z',
+                          icon: const Icon(Icons.undo),
+                        ),
+                        IconButton(
+                          onPressed: pending || future.isEmpty
+                              ? null
+                              : () => travel(false),
+                          tooltip: '重做 · Ctrl+Y',
+                          icon: const Icon(Icons.redo),
+                        ),
+                        regroupButton(),
+                        IconButton(
+                          onPressed: cancel,
+                          tooltip: '取消',
+                          icon: const Icon(Icons.close),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const Divider(height: 1),
+                  Flexible(
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.fromLTRB(26, 23, 26, 10),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          calibration(),
+                          const SizedBox(height: 20),
+                          Wrap(
+                            spacing: 12,
+                            runSpacing: 6,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              SegmentedButton<String>(
+                                showSelectedIcon: false,
+                                segments: const [
+                                  ButtonSegment(
+                                    value: 'hit',
+                                    label: Text('鼓点'),
+                                  ),
+                                  ButtonSegment(
+                                    value: 'L',
+                                    label: Text('L 左手'),
+                                  ),
+                                  ButtonSegment(
+                                    value: 'R',
+                                    label: Text('R 右手'),
+                                  ),
+                                  ButtonSegment(
+                                    value: 'erase',
+                                    label: Text('清除手别'),
+                                  ),
+                                ],
+                                selected: {mode},
+                                onSelectionChanged: (value) =>
+                                    setState(() => mode = value.first),
+                              ),
+                              Text(
+                                switch (mode) {
+                                  'hit' => '点空格补一击，点已有鼓点移除。数字表示同格多击。',
+                                  'erase' => '只移除左右手标记，保留击打。',
+                                  _ => '点鼓点标记手别，再点取消。点空格可直接补一击。',
+                                },
+                                style: const TextStyle(
+                                  color: scoreMuted,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          matrix(),
+                          const Divider(),
+                          cues(),
                         ],
                       ),
-                      const SizedBox(height: 6),
-                      matrix(),
-                      const Divider(),
-                      cues(),
-                    ],
+                    ),
                   ),
-                ),
-              ),
-              const Divider(height: 1),
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 22,
-                  vertical: 14,
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        issue ??
-                            (grouped
-                                ? '已预览重分组，原始拍点未移动。取消可丢弃本次改动。'
-                                : '应用到草稿后，请在练习页保存。'),
-                        style: TextStyle(
-                          color: issue == null
-                              ? scoreMuted
-                              : Colors.red.shade800,
-                          fontSize: 13,
+                  const Divider(height: 1),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 22,
+                      vertical: 14,
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            issue ??
+                                (grouped
+                                    ? '已预览重分组，原始拍点未移动。取消可丢弃本次改动。'
+                                    : '应用到草稿后，请在练习页保存。'),
+                            style: TextStyle(
+                              color: issue == null
+                                  ? scoreMuted
+                                  : Colors.red.shade800,
+                              fontSize: 13,
+                            ),
+                          ),
                         ),
-                      ),
+                        TextButton(onPressed: cancel, child: const Text('取消')),
+                        const SizedBox(width: 8),
+                        FilledButton(
+                          onPressed: changed || pending ? finish : null,
+                          child: const Text('应用到草稿'),
+                        ),
+                      ],
                     ),
-                    TextButton(onPressed: cancel, child: const Text('取消')),
-                    const SizedBox(width: 8),
-                    FilledButton(
-                      onPressed: changed || pending ? finish : null,
-                      child: const Text('应用到草稿'),
-                    ),
-                  ],
-                ),
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
         ),
       ),

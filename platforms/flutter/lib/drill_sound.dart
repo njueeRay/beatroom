@@ -34,7 +34,7 @@ DrillSound synthesizeDrill(
   final cache = <String, Float64List>{};
 
   void add(String id, int position, double gain, {bool beforeLoop = false}) {
-    final sound = cache.putIfAbsent(id, () => _voice(id));
+    final sound = cache.putIfAbsent(id, () => drumVoice(id));
     for (int i = 0; i < sound.length; i++) {
       final at = position + i;
       if (at < 0) continue;
@@ -121,7 +121,7 @@ DrillSound synthesizeDrill(
 }
 
 /// Small, deterministic drum voices. No recorded samples or network access.
-Float64List _voice(String id) {
+Float64List drumVoice(String id) {
   const tau = math.pi * 2;
   final random = math.Random(271);
   final duration = switch (id) {
