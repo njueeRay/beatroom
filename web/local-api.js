@@ -15,5 +15,8 @@ globalThis.BeatroomAPI = (() => {
     if (!storage) return url;
     return url + (url.includes('?') ? '&' : '?') + 'storage=' + encodeURIComponent(storage);
   }
-  return Object.freeze({request, link, storage});
+  function belongsHere(query) {
+    return !storage || !query.has('storage') || query.get('storage') === storage;
+  }
+  return Object.freeze({request, link, storage, belongsHere});
 })();

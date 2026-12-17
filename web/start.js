@@ -55,8 +55,7 @@ function sessionDetails(project) {
 }
 
 async function lastSession() {
-  let last;
-  try { last = localStorage.getItem('studio/last-song'); } catch {}
+  const last = ProgressKeys.lastSong();
   if (!last) return;
   const [{projects}, {items}] = await Promise.all([
     getJson('/api/library'), getJson('/api/catalog/overview').catch(() => ({items: []})),
@@ -80,7 +79,7 @@ async function lastSession() {
   byId('take').querySelector('span').textContent = '上次练习';
   byId('details').textContent = sessionDetails(project);
   byId('guide').textContent = '先用「只听鼓」找回节奏，再切换到「去鼓伴奏」，自己接上下一拍。';
-  byId('resume').href = '/?song=' + project.projectId;
+  byId('resume').href = BeatroomAPI.link('/?song=' + project.projectId);
   byId('resume').hidden = byId('other').hidden = false;
   demo.classList.remove('lead');
   demo.querySelector('svg').remove();

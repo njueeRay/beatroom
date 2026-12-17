@@ -43,7 +43,7 @@ function createReturnSong({apply, display, snapshot}) {
   resume.type = 'button';
   resume.hidden = true;
   get('loop-guide').after(resume);
-  const key = 'beatroom/revisit/' + project.projectId;
+  const key = ProgressKeys.revisit(project.projectId);
   const recall = mode => document.querySelector('[data-recall="'+mode+'"]')?.click();
   const fmt = time => clockText(time) + '.' + String(Math.round(time*1000)%1000).padStart(3,'0');
   const label = goal => fmt(goal.start) + ' – ' + fmt(goal.end);

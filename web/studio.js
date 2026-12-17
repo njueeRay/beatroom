@@ -149,10 +149,7 @@ function createStudio() {
   function init() {
     document.title = (project.title || '歌曲跟练')+' · Beatroom';
 
-    try {
-      localStorage.setItem('studio/last-song', project.projectId);
-      localStorage.setItem('studio/played-at/' + project.projectId, String(Date.now()));
-    } catch {}
+    ProgressKeys.remember(project.projectId);
     bindWaveform();
     get('song-start').onclick = () => seekAnnotation(0);
     entry.onclick = () => { if (entryIndex>=0) seekAnnotation(bars[entryIndex].start); };

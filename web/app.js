@@ -822,7 +822,7 @@ function restorePractice() {
 }
 
 function bindDrillReturn() {
-  const key = 'beatroom/drill-monitor/' + project.projectId;
+  const key = ProgressKeys.monitor(project.projectId);
   get('drills-link').addEventListener('click', event => {
     if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     try { sessionStorage.setItem(key, JSON.stringify(rounds.monitor())); } catch {}
@@ -1763,6 +1763,17 @@ audio.addEventListener('error', () => {
 async function init() {
   if (printMode) document.body.dataset.mode = 'print';
   try {
+    if (!BeatroomAPI.belongsHere(query)) {
+      location.replace('/?home=1');
+      return;
+    }
+    // A navigation pin is consumed here. Keep saved song URLs portable, while
+    // the current document keeps using its original library for API requests.
+    if (!printMode && query.has('storage')) {
+      const address = new URL(location.href);
+      address.searchParams.delete('storage');
+      history.replaceState(history.state, '', address);
+    }
     const response = await BeatroomAPI.request(`/api/project${songQuery}`, { cache: 'no-store' });
     if (!response.ok) {
       const reason = await response.json().catch(() => null);
@@ -1776,7 +1787,7 @@ async function init() {
     if (!songQuery || query.getAll('song').length !== 1 || query.get('song') !== project.projectId) {
       throw new Error('歌曲地址与曲库不一致，请从曲库重新选择歌曲。');
     }
-    get('drills-link').href = `/drills.html${songQuery}`;
+    get('drills-link').href = BeatroomAPI.link(`/drills.html${songQuery}`);
     practiceKey = ProgressKeys.song(project.projectId, !printMode);
     globalThis.BeatroomMobile?.onProject(project, practiceKey, stemPreferenceKey);
     duration = Number(project.durationSeconds);

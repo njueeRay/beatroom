@@ -44,6 +44,27 @@ def check(folder, app, browser, captures):
             captures.mkdir(exist_ok=True, parents=True)
             old.screenshot(path=captures / (label + '.png'))
 
+    def recents(label):
+        page = context.new_page()
+        page.goto(origin + '/?home=1', wait_until='networkidle')
+        result = dict(resume=page.is_visible('#resume'), trial=page.is_visible('#trial'),
+                      note=page.inner_text('#feedback'), details=page.inner_text('#details'),
+                      url=page.locator('#resume').get_attribute('href'))
+        if captures:
+            captures.mkdir(exist_ok=True, parents=True)
+            page.screenshot(path=captures / (label + '.png'))
+        page.goto(origin + '/library.html')
+        page.wait_for_selector('.song-row')
+        result['action'] = page.inner_text('.song-action')
+        result['row'] = page.locator('.song-row').get_attribute('href')
+        page.click('[data-filter="recent"]')
+        result['recent'] = page.locator('.song-row').count()
+        page.goto(origin + '/drills.html')
+        result['back'] = page.locator('#drill-song-link').get_attribute('href')
+        page.close()
+        print(label, result, flush=True)
+        return result
+
     def save(status):
         with old.expect_response('**/api/edits*') as answer:
             old.click('#review-save')
@@ -62,6 +83,10 @@ def check(folder, app, browser, captures):
         old.fill('#review-note', '要保留的过门')
         old.click('#review-add')
         old.select_option('#speed', '0.75')
+        old.wait_for_function("JSON.parse(localStorage.getItem(practiceKey))?.speed == 0.75")
+        recent_a = recents('home-a')
+        assert recent_a['recent'] == 1 and recent_a['resume'] and '75%' in recent_a['details']
+        assert song in recent_a['back']
         saved = file_a.read_bytes()
         assert len(digest) == 64 and old.evaluate('dirty')
 
@@ -78,6 +103,16 @@ def check(folder, app, browser, captures):
         assert api('/api/demo', {}, expected=409, headers={'Sec-Fetch-Site':'same-origin'})['code'] == 'library_changed'
         assert api(track, expected=409)['code'] == 'library_changed'
         assert api('/?print=1&storage=' + storage + '&song=' + song, expected=409)['code'] == 'library_changed'
+        recent_b = recents('home-b')
+        assert recent_b['trial'] and not recent_b['resume'] and recent_b['recent'] == 0
+        assert '开始练习' in recent_b['action'] and not recent_b['note'] and song not in recent_b['back']
+        stale = context.new_page()
+        for link in ('url', 'row', 'back'):
+            stale.goto(origin + recent_a[link])
+            stale.wait_for_url(origin + '/?home=1')
+            assert stale.is_visible('#trial') and not stale.is_visible('#resume')
+        stale.close()
+        assert fingerprint(b / 'data') == before
         fresh = tab()
         assert fresh.evaluate('practiceKey') != key
         assert fresh.evaluate('project.storageId') != storage
@@ -85,10 +120,24 @@ def check(folder, app, browser, captures):
         assert fresh.locator('#revision-recovery').is_hidden()
         assert fresh.input_value('#speed') != '0.75'
         assert fingerprint(b / 'data') == before
+        fresh.select_option('#speed', '0.5')
+        fresh.wait_for_function("JSON.parse(localStorage.getItem(practiceKey))?.speed == 0.5")
         fresh.close()
+        played_b = recents('played-b')
+        assert played_b['recent'] == 1 and played_b['resume'] and '50%' in played_b['details']
+        assert played_b['back'] != recent_a['back']
         print('PASS cross-library requests, same ID and number, progress and drafts isolated', flush=True)
 
     with run_service(app, a, port, env) as api:
+        resumed = recents('back-a')
+        assert resumed == recent_a
+        back = context.new_page()
+        back.goto(origin + '/drills.html')
+        back.click('#drill-song-link')
+        back.wait_for_selector('body[data-state=ready]')
+        assert back.url == origin + '/' + suffix and back.input_value('#speed') == '0.75'
+        back.close()
+        print('PASS A-B-A home, recent practice, stale links, drill return and both speeds', flush=True)
         file_a.write_bytes(file_b.read_bytes())
         changed = fingerprint(a / 'data')
         assert '替换' in save(409)['error']

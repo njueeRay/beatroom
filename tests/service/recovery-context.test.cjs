@@ -50,6 +50,62 @@ test('existing progress survives a same-origin library switch without claiming i
   assert.notEqual(keys('C').song(song),key);
 });
 
+function navigation(localStorage, storageId, search = '') {
+  const nav = {dataset:{page:'drills'}};
+  const document = {
+    getElementById: () => nav, querySelectorAll: () => [],
+    querySelector: selector => selector === 'main' ? null : {content:storageId},
+  };
+  const scripts = ['local-api','progress-key','shell'].map(name=>read('web/'+name+'.js'));
+  const keys = vm.runInNewContext(scripts.join('\n')+'\nProgressKeys',
+    {document,localStorage,URLSearchParams,location:{search}});
+  return {keys,back:nav.innerHTML.match(/id="drill-song-link" href="([^"]+)"/)[1]};
+}
+
+test('recents, self-assessment and the drill return stay with their library', () => {
+  const local = storage(), second = 'b'.repeat(64);
+  const a = navigation(local,'A').keys;
+  a.song(song);
+  a.remember(song);
+  local.setItem(a.revisit(song),'practice again');
+  assert.equal(local.getItem('studio/last-song'),song);
+  assert.ok(local.getItem('studio/played-at/'+song));
+  const {keys:b,back} = navigation(local,'B');
+  assert.equal(back,'/?home=1');
+  assert.equal(b.lastSong(),null);
+  assert.equal(local.getItem(b.played(song)),null);
+  assert.equal(local.getItem(b.revisit(song)),null);
+  assert.notEqual(b.monitor(song),a.monitor(song));
+  b.song(second);
+  b.remember(second);
+  assert.equal(navigation(local,'B').back,'/?song='+second+'&storage=B');
+  assert.equal(navigation(local,'B','?song='+song+'&storage=A').back,'/?home=1');
+  assert.equal(navigation(local,'A').back,'/?song='+song+'&storage=A');
+  assert.equal(local.getItem(a.revisit(song)),'practice again');
+  assert.equal(local.getItem(a.played(second)),null);
+  assert.equal(navigation(local,null).back,'/?song='+song);
+  assert.equal(navigation(local,null).keys.monitor(song),'beatroom/drill-monitor/'+song);
+});
+
+test('legacy recent lists are not claimed by browsing or moved away from a known owner', () => {
+  const local = storage();
+  local.setItem('studio/last-song',song);
+  local.setItem('studio/played-at/'+song,'100');
+  const before = Object.keys(local);
+  assert.equal(navigation(local,'B').keys.lastSong(),song);
+  assert.deepEqual(Object.keys(local),before);
+  // Upgrade from a build with per-song ownership but shared recent history.
+  local.setItem('local-drum-practice/v1/'+song+'/owner','A');
+  const b = navigation(local,'B').keys;
+  assert.equal(b.lastSong(),null);
+  b.remember(song);
+  assert.equal(local.getItem(navigation(local,'A').keys.played(song)),'100');
+  local.getItem = () => { throw Error('blocked'); };
+  local.setItem = () => { throw Error('blocked'); };
+  assert.equal(navigation(local,'A').back,'/?home=1');
+  b.remember(song);
+});
+
 const revisionOne = () => ({revision:1,...score(),reviewMarkers:[],sticking:[]});
 function browser(localStorage, options = {}) {
   const base = options.base ?? revisionOne();

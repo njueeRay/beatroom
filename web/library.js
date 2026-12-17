@@ -95,7 +95,7 @@
     item.dataset.id = project.projectId;
     const row = item.querySelector('.song-row');
     const trash = Boolean(project.trashedAt);
-    if (!trash && project.playable) row.href = urlFor(project.projectId);
+    if (!trash && project.playable) row.href = BeatroomAPI.link(urlFor(project.projectId));
     row.querySelector('.record-cover').dataset.tone = String(parseInt(project.projectId.slice(0, 2), 16) % 5);
     row.querySelector('.song-name').textContent = row.title = project.title;
     row.querySelector('.song-length').textContent = valid(project.durationSeconds) ? clock(project.durationSeconds) : '—';
@@ -141,7 +141,7 @@
   }
 
   function render() {
-    const recent = stored('studio/last-song');
+    const recent = ProgressKeys.lastSong();
     const normalize = text => text.normalize('NFKC').toLowerCase().replace(/\s/g, '');
     const keyword = normalize(search.value);
     const filtered = songs.filter(song => {
@@ -196,14 +196,15 @@
       if (version !== listVersion) return;
       const available = new Map(projects.map(song => [song.projectId, song]));
       songs = items.map(item => {
-        const played = Number(stored('studio/played-at/' + item.projectId));
+        const played = Number(stored(ProgressKeys.played(item.projectId)));
         const project = available.get(item.projectId);
         const playable = item.playable ?? (Boolean(project) || (item.missingAudio.length > 0 && item.missingAudio.length < 3));
         return {...item, ...project, playable, at: resume(item), played: valid(played) ? played : 0};
       }).sort((a, b) => a.title.localeCompare(b.title, 'zh-CN'));
-      const last = songs.find(song => song.projectId === stored('studio/last-song'));
+      const recent = ProgressKeys.lastSong();
+      const last = songs.find(song => song.projectId === recent);
       if (last?.trashedAt) byId('drill-song-link').href = '/';
-      else if (last?.playable) byId('drill-song-link').href = urlFor(last.projectId);
+      else if (last?.playable) byId('drill-song-link').href = BeatroomAPI.link(urlFor(last.projectId));
       syncCompletion();
       libraryLoaded = true;
       search.disabled = false;

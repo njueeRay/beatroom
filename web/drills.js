@@ -728,10 +728,10 @@
   });
 
   const songLink = document.getElementById('drill-song-link');
-  const song = new URL(location.href).searchParams.get('song');
+  const song = songLink && new URL(songLink.href).searchParams.get('song');
   if (song && songLink) {
     try {
-      if (sessionStorage.getItem('beatroom/drill-monitor/' + song)) songLink.hash = 'resume-practice';
+      if (sessionStorage.getItem(ProgressKeys.monitor(song))) songLink.hash = 'resume-practice';
     } catch { /* No session storage. Keep the direct link to the song. */ }
   }
   restore();
