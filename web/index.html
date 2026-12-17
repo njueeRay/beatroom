@@ -26,8 +26,11 @@
   <link rel="stylesheet" href="/printing.css">
   <link rel="stylesheet" href="/deck.css">
   <script src="/shell.js" defer></script>
+  <script src="/progress-key.js" defer></script>
   <script src="/coach.js" defer></script>
   <script src="/studio.js" defer></script>
+  <script src="/limits.js" defer></script>
+  <script src="/bar-rules.js" defer></script>
   <script src="/annotations.js" defer></script>
   <script src="/drum-sounds.js" defer></script>
   <script src="/drum-overlay.js" defer></script>
@@ -57,10 +60,18 @@
   <script src="/engrave.js" defer></script>
   <script src="/printing.js" defer></script>
   <script src="/deck.js" defer></script>
+  <script src="/short-loop.js" defer></script>
+  <script src="/score-time.js" defer></script>
+  <script src="/exports.js" defer></script>
   <script src="/app.js" defer></script>
 </head>
 <body data-state="loading">
   <header id="studio-nav" data-page="song"></header>
+  <div id="practice-alerts">
+    <span id="track-warning" role="status" hidden></span>
+    <span id="progress-warning" role="status" hidden></span>
+    <button type="button" id="practice-retry" hidden>重试保存进度</button>
+  </div>
   <main class="shell studio">
     <div id="paper-bar" hidden>
       <button id="practice-tools" aria-controls="practice-drawer" aria-expanded="false" data-icon="down">练习</button>
@@ -217,15 +228,16 @@
         <header class="edit-header">
           <div>
             <h3 id="edit-heading">编辑谱面</h3>
-            <p>点格子补上或移除一次鼓击。每拍有四格，可同时编辑不同鼓件。</p>
+            <p>校谱显示全部鼓件。点格子加减鼓击，遇到多击可逐一选择。</p>
           </div>
           <label>小节 <select id="edit-bar"></select></label>
         </header>
         <div class="sticking-tools"><button id="sticking-toggle" type="button" aria-pressed="false">编辑左右手</button></div>
         <div id="matrix-jump" role="group" aria-label="滚动到要编辑的拍位"></div>
-        <div class="edit-matrix-wrap" tabindex="0" role="region" aria-label="鼓击编辑，左右滚动查看每拍">
-          <table id="edit-matrix" aria-label="十六分音符鼓击编辑"></table>
+        <div class="edit-matrix-wrap" tabindex="-1">
+          <table id="edit-matrix" role="grid" aria-label="十六分音符鼓击编辑" aria-describedby="matrix-help"></table>
         </div>
+        <p id="matrix-help">方向键移动，回车编辑，Tab 离开。</p>
         <div class="calibration">
           <div class="edit-fields">
             <label>首拍（秒）<input id="edit-first-beat" type="number" min="0" step="0.001"></label>
@@ -401,6 +413,12 @@
             <select id="loop-end" aria-label="循环结束小节"></select>
             <button id="loop-toggle" aria-pressed="false" data-icon="loop" aria-label="循环"><span>循环</span></button>
           </div>
+          <details id="precision">
+            <summary>短循环实验</summary>
+            <label><input id="loop-buffer" type="checkbox"> 用音频时钟反复练</label>
+            <p>选好 8 秒以内的片段，打开循环再播放。支持变速和示范鼓。开启节拍器、计轮或长选段时用常规播放。</p>
+            <output id="buffer-status"></output>
+          </details>
           <div id="rounds-status" hidden></div>
           <div id="lesson" hidden>
             <div id="lesson-steps"><button data-lesson="0">1 底鼓军鼓</button><button data-lesson="1">2 加踩镲</button><button data-lesson="2">3 自己打</button></div>
@@ -431,5 +449,14 @@
       </aside>
     </div>
   </main>
+  <dialog id="hit-picker" aria-labelledby="hit-title">
+    <h2 id="hit-title"></h2>
+    <p>选一击移除，其余击打和手别保留。</p>
+    <div id="hit-options"></div>
+    <form method="dialog">
+      <button type="submit" autofocus>取消</button>
+      <button type="button" id="hit-clear">清空该格</button>
+    </form>
+  </dialog>
 </body>
 </html>

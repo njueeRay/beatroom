@@ -10,6 +10,29 @@ const section={first:8,stop:9,meter:4,start:1,end:3,hits:[
   {bar:8,beat:2,drum:'kick'},{bar:8,beat:3.5,drum:'tom'}]};
 const guide={version:1,confirmed:true,source:{kind:'local',title:'谱',note:'反复'},
   spans:[section,{...section,start:3,end:4}]};
+
+test('both 50 ms edges are inclusive after rounding seconds to microseconds',async()=>{
+  const hits=[{bar:8,beat:3,drum:'kick'}];
+  const single={...guide,spans:[{...section,hits}]};
+  for (const distance of [.049,.05,.0500000000000001,.05000049,.05000051,.051]) {
+    for (const direction of [-1,1]) {
+      const time=1+direction*distance;
+      const events={...score.events,kick:[time]};
+      const {alignment}=await alignGuide(single,{...score,events});
+      assert.equal(alignment.matched,Number(distance<.0500005),String(time));
+      assert.deepEqual(events.kick,[time]);
+    }
+  }
+});
+
+test('close anchors consume each strike only once and leave simultaneous voices independent',async()=>{
+  const hits=[{bar:8,beat:3.04,drum:'kick'},{bar:8,beat:3,drum:'kick'},{bar:8,beat:3,drum:'snare'}];
+  for (const kick of [[1],[1,1],[1.03,.95]]) {
+    const events={...score.events,kick,snare:[1.05]};
+    const {alignment}=await alignGuide({...guide,spans:[{...section,hits}]},{...score,events});
+    assert.equal(alignment.matched,kick.length+1);
+  }
+});
 function drumTrack() {
   const b=Buffer.alloc(44+6*16000);
   b.write('RIFF');b.writeUInt32LE(b.length-8,4);b.write('WAVEfmt ',8);

@@ -60,6 +60,7 @@ function createAudition({apply}) {
   function stop() {
     const run = playing;
     if (!run) return;
+    const through = run.position?.();
     playing = null;
     clearInterval(run.timer);
     if (run.media) {
@@ -75,7 +76,7 @@ function createAudition({apply}) {
     run.button?.setAttribute('aria-pressed', 'false');
     field('stop').hidden = true;
     field('status').textContent = '';
-    run.onStop?.();
+    run.onStop?.({through});
   }
 
   function fail(run) {
@@ -120,8 +121,17 @@ function createAudition({apply}) {
         if (inside(time)) run.voices.push(schedulePracticeClick(context, level, when(time), !index));
       });
     }
+    // Scheduling is not playback. Report recording seconds only when the
+    // complete excerpt was queued in time and its audio clock is advancing.
+    if (context.currentTime <= origin) {
+      run.position = () => {
+        const now = context.currentTime;
+        if (context.state !== 'running' || now < origin) return;
+        return now >= until ? run.end : run.start + (now - origin) * run.rate;
+      };
+    }
     run.timer = setInterval(() => {
-      if (playing === run && context.currentTime >= until) stop();
+      if (playing === run && (context.state !== 'running' || context.currentTime >= until)) stop();
     }, 24);
   }
 

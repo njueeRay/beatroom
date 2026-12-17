@@ -54,6 +54,15 @@ progress-*.json
 *.kdbx
 *.token
 *.secret
+*.apk
+*.aab
+*.keystore
+*.jks
+*.idsig
+*.class
+*.dex
+/platforms/android/local.properties
+/platforms/android/.gradle/
 .npmrc
 /.idea/
 /.vscode/

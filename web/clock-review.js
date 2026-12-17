@@ -109,6 +109,7 @@ function createClockReview({listen,stop}) {
         <button type="button" id="clock-before" aria-pressed="false">当前数拍</button>
         <button type="button" id="clock-after" aria-pressed="false">候选数拍</button>
       </div>
+      <p id="clock-progress" role="status"></p>
       <div class="clock-actions">
         <button type="button" id="clock-stage">放入草稿</button>
         <button type="button" id="clock-cancel">取消</button>
@@ -121,12 +122,13 @@ function createClockReview({listen,stop}) {
   const trial=field('trial'),phrase=field('phrase'),context=field('context');
   const stage=field('stage'),feedback=field('feedback');
   const enabled=new URLSearchParams(location.search).get('clock')==='trial';
-  let source,plan,excerpt,requireListen=false,heard,referenceCurrent;
+  let source,plan,excerpt,requireListen=false,referenceCurrent;
+  let progress=new Map(),verifying=null;
   const seconds=t=>t.toFixed(3)+' 秒';
   const range=(a,b)=>a===b?'第 '+a+' 节':'第 '+a+'–'+b+' 节';
 
   function fingerprint() {
-    return JSON.stringify([draft.bars,draft.events]);
+    return JSON.stringify([project.projectId,draft.revision,draft.bars,draft.events]);
   }
 
   function draw(bars,title) {
@@ -152,21 +154,35 @@ function createClockReview({listen,stop}) {
   }
 
   function check() {
+    if (!plan) return;
     const memory=comparison?.locks();
     const blocked=!memory || memory.keep.some(k=>k.start<plan.end && k.end>plan.start);
-    const needListen=requireListen && !(heard.has('before') && heard.has('after'));
     const stale=referenceCurrent && !referenceCurrent();
-    stage.disabled=blocked || stale || needListen || project.recoveryRequired || saving || calibrationPending;
+    const changed=source!==fingerprint();
+    if (blocked || stale || changed) progress=new Map();
+    const state=(offset,mode)=>progress.get(offset+':'+mode) ?? '未播放';
+    let covered=0;
+    for (let i=0;i<plan.rows.length;i+=8) {
+      if (state(i,'before')==='已播完' && state(i,'after')==='已播完') covered++;
+    }
+    const count=Math.ceil(plan.rows.length/8);
+    const needListen=requireListen && covered<count;
+    field('progress').textContent=requireListen ?
+      '已对听 '+covered+' / '+count+' 组。本组当前数拍'+state(phrase.value,'before')+
+        '，候选数拍'+state(phrase.value,'after')+'。':'';
+    stage.disabled=blocked || stale || changed || needListen || !!verifying || project.recoveryRequired || saving || calibrationPending;
     field('hint').textContent=stale?'参考段已变化或标为保留，请回到复核单重新选择。':
+      changed?'谱面已更改，请重新选择并试听。':
       blocked?'选段有整节保留标记或无法核对保护状态，只能试听。':
-      needListen?'请先对听当前和候选数拍，确认整段的重音。':
+      needListen?'每组都要播完当前和候选数拍。请在「试听候选」逐组选听。':
+      verifying?'正在核对复核单与修订…':
       stage.disabled?'请先处理待保存或待校准的内容。':'只改小节和拍点。鼓声、歌词和书签都留在原秒数。';
   }
 
   function preview() {
     if (!plan) return;
     stop();
-    heard=new Set();
+    verifying=null;
     excerpt=clockExcerpt(plan,Number(phrase.value),Number(context.value));
     field('grid').replaceChildren(draw(draft.bars,'当前'),draw(plan.bars,'候选'));
     field('drums').disabled=!project.tracks.drums;
@@ -175,12 +191,15 @@ function createClockReview({listen,stop}) {
 
   function show(next,message) {
     stop();
+    progress=new Map();
+    verifying=null;
     plan=next;
     feedback.textContent='';
     field('options').hidden=!plan;
     field('note').textContent=plan?.reason ?? message;
     if (!plan) return;
     const {first,last,start,end,rows,oldCount,newCount,kind}=plan;
+    if (rows.length>8) requireListen=true;
     if (kind==='group' && hasPulseChanges(rows)) {
       requireListen=true;
       field('note').textContent+=' 选段中拍距多次成倍变化，可能混入细分拍。请先听原鼓，必要时缩小选段。';
@@ -199,6 +218,7 @@ function createClockReview({listen,stop}) {
 
   function manual() {
     referenceCurrent=null;
+    verifyReference=null;
     requireListen=false;
     const first=Number(from.value),last=Number(to.value);
     const n=Number(meter.value);
@@ -239,6 +259,9 @@ function createClockReview({listen,stop}) {
     if (source!==fingerprint()) reset();
     else if (plan) check();
   }
+
+  document.addEventListener('beatroom-reference-changed',refresh);
+  window.addEventListener('storage',event=>{if (event.key===practiceKey || event.key===null) refresh();});
 
   meter.replaceChildren(new Option('选择拍号',''),...[2,3,4,5,6,7].map(n=>new Option(n+'/4',n)));
   from.onchange=()=>{
@@ -283,13 +306,20 @@ function createClockReview({listen,stop}) {
   for (const mode of ['drums','before','after']) {
     field(mode).onclick=async event=>{
       if (!plan) return;
-      const current=excerpt,button=event.currentTarget;
-      const played=await listen({...current,source:mode==='drums'?'drums':'score',click:mode!=='drums',
-        bars:mode==='after'?plan.bars:draft.bars,label:button.textContent,button});
-      if (played && plan && current===excerpt) {
-        heard.add(mode);
+      stop();
+      const current=excerpt,button=event.currentTarget,records=progress;
+      const offset=Number(phrase.value),key=offset+':'+mode;
+      const group=clockExcerpt(plan,offset,0);
+      const update=status=>{
+        if (mode==='drums' || progress!==records || current!==excerpt || !plan) return;
+        records.set(key,status);
         check();
-      }
+      };
+      update('准备播放');
+      const played=await listen({...current,source:mode==='drums'?'drums':'score',click:mode!=='drums',
+        bars:mode==='after'?plan.bars:draft.bars,label:button.textContent,button,
+        onStop:({through})=>update(through>=group.end?'已播完':'已中断')});
+      if (played) update('播放中');
     };
   }
   field('cancel').onclick=()=>{
@@ -307,10 +337,11 @@ function createClockReview({listen,stop}) {
     if (stage.disabled) return;
     const next=plan;
     if (referenceCurrent && verifyReference) {
-      const clip=excerpt;
-      stage.disabled=true;
+      const clip=verifying=excerpt;
+      check();
       const ok=await verifyReference().catch(()=>false);
-      if (next!==plan || clip!==excerpt || !host.open) return;
+      if (next!==plan || clip!==verifying || !host.open) return;
+      verifying=null;
       if (!ok || source!==fingerprint()) {
         show(null,'复核单或谱面可能已更新，请刷新复核单后重试。');
         return;

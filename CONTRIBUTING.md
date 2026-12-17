@@ -18,19 +18,32 @@
 
 ## 验证变更
 
-请检出仓库源码。便携包面向跟练，测试脚本只随源码提供。使用 Node.js 22.14.0 在仓库根目录运行以下命令。
+请在仓库根目录运行测试。便携 ZIP 不带测试脚本。基础测试用 Node.js 22.14.0 和 Python 3.10 或更新版本，无需分析引擎。
 
 ```sh
-node --test "tests/service/*.test.cjs"
+node --test --test-concurrency=1 "tests/service/*.test.cjs"
+python tests/first_onset.py
+python tests/score_metrics.py
+python tests/package_windows.py
 ```
 
 这些测试在隔离目录中运行，覆盖真实 WAV 解析、示范曲、导入中断、曲库、修订与迁移。模拟分析的测试只验证任务流程。请将真实模型结果与合成样本结果分开报告。可用[两份原创样本](docs/benchmark.md)分别报告漏击、多击、疑似错分和首拍位置。
 
-浏览器回归使用 Python 3.10、Playwright 和本机 Chrome。请在独立 Python 环境中运行。
+### 浏览器回归
+
+Windows 的 PR 检查还用便携版对应的 Node.js 22.24.0、Playwright 和已安装的 Chrome，运行下面两项。请在独立 Python 环境中安装依赖。首练脚本只允许页面访问隔离的回环服务，验证首播、被阻止后重试、切轨、选段、书签和跨来源迁移。修订脚本会同时检查重开后的手别、待核点、磁盘修订和损坏恢复路径。
 
 ```sh
-python -m pip install playwright
+python -m pip install playwright==1.57.0
 python tests/first_practice_browser.py
+python tests/revisions_browser.py
+```
+
+按改动选择以下隔离专项。校拍和参考谱测试使用合成数据，复核脚本会调用本机 Node 命令行工具。
+
+```sh
+python tests/clock_browser.py
+python tests/reference_browser.py
 python tests/entry_browser.py
 python tests/paper_browser.py
 python tests/workspace_browser.py
@@ -44,7 +57,6 @@ python tests/layers_browser.py
 python tests/sections_browser.py
 python tests/memory_browser.py
 python tests/audition_browser.py
-python tests/revisions_browser.py
 python tests/compare_browser.py
 python tests/listening_browser.py
 python tests/engraving_browser.py
@@ -52,7 +64,15 @@ python tests/playback_browser.py
 python tests/return_song_browser.py
 ```
 
-脚本在临时服务中运行，从空库开始，验证主动播放、被阻止后重试、切轨、选段、书签和跨来源迁移。背谱回归还会检查切换提示时音频是否中断、手工判断能否重开、导出是否保留完整谱。曲库专项脚本支持 `python tests/catalog_browser.py --help`。其他依赖已有项目的测试应另行准备合法样本。
+### 外部工具和设备检查
+
+| 场景 | 运行条件与核对方式 |
+| --- | --- |
+| 打印预览与下载 PDF | 安装 Chrome 和 Playwright，在 PATH 中提供 Poppler 的 `pdftotext`，运行 `python tests/printing_browser.py` |
+| 真实曲目与导出 | 先用 `python tests/catalog_browser.py --help` 或 `python tests/practice_export_browser.py --help` 核对样本、工具及输出目录。使用独立的曲库副本 |
+| 歌曲分析 | 按[分析说明](docs/analysis.md)另备模型、引擎及媒体工具。模拟任务与真实录音分别报告 |
+| 发行包 | 按[复建步骤](docs/download.md)核对同一提交的 ZIP。在空目录试首播、保存重开、旧包恢复和回退，独立打开 PDF、MIDI、MusicXML |
+| 实机跟练 | 记录设备、输出路径、速度和测试轮数。分别检查 50%、75%、100%、125% 的首击、漏击、重复和累计漂移。浏览器调度日志不能证明外放听感 |
 
 ## 说明改动
 

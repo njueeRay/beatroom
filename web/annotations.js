@@ -90,6 +90,11 @@ function createAnnotationEditor({read, write, jumpTo, clock, length, save, enabl
     node.addEventListener('click', action);
     return node;
   }
+  function applyRows(rows) {
+    const issue = write(rows);
+    if (issue) status.textContent = '未应用，原稿保持不变。' + issue;
+    return !issue;
+  }
   function render() {
     list.replaceChildren(...read().map(row => {
       const node = document.createElement('li');
@@ -109,7 +114,7 @@ function createAnnotationEditor({read, write, jumpTo, clock, length, save, enabl
         text.focus();
       }), button('删除', () => {
         if (!enabled()) return;
-        write(read().filter(item => item.id !== row.id));
+        if (!applyRows(read().filter(item => item.id !== row.id))) return;
         if (editing === row.id) reset();
         status.textContent = '已移除，保存后生效。';
       }));
@@ -122,7 +127,7 @@ function createAnnotationEditor({read, write, jumpTo, clock, length, save, enabl
     const from = start.valueAsNumber;
     const until = end.value === '' ? null : end.valueAsNumber;
     const content = text.value.trim();
-    if (!content || /[\x00-\x1f\x7f\ufffe\uffff]/.test(content) ||
+    if (!content || content.length > 240 || /[\x00-\x1f\x7f\ufffe\uffff]/.test(content) ||
         !Number.isFinite(from) || from < 0 || from >= length() ||
         (until !== null && (!Number.isFinite(until) || until <= from || until > length()))) {
       status.textContent = '请填写有效文字与录音范围内的时间，结束时间须晚于开始。';
@@ -133,7 +138,7 @@ function createAnnotationEditor({read, write, jumpTo, clock, length, save, enabl
       return;
     }
     const row = {id: editing ?? crypto.randomUUID(), kind: kind.value, start: from, end: until, text: content};
-    write([...read().filter(item => item.id !== row.id), row]);
+    if (!applyRows([...read().filter(item => item.id !== row.id), row])) return;
     reset();
     status.textContent = '已应用到谱面，请保存。';
   });
@@ -149,11 +154,11 @@ function createAnnotationEditor({read, write, jumpTo, clock, length, save, enabl
     const fresh = newLyrics(rows, current);
     const duplicates = rows.length - fresh.length;
     if (current.length + fresh.length > 2000) {
-      status.textContent = '导入后会超过 2000 条，请拆分或删减 LRC。';
+      status.textContent = `未导入。整谱文字上限为 2000 条，请至少删减 ${current.length + fresh.length - 2000} 条。`;
       return;
     }
+    if (fresh.length && !applyRows([...current, ...fresh])) return;
     preview.hidden = true;
-    if (fresh.length) write([...current, ...fresh]);
     status.textContent = '导入 ' + fresh.length + ' 条，跳过 ' + (skipped + duplicates) + ' 条。' +
       (duplicates ? '其中重复 ' + duplicates + ' 条。' : '') +
       (fresh.length ? '请保存。' : duplicates ? '没有新增歌词。' : '请检查时间戳和文件编码。');

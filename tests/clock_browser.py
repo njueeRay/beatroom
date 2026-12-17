@@ -39,6 +39,14 @@ def check(page, root, base):
         for name in ('events', 'annotations', 'reviewMarkers', 'sticking'):
             assert page.evaluate('key=>draft[key]', name) == score[name], name
 
+    def complete(mode):
+        page.click('#clock-' + mode)
+        expect(page.locator('#clock-progress')).to_contain_text('播放中')
+        expect(page.locator('#clock-stage')).to_be_disabled()
+        page.wait_for_selector('#audition-stop', state='hidden')
+        expect(page.locator('#clock-progress')).to_contain_text(
+            ('当前' if mode == 'before' else '候选') + '数拍已播完')
+
     open_review(page.url)
     assert page.is_hidden('#clock-trial')
     page.evaluate("commitBookmarks([{name:'重音',start:9.61,end:null}])")
@@ -68,12 +76,14 @@ def check(page, root, base):
         page.click('#clock-' + key)
         expect(page.locator('#audition-stop')).to_be_visible()
         page.click('#audition-stop')
-    page.evaluate('window.guideOpen=false')
-    page.click('#clock-stage')
+        expect(page.locator('#clock-progress')).to_contain_text('已中断')
+    expect(page.locator('#clock-stage')).to_be_disabled()
+    page.evaluate("window.guideOpen=false; document.dispatchEvent(new Event('beatroom-reference-changed'))")
     assert not page.evaluate('dirty')
     expect(page.locator('#clock-hint')).to_contain_text('参考段已变化')
     page.evaluate('window.guideOpen=true')
-    page.click('#clock-after')
+    complete('before')
+    complete('after')
     page.click('#clock-stage')
     assert page.evaluate('draft.bars[4].beats') == [12, 13.5, 15, 16.5]
     intact()
@@ -107,7 +117,8 @@ def check(page, root, base):
         assert [i for i, (_, p) in enumerate(ticks) if p == 1260] == [0, 4, 8]
         assert round(ticks[5][0] - ticks[0][0], 3) == expected
         hits.append(sorted(round(t - ticks[0][0], 3) for t, _ in page.evaluate('probe.hits')))
-        page.click('#audition-stop')
+        expect(page.locator('#clock-stage')).to_be_disabled()
+        page.wait_for_selector('#audition-stop', state='hidden')
     assert hits[0] == hits[1] and hits[0]
     expect(page.locator('#clock-stage')).to_be_enabled()
     assert not page.evaluate('dirty')
@@ -137,6 +148,33 @@ def check(page, root, base):
         if project in target:
             assert page.evaluate('bookmarks[0].start===9.61')
     print('PASS independent copy, undo/redo, save, reopen original and copy with timed data', flush=True)
+
+    # Eight 4/4 bars become sixteen 2/4 bars in two independently auditable groups.
+    page.select_option('#speed', '1.25')
+    page.select_option('#clock-from', '0')
+    page.select_option('#clock-to', '7')
+    page.select_option('#clock-meter', '2')
+    page.select_option('#clock-context', '0')
+    expect(page.locator('#clock-progress')).to_contain_text('0 / 2')
+    page.click('#clock-before')
+    expect(page.locator('#clock-progress')).to_contain_text('播放中')
+    page.click('[data-track="drums"]')
+    page.wait_for_function('!transition && audio.readyState > 0')
+    expect(page.locator('#clock-progress')).to_contain_text('已中断')
+    for index in (0, 1):
+        page.select_option('#clock-phrase', str(index * 8))
+        complete('before')
+        complete('after')
+        expect(page.locator('#clock-progress')).to_contain_text(f'{index + 1} / 2')
+        if not index:
+            expect(page.locator('#clock-stage')).to_be_disabled()
+    expect(page.locator('#clock-stage')).to_be_enabled()
+    page.click('#clock-stage')
+    assert page.evaluate('dirty && draft.bars.length===16')
+    intact()
+    page.click('#revision-undo')
+    page.wait_for_function('!dirty')
+    print('PASS track interruption, full two-group playback, manual staging and undo', flush=True)
 
 
 if __name__ == '__main__':

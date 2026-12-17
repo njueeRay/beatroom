@@ -5,6 +5,10 @@
 | 入口 | 职责 |
 | --- | --- |
 | `web/start.*`、`scripts/demo.cjs` | 首练入口和示范曲合成，按用户请求在工作线程内生成 |
+| `scripts/desktop-host.cjs`、`assets.cjs` | 程序和数据目录、读写能力、服务与便携包共用的资源清单 |
+| `web/score-time.js`、`bar-rules.js`、`limits.js` | 无界面依赖的原始击打引用、显示分格、拍表与容量检查，供页面和 Node 共享 |
+| `web/exports.js`、`progress-key.js` | 以曲目和修订锁定导出，沿用旧浏览器的进度命名 |
+| `web/short-loop.js` | 可关闭的短循环实验，按 WAV 字节区间读取并提前生成音轨和示范鼓声 |
 | `web/workshop.js`、`phrases.js`、`clip-settings.js` | 段落、片段、练习状态。服务和网页共用备份校验 |
 | `web/memory.js`、`patterns.js`、`layers.js`、`sections.js` | 背谱提示、逐拍比较、派生声部与段落建议，参见[练习示例](memory.md) |
 | `web/rounds.js`、`drum-overlay.js`、`bridge.js` | 试听、节拍器、分轮提速、动作推荐与回到歌曲 |

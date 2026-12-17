@@ -93,6 +93,33 @@ def verify(browser, base, directory, captures=None):
     page.locator('#confirm').tap()
     page.wait_for_selector('#open')
     assert page.get_attribute('#open', 'href') != '/?song=' + song
+    # Exercise view-only service capabilities with the same song and backup.
+    readonly = dict(edit=False, restore=False, importAudio=False, reasons={'edit': '曲库只读。'})
+    page.route('**/api/capabilities?scope=storage',
+               lambda route: route.fulfill(json={'capabilities': readonly}))
+    page.route('**/api/diagnostics', lambda route: route.fulfill(
+        json={'ready': False, 'checks': [], 'capabilities': readonly}))
+    page.goto(base + '/?home=1')
+    expect(page.locator('#feedback')).to_contain_text('只读')
+    expect(page.locator('#demo')).to_be_disabled()
+    expect(page.locator('#trial')).to_be_disabled()
+    expect(page.locator('#resume')).to_be_visible()
+    page.goto(base + '/library.html?import')
+    expect(page.locator('#engine-hint')).to_contain_text('只读')
+    for selector in ('#pick-song', '#import-file', '#import-submit', '#open-demo', '.favorite'):
+        expect(page.locator(selector).first).to_be_disabled()
+    page.locator('.song-row').first.click()
+    page.wait_for_selector('body[data-state="ready"]')
+    page.click('#play')
+    page.wait_for_function('document.querySelector("audio").currentTime > .1 && !document.querySelector("audio").paused')
+    page.click('#play')
+    page.goto(base + '/transfer.html')
+    expect(page.locator('#restore')).to_contain_text('只读')
+    page.locator('#file').set_input_files(archive)
+    expect(page.locator('#preview')).to_be_visible()
+    expect(page.locator('#confirm')).to_be_disabled()
+    expect(page.locator('#legacy')).to_be_disabled()
+    print('PASS read-only demo, upload and restore gates preserve playback and backup preview')
     page.goto(base + '/legacy.html')
     page.wait_for_selector('#save:enabled')
     layout('legacy')

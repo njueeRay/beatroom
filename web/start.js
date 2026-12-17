@@ -3,24 +3,31 @@
 const byId = id => document.getElementById(id);
 const demo = byId('demo');
 const trial = byId('trial');
+let creationIssue = '';
+let opening = false;
 
 function tell(message) {
+  message = [creationIssue, message].filter(Boolean).join(' ');
   byId('feedback').hidden = !message;
   byId('feedback').textContent = message;
 }
 async function getJson(path, method = 'GET') {
   const response = await fetch(path, {method, cache: 'no-store'});
+  if (response.status === 404 && path.startsWith('/api/capabilities')) return {};
   if (!response.ok) throw new Error(String(response.status));
   return response.json();
 }
 
 async function openDemo(fill) {
+  if (demo.disabled || creationIssue) return;
+  opening = true;
   demo.disabled = trial.disabled = true;
   tell('正在本机准备鼓谱和三条音轨…');
   try {
     const {projectId} = await getJson('/api/demo', 'POST');
     location.assign('/?song=' + projectId + (fill ? '&fill=4' : ''));
   } catch {
+    opening = false;
     tell('示范曲未能打开。请检查本机服务、写入权限和剩余空间，或先练基本功。');
     demo.disabled = trial.disabled = false;
   }
@@ -33,7 +40,7 @@ window.addEventListener('pageshow', event => {
 
 function sessionDetails(project) {
   let saved;
-  try { saved = JSON.parse(localStorage.getItem('local-drum-practice/v1/' + project.projectId)); }
+  try { saved = JSON.parse(localStorage.getItem(ProgressKeys.song(project.projectId))); }
   catch { /* The song remains playable without browser storage. */ }
   const clock = n => Math.floor(n / 60) + ':' + String(Math.floor(n % 60)).padStart(2, '0');
   const duration = project.durationSeconds;
@@ -54,7 +61,7 @@ async function lastSession() {
   const [{projects}, {items}] = await Promise.all([
     getJson('/api/library'), getJson('/api/catalog/overview').catch(() => ({items: []})),
   ]);
-  if (demo.disabled) return;
+  if (opening) return;
   const project = projects.find(item => item.projectId === last);
   if (!project) {
     byId('drill-song-link').href = '/library.html';
@@ -81,8 +88,29 @@ async function lastSession() {
   trial.hidden = true;
   byId('source').hidden = true;
 }
-lastSession().catch(() => {
-  if (!demo.disabled) tell('曲库暂时不可用。请检查本机服务。');
+async function start() {
+  demo.disabled = trial.disabled = true;
+  try {
+    const {capabilities} = await getJson('/api/capabilities?scope=storage');
+    if (capabilities?.edit === false) {
+      creationIssue = (capabilities.reasons?.edit || '曲库只读。') + '无法新建示范曲，可在曲库中打开已有歌曲。';
+      byId('other').hidden = false;
+      byId('source').hidden = true;
+      const link = document.querySelector('.steps a[href="/library.html#import"]');
+      if (link) {
+        link.href = '/library.html';
+        link.querySelector('span').textContent = '从只读曲库中选择已有歌曲';
+      }
+    }
+  } catch {
+    creationIssue = '无法确认曲库写入权限，请刷新后再新建示范曲。';
+  }
+  demo.disabled = trial.disabled = Boolean(creationIssue);
+  tell('');
+  await lastSession();
+}
+start().catch(() => {
+  if (!opening) tell('曲库暂时不可用。请检查本机服务。');
 });
 
 // No autoplay, timers or dependencies on the analysis engine.

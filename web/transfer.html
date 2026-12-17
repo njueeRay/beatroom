@@ -10,6 +10,8 @@
   <link rel="stylesheet" href="/cover.css">
   <link rel="stylesheet" href="/transfer.css">
   <script src="/shell.js" defer></script>
+  <script src="/progress-key.js" defer></script>
+  <script src="/limits.js" defer></script>
   <script src="/transfer.js" defer></script>
 </head>
 <body>
@@ -40,7 +42,7 @@
       <p>两种备份都含已保存的鼓谱、选定的历史修订、歌词、笔记、手法、待核点和收藏状态。</p>
       <label id="history-controls" hidden>历史修订<select id="history-count" aria-describedby="history-summary"></select></label>
       <p id="history-summary" role="status"></p>
-      <p>未保存的修改、模型和已导出的 PDF 等文件不会随包迁移。</p>
+      <p>请另存复核单、参考谱和导出的文件。草稿与模型不会打包。恢复为新歌曲后，需重新生成复核单并绑定参考谱。</p>
       <label class="check"><input id="personal" type="checkbox" checked>附上此浏览器的段落、难点、背谱记录、练习进度、书签和偏好</label>
       <p id="current"></p>
       <div class="actions">

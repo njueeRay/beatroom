@@ -1,16 +1,11 @@
 const fs = require('node:fs/promises');
-const {existsSync} = require('node:fs');
+const {findBrowser, browserPaths} = require('./diagnostics.cjs');
 const {spawn} = require('node:child_process');
 const {once} = require('node:events');
 const {setTimeout: delay} = require('node:timers/promises');
 const os = require('node:os');
 const path = require('node:path');
 
-const browserPaths = [
-  process.env.DRUM_PRACTICE_CHROME,
-  path.join(process.env.ProgramFiles || 'C:/Program Files', 'Google/Chrome/Application/chrome.exe'),
-  path.join(process.env['ProgramFiles(x86)'] || 'C:/Program Files (x86)', 'Microsoft/Edge/Application/msedge.exe'),
-];
 let printing = false;
 
 async function connectBrowser(browser, directory, deadline) {
@@ -56,7 +51,7 @@ function protocol(socket) {
 }
 
 async function buildPdf(origin, revision, options) {
-  const browser = browserPaths.find(file => file && existsSync(file));
+  const browser = findBrowser();
   if (!browser) throw new Error('未找到本机 Chrome 或 Edge，请使用页面的「打印预览」。');
   if (printing) throw new Error('另一份 PDF 正在生成，请稍后再试。');
   printing = true;
@@ -128,4 +123,4 @@ async function buildPdf(origin, revision, options) {
   }
 }
 
-module.exports = {buildPdf};
+module.exports = {buildPdf, browserPaths};

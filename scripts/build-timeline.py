@@ -92,7 +92,13 @@ def match_onsets(reference, detected, window=0.05):
     # before a given index. Only candidate pairs inside the window need space.
     left = sorted(range(len(reference)), key=reference.__getitem__)
     right = sorted(range(len(detected)), key=detected.__getitem__)
-    times = [detected[j] for j in right]
+    # Use the same inclusive integer window as score-guide.cjs. Round
+    # each endpoint independently and retain raw seconds for the report.
+    def micros(seconds):
+        return math.floor(seconds * 1_000_000 + .5)
+
+    radius = micros(window)
+    times = [micros(detected[j]) for j in right]
     tree = [0] * (len(times) + 1)
     scores = [(0, 0.)]
     links = [None]
@@ -106,14 +112,14 @@ def match_onsets(reference, detected, window=0.05):
         return result
 
     for i in left:
-        t = reference[i]
-        lo = bisect_left(times, t - window - 1e-9)
-        hi = bisect_right(times, t + window + 1e-9)
+        t = micros(reference[i])
+        lo = bisect_left(times, t - radius)
+        hi = bisect_right(times, t + radius)
         # Descending updates cannot extend a chain using the same reference twice.
         for j in range(hi - 1, lo - 1, -1):
             prev = best(j)
             count, cost = scores[prev]
-            offset = abs(times[j] - t)
+            offset = abs(detected[right[j]] - reference[i])
             pos = len(scores)
             scores.append((count + 1, cost - offset))
             links.append((prev, i, right[j], offset))

@@ -30,7 +30,7 @@ function request(stream, length, name = '示例.wav') {
 async function upload(engine, bytes, name) {
   let response;
   const stream = request(Readable.from([bytes]), bytes.length, name);
-  await engine.upload(stream, (code, value) => { response = {code, ...value}; });
+  await engine.upload(stream, (code, value) => { response = {...value, httpStatus: code}; });
   return response;
 }
 
@@ -93,7 +93,9 @@ test('文件名、空间、写入失败、损坏音频均拒绝入库', async t 
   const importer = options => createImporter(dir, null, 8000, options);
   const bad = Buffer.from('not a wave');
   for (const name of ['../escape.wav', 'clip.ogg', 'nul.mp3']) {
-    assert.equal((await upload(importer(), bad, name)).code, 400);
+    const invalid = await upload(importer(), bad, name);
+    assert.equal(invalid.httpStatus, 400);
+    assert.equal(invalid.code, 'INVALID_UPLOAD');
   }
   for (const [storage, expected] of [[async () => 0, /空间不足/], [async () => { throw Error(); }, /权限/]]) {
     const engine = importer({storage});
@@ -116,7 +118,8 @@ test('上传中取消与并发冲突只影响对应任务，旧编号不能中�
   const job = await engine.status();
   assert.equal(job.phase, 'uploading');
   const conflict = await upload(engine, wave(1));
-  assert.equal(conflict.code, 409);
+  assert.equal(conflict.httpStatus, 409);
+  assert.equal(conflict.code, 'ANALYSIS_BUSY');
   assert.equal(conflict.job.id, job.id);
   await assert.rejects(engine.cancel(randomUUID()), {status: 409});
   assert.equal((await engine.cancel(job.id)).phase, 'cancelled');

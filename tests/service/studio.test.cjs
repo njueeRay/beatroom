@@ -137,7 +137,7 @@ test('旧标签跨服务重启仍绑定原曲，当前谱丢失时只读恢复�
   const dir = await sandbox(t, () => stop?.());
   await fs.cp(path.join(root, 'scripts'), path.join(dir, 'scripts'), {recursive:true});
   await fs.mkdir(path.join(dir, 'web'));
-  for (const name of ['clip-settings.js','voices.js']) {
+  for (const name of ['clip-settings.js','voices.js','limits.js','bar-rules.js','score-time.js']) {
     await fs.copyFile(path.join(root, 'web', name), path.join(dir, 'web', name));
   }
   const a = await fixture(dir, wav()), b = await fixture(dir, wav(-99));
@@ -242,7 +242,7 @@ test('隔离 HTTP 服务的导入中断、重启、重复复用、修订保护�
   const dir = await sandbox(t, () => stop?.());
   await fs.cp(path.join(root, 'scripts'), path.join(dir, 'scripts'), {recursive: true});
   await fs.mkdir(path.join(dir, 'web'), {recursive:true});
-  for (const name of ['clip-settings.js','voices.js']) {
+  for (const name of ['clip-settings.js','voices.js','limits.js','bar-rules.js','score-time.js']) {
     await fs.copyFile(path.join(root, 'web', name), path.join(dir, 'web', name));
   }
   const bytes = wav();

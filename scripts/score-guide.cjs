@@ -3,6 +3,10 @@ const {readLayout}=require('./practice-waveform.cjs');
 const {guideBeats}=require('../web/clock-review.js');
 const kit=['kick','snare','tom','hihat','cymbal'];
 const names=['底鼓','军鼓','通鼓','踩镲','其他镲'];
+// Shared with match_onsets in build-timeline.py. Only comparisons use
+// microseconds. Keep every original second value for display and playback.
+const micros=seconds=>Math.floor(seconds*1e6+.5);
+const within=(a,b,ms)=>Math.abs(micros(a)-micros(b))<=ms*1000;
 function check(ok,message='请核对参考谱的版本、段落、拍位与鼓件。') {
   if (!ok) throw new Error(message);
 }
@@ -46,7 +50,8 @@ async function alignGuide(guide,score,buffer) {
   try {detect=await detector(buffer);} catch { /* Listen only without a readable drum track. */ }
   const items=[],sections=[];
   let last=-1,total=0,matched=0,suggested=0;
-  const used=Object.fromEntries(kit.map(k=>[k,new Set()]));
+  const strikes=Object.fromEntries(kit.map(k=>[k,(score.events[k]??[]).map(micros).sort((a,b)=>a-b)]));
+  const cursor=Object.fromEntries(kit.map(k=>[k,0]));
   for (const span of spans) {
     const {first,stop,start,end,meter,step=1,hits,indices}=span??{};
     check([first,stop,start,end,meter].every(Number.isSafeInteger) &&
@@ -89,8 +94,9 @@ async function alignGuide(guide,score,buffer) {
       check(i<grid.length-1);
       const time=grid[i]+(grid[i+1]-grid[i])*(pos-i);
       const list=score.events[drum];
-      const index=list.findIndex((t,j)=>Math.abs(t-time)<=.05 && !used[drum].has(j));
-      if (index!==-1) {used[drum].add(index);found++;continue;}
+      const times=strikes[drum],target=micros(time);
+      while (times[cursor[drum]]<target-50000) cursor[drum]++;
+      if (times[cursor[drum]]<=target+50000) {cursor[drum]++;found++;continue;}
       const what='谱第 '+bar+' 节第 '+beat+' 拍的'+names[kit.indexOf(drum)];
       if (!eligible || !detect) {
         if (cues.size<2 && !cues.has(time)) cue(time,what+'未匹配，仅供复听。');
@@ -101,9 +107,9 @@ async function alignGuide(guide,score,buffer) {
     for (const {time,drum,what,list} of missing) {
       // One onset cannot justify assigning two missing instruments.
       // A 12 ms energy block can be tested up to three blocks either side.
-      if (found>0 && !missing.some(x=>(x.drum!==drum || x.time!==time) && Math.abs(x.time-time)<=.09) &&
-          detect(time) && !list.some(t=>Math.abs(t-time)<=.08) &&
-          !items.some(row=>row.to && Math.abs(row.time-time)<=.09)) {
+      if (found>0 && !missing.some(x=>(x.drum!==drum || x.time!==time) && within(x.time,time,90)) &&
+          detect(time) && !list.some(t=>within(t,time,80)) &&
+          !items.some(row=>row.to && within(row.time,time,90))) {
         items.push({time,to:drum,source:0,reason:what+'在初稿附近没有匹配。鼓轨此处有起音，可能来自同拍其他鼓件，请对听后判断。'});
         adds++;
       } else if (cues.size<2 && !cues.has(time)) cue(time,what+'未可靠匹配，仅供复听。');

@@ -175,11 +175,12 @@ function createComparison({apply, listen, stop}) {
   }
 
   function showJob() {
-    const active = phases[job?.phase];
+    const active = {queued:'等待分析引擎',validating:'核对候选谱',committing:'保存候选谱',
+      cancelling:'正在取消'}[job?.state] || phases[job?.phase];
     field('start').hidden = !!active;
     field('start').disabled = pending || listing;
     field('cancel').hidden = !active;
-    field('cancel').disabled = pending || listing;
+    field('cancel').disabled = pending || listing || ['committing','cancelling'].includes(job?.state);
     field('refresh').disabled = pending || listing;
     if (!field('select').value) field('hint').hidden = !!active || pending;
     field('status').textContent = pending ? (active ? '正在取消…' : '正在提交…')

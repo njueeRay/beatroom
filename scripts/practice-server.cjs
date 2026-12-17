@@ -13,7 +13,10 @@ const {createTransfer} = require('./transfer.cjs');
 const {createReanalysis} = require('./reanalysis.cjs');
 const {handleRevisions} = require('./revisions.cjs');
 
-const root = path.resolve(__dirname, '..');
+const {WEB_FILES} = require('./assets.cjs');
+const program = path.resolve(__dirname,'..');
+const host = require('./desktop-host.cjs').desktopHost(program,process.argv.slice(4));
+const root = host.home;
 const sampleId = '9ed241644c86c0422f8e308051b17894ec3f42d9e7e234b43e167f88fe46ca85';
 const portable = process.argv[2] === '--portable';
 // An inherited test override must never redirect edits or disable backups in the portable app.
@@ -26,7 +29,7 @@ if (!projectIdPattern.test(defaultProjectId) || !Number.isInteger(port) || port 
   throw new Error('请输入有效的项目 SHA-256 和本机端口。');
 }
 
-const webDir = path.join(root, 'web');
+const webDir = path.join(program, 'web');
 const importer = createImporter(root, sampleId, port);
 const reanalysis = createReanalysis(root, importer);
 const catalog = createCatalog(root, {sampleId, busy: async id => {
@@ -169,11 +172,29 @@ async function handleRequest(req, res) {
     return sendJson(res, 403, {error: '请从本机练习页发起请求。'});
   }
   if (privateRoute) res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+  if (host.readOnly && privateRoute && !['HEAD','GET'].includes(req.method) &&
+      !['/api/transfer/history','/api/transfer/export','/api/transfer/inspect'].includes(url)) {
+    req.resume();
+    return sendJson(res,409,{code:'read_only',error:host.reason});
+  }
+  if (host.readOnly && url === '/api/import' && req.method === 'GET') return sendJson(res,200,{job:null});
   if (url.startsWith('/api/catalog/')) return catalog.handle(req, res, url, query, sendJson);
   if (url.startsWith('/api/transfer/')) return transfer.handle(req, res, url, query, sendJson);
-  if (url === '/api/diagnostics' && req.method === 'GET') return sendJson(res, 200, await diagnose(root));
+  if (url === '/api/diagnostics' && req.method === 'GET') {
+    const report = host.readOnly ? {ready:false,checks:[
+      {id:'writable',label:'只读曲库',ok:false,required:true,detail:host.reason}
+    ]} : await diagnose(root);
+    return sendJson(res,200,{...report,capabilities:host.permissions(report)});
+  }
   if (url === '/api/capabilities' && req.method === 'GET') {
-    return sendJson(res,200,{app:'Beatroom',reference:1});
+    if (query.get('scope') === 'storage') {
+      const {edit,restore,reasons} = host.permissions();
+      return sendJson(res,200,{app:'Beatroom',reference:1,storageId:host.storageId,
+        capabilities:{edit,restore,reasons:reasons.edit ? {edit:reasons.edit,restore:reasons.edit} : {}}});
+    }
+    const report = host.readOnly || process.platform !== 'win32' ? {ready:false} : await diagnose(root);
+    return sendJson(res,200,{app:'Beatroom',reference:1,storageId:host.storageId,
+      ready:report.ready,capabilities:host.permissions(report)});
   }
   if (url === '/api/demo' && req.method === 'POST') {
     req.resume();
@@ -186,7 +207,7 @@ async function handleRequest(req, res) {
     try { return sendJson(res, 200, {job: await importer.cancel(query.get('id'))}); }
     catch (error) {
       if (error.status !== 409) throw error;
-      return sendJson(res, 409, {error: error.message});
+      return sendJson(res, 409, {code:error.code,error: error.message});
     }
   }
   if (url === '/api/import' || url === '/api/library') {
@@ -210,13 +231,17 @@ async function handleRequest(req, res) {
     }
     if (catalog.isTrashed(projectId)) {
       req.resume();
-      return sendJson(res, 404, {error: '这首歌在回收区，可以在曲库恢复。'});
+      return sendJson(res, 404, {code:'trashed', error:'这首歌在回收区，请从曲库恢复后再打开。'});
     }
     let context;
     try { context = getProject(projectId); }
     catch (error) {
       req.resume();
-      return sendJson(res, error.code === 'ENOENT' ? 404 : 500, {error: '无法读取这个歌曲项目。'});
+      if (error.code === 'ENOENT' && !fs.existsSync(path.join(root, 'data', projectId))) {
+        return sendJson(res, 404, {error:'找不到这首歌，请从曲库重新选择。'});
+      }
+      return sendJson(res, 500, {code:'project_unreadable',
+        error:'无法读取歌曲资料。请保留原目录，检查项目文件与访问权限，或从完整备份恢复。'});
     }
     try { return await handleProject(req, res, url, query, context); }
     catch (error) {
@@ -239,7 +264,7 @@ async function handleRequest(req, res) {
   }
   const filename = home ? 'start.html' : index ? 'index.html' : url.slice(1);
   const mime = webTypes[path.extname(filename)];
-  if (mime && /^[a-z0-9._-]+$/i.test(filename)) {
+  if (mime && WEB_FILES.includes(filename)) {
     return sendFile(req, res, path.join(webDir, filename), mime === 'image/png' ? mime : `${mime}; charset=utf-8`);
   }
   sendJson(res, 404, {error: '页面不存在。'});
@@ -254,7 +279,7 @@ async function handleProject(req, res, url, query, context) {
   if (url === '/api/reanalysis' || url === '/api/reanalysis/cancel') {
     return reanalysis.handle(req, res, url, query, context, sendJson);
   }
-  if (['/api/revisions', '/api/revisions/validate', '/api/revisions/copy'].includes(url)) {
+  if (url === '/api/revisions' || url.startsWith('/api/revisions/')) {
     return handleRevisions(req, res, url, context, expectedHost, sendJson);
   }
   if (req.method === 'PUT' && url === '/api/edits') {
@@ -273,9 +298,9 @@ async function handleProject(req, res, url, query, context) {
         return sendJson(res, error.status, {error: error.message, revision: error.revision});
       }
       console.error('保存修订失败', error);
-      return sendJson(res, 500, {error: portable
+      return sendJson(res, 500, {error: portable && process.platform === 'win32'
         ? '无法保存，请检查空间、写入权限及磁盘是否支持硬链接。建议使用本机 NTFS 目录。'
-        : '无法写入修订文件，请检查磁盘和目录权限。'});
+        : '无法保存，请检查可用空间、目录权限及本地卷的硬链接和原子替换支持。'});
     }
   }
   if (req.method !== 'GET' && req.method !== 'HEAD') {
@@ -283,13 +308,6 @@ async function handleProject(req, res, url, query, context) {
   }
   const exportMatch = /^\/api\/export\/(pdf|midi|musicxml)$/.exec(url);
   if (exportMatch) return exportScore(req, res, exportMatch[1], query, context);
-  const backupMatch = /^\/api\/revisions\/([1-9]\d{0,15})\.json$/.exec(url);
-  if (backupMatch) {
-    const file = backupPath(editFile, backupMatch[1]);
-    const dir = fs.lstatSync(path.dirname(file), {throwIfNoEntry: false});
-    if (!dir?.isDirectory()) return sendJson(res, 404, {error:'未找到修订目录。'});
-    return sendFile(req, res, file, 'application/json; charset=utf-8');
-  }
   if (url === '/api/waveform') {
     try {
       const {body, etag} = await getWaveform(path.join(projectDir, 'input.wav'));
@@ -309,15 +327,13 @@ async function handleProject(req, res, url, query, context) {
     try {
       const timeline = readJson('timeline.json');
       let edits = null;
-      let recoveryRequired = false;
+      let recoveryCode, recoveryMessage;
       try {
         edits = loadEdits(editFile, timeline);
       } catch (error) {
-        if (error.recoveryRequired) recoveryRequired = true;
-        else {
-          console.error('读取修订失败', error);
-          return sendJson(res, 500, {error: '无法读取已保存的修订，请检查本地修订文件。'});
-        }
+        if (!error.recoveryRequired) throw error;
+        recoveryCode = error.recoveryCode;
+        recoveryMessage = error.recoveryReason ?? error.message;
       }
       const suffix = `?song=${projectId}`;
       const tracks = {original: `/audio/input.wav${suffix}`, drums: `/audio/drums.wav${suffix}`, backing: `/audio/drumless.wav${suffix}`};
@@ -336,12 +352,15 @@ async function handleProject(req, res, url, query, context) {
       return sendJson(res, 200, {
         title, artist, demo: project.demo === true,
         projectId, durationSeconds: project.durationSeconds, estimatedBpm: project.estimatedBpm,
-        timeline, events: readJson('events.json').events, tracks, edits, recoveryRequired,
+        timeline, events: readJson('events.json').events, tracks, edits,
+        recoveryRequired: Boolean(recoveryCode), recoveryCode, recoveryMessage,
+        capabilities:host.permissions({tracks,recoveryRequired:Boolean(recoveryCode)}),
         annotationSchemaVersion: 1, reviewSchemaVersion: 1, stickingSchemaVersion: 1,
         previousRevision: edits?.revision > 1 && fs.existsSync(backupPath(editFile, edits.revision - 1)) ? edits.revision - 1 : null,
       });
     } catch {
-      return sendJson(res, 503, {error: '项目的拍点数据尚未准备好。'});
+      return sendJson(res, 503, {code:'score_unreadable',
+        error:'无法读取歌曲的基础谱或时间轴。请保留原目录，检查资料与权限，或从完整备份恢复。'});
     }
   }
   if (['/audio/input.wav', '/audio/drums.wav', '/audio/drumless.wav'].includes(url)) {

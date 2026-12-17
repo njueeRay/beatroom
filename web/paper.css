@@ -22,6 +22,12 @@ body.paper {
 }
 .paper :focus-visible {outline:3px solid var(--rust);outline-offset:1px}
 .paper .shell {width:var(--sheet-width);margin:0 auto}
+.paper #practice-alerts:has(> :not([hidden])) {
+  display:flex;flex-wrap:wrap;align-items:center;justify-content:center;
+  gap:4px 14px;width:var(--sheet-width);margin:0 auto;padding:5px 8px;
+  color:var(--rust);background:var(--accent-light);font-size:14px;line-height:1.5
+}
+.paper #practice-retry:not([hidden]) {color:var(--rust);background:var(--paper);min-height:44px}
 .paper #studio-nav {background:none;border:0}
 .paper .room-bar {height:var(--nav-height);border-bottom:2px solid;gap:clamp(16px,2.8vw,44px)}
 .paper .room-brand {font-size:clamp(24px,2.55vw,39px);letter-spacing:-.052em}
@@ -79,6 +85,8 @@ body.paper #workspace .music {
 }
 .paper .score-frame {container-type:size}
 .paper #score {overscroll-behavior:contain;scrollbar-color:#cabfae transparent}
+.paper.recalling[data-tools=notation] #score {display:grid}
+.paper[data-tools=notation] :is(#recall-stage,#restore-layer) {display:none}
 .paper .sheet-tools {
   padding:0;gap:10px;border:none;min-height:44px;color:var(--soft);
 }
@@ -229,6 +237,15 @@ body.paper #workspace .music {
 }
 .paper #practice-rail .coach-box {display:block}
 .paper #practice-rail .loop-controls {margin-block:8px}
+.paper #precision {margin:8px 0 12px;border-block:1px solid #dccfbd;color:var(--soft)}
+.paper #precision summary {display:flex;align-items:center;justify-content:space-between;font-size:14px;cursor:pointer}
+.paper #precision summary::after {content:'＋';font-size:20px}
+.paper #precision[open] summary::after {content:'−'}
+.paper #precision label {display:flex;align-items:center;gap:8px;font-weight:600;color:var(--ink);min-height:40px}
+.paper #precision input {width:18px;height:18px;accent-color:var(--rust)}
+.paper #precision p {line-height:1.6;margin:4px 0 10px;font-size:13px}
+.paper #precision output:not(:empty) {display:block;color:var(--rust);font-weight:bold;margin-bottom:10px;font-variant-numeric:tabular-nums}
+.paper #precision:has(input:checked) summary {color:var(--rust)}
 .paper #practice-rail header button {padding-inline:8px}
 .paper #practice-rail .lyric-box {height:auto;min-height:0}
 .paper #line-list {max-height:205px;flex:none;margin:8px 0}
@@ -295,14 +312,34 @@ body.paper #workspace .music {
 .paper #edit-matrix {margin:0;width:100%;white-space:nowrap}
 .paper #edit-matrix td {min-width:44px;height:44px}
 .paper #edit-matrix tr>th:first-child {min-width:40px;background:var(--paper);box-shadow:3px 0 var(--paper)}
+.paper #edit-matrix thead th {position:sticky;top:0;z-index:2;background:var(--paper);box-shadow:0 2px var(--paper)}
+.paper #edit-matrix thead tr>th:first-child {z-index:3}
+.paper #edit-matrix td:focus-visible {outline-offset:-3px}
 .paper #edit-matrix button[aria-pressed=true] {background:var(--accent-light);color:var(--rust);border-color:#e99a69}
 .paper #edit-matrix button:hover:enabled {border-color:var(--rust)}
 .paper #matrix-jump {display:flex;align-items:center;gap:4px;flex-wrap:wrap}
 .paper #matrix-jump::before {content:"看拍位";font-size:13px;color:var(--soft);margin-right:4px}
 .paper #matrix-jump button {min-width:44px;padding:0 6px}
+.paper #matrix-jump button[aria-pressed=true] {color:var(--rust);background:var(--accent-light);border-color:var(--rust)}
 .paper .tool-panels .sticking-tools {float:right;margin:0 0 4px 5px}
 .paper #matrix-jump,.paper .tool-panels .sticking-tools {margin-top:8px}
-.paper .edit-matrix-wrap {clear:both;scroll-padding-left:46px;scrollbar-color:var(--rust) #f3e6d5}
+.paper .edit-matrix-wrap {
+  clear:both;overflow:auto;max-height:clamp(110px,calc(var(--pane-height,100dvh) - 80px),325px);
+  scroll-padding:32px 0 0 46px;scrollbar-color:var(--rust) #f3e6d5
+}
+.paper #matrix-help {margin:5px 0 0;font-size:13px}
+#hit-picker {
+  width:min(365px,92vw);max-height:84dvh;padding:18px;border:1px solid var(--line);
+  background:var(--paper);color:var(--ink);border-radius:14px
+}
+#hit-picker::backdrop {background:#211d1866}
+#hit-picker h2 {margin:0;font-size:20px}
+#hit-picker p {margin:8px 0 14px;color:var(--soft);font-size:15px}
+#hit-options {display:grid;gap:6px;max-height:46dvh;overflow:auto;padding:4px}
+#hit-picker button {border:1px solid var(--line);background:#fffdf8;min-height:44px;color:var(--ink)}
+#hit-picker form {display:flex;justify-content:space-between;margin-top:14px}
+#hit-picker #hit-clear {color:var(--rust)}
+#hit-picker button:hover {background:var(--accent-light)}
 .paper .edit-fields {align-items:flex-end}
 .paper #review-form label:has(#review-note) {flex-basis:100%}
 .paper #review-note {width:100%}

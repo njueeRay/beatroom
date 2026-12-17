@@ -233,6 +233,7 @@ function createReferencePanel(player) {
     player.stop();say('');
     remember(feedback[selector.value]==='keep'?'':'keep');
     refresh();
+    document.dispatchEvent(new Event('beatroom-reference-changed'));
   };
   const section=()=>!item()?.to && state?.alignment?.sections.find(s=>s.begin===item()?.time);
   el('calibrate').onclick=()=>{
@@ -249,7 +250,10 @@ function createReferencePanel(player) {
     document.dispatchEvent(new CustomEvent('beatroom-align',{detail:{...detail,current,verify}}));
   };
   el('locate').onclick=locate;
-  selector.onchange=()=>{player.stop();say('');refresh();locate();};
+  selector.onchange=()=>{
+    player.stop();say('');refresh();locate();
+    document.dispatchEvent(new Event('beatroom-reference-changed'));
+  };
   for (const mode of ['drums','current','next']) el(mode).onclick=()=>{
     const row=item();
     const {pair,next}=change();

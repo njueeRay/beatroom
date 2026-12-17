@@ -11,10 +11,7 @@ const {pipeline} = require('node:stream/promises');
 const {validateAnalysis, validateEdits} = require('./practice-edits.cjs');
 
 const MiB = 1024 ** 2;
-const headerSize = 40;
-const maxHeader = 4 * 1024 * 1024;
-const maxArchive = 3072 * MiB;
-const maxHistory = 256;
+const {headerSize, maxHeader, maxArchive, maxHistory, maxBars, maxHits, maxSheetBytes} = require('../web/limits.js');
 const tracks = ['input.wav', 'drums.wav', 'drumless.wav'];
 const basic = ['timeline.json', 'events.json'];
 const revisionFile = /^edits-r([1-9]\d{0,8})\.json$/;
@@ -175,7 +172,7 @@ function validateHeader(info) {
         check(match && +match[1] > lastRevision);
         lastRevision = +match[1];
       }
-      check(size <= 4 * MiB, '单份谱面不能超过 4 MiB。', 413);
+      check(size <= maxSheetBytes, '单份谱面不能超过 4 MiB。', 413);
       docsSize += size;
     }
   }
@@ -187,7 +184,7 @@ function validateHeader(info) {
 function verifySheet(doc, name, context) {
   if (name === 'timeline.json') {
     check(Number.isFinite(doc?.durationSeconds) && Math.abs(doc.durationSeconds - context.duration) < .001 &&
-      Array.isArray(doc.bars) && doc.bars.length > 0 && doc.bars.length <= 5000 &&
+      Array.isArray(doc.bars) && doc.bars.length > 0 && doc.bars.length <= maxBars &&
       [0,1].includes(doc.bars[0]?.number), '小节数据不完整。');
     context.timeline = doc;
     return;
@@ -195,10 +192,10 @@ function verifySheet(doc, name, context) {
   const initial = name === 'events.json';
   if (initial) return validateAnalysis(context.timeline, doc?.events, context.duration);
   const input = doc;
-  check(input?.events && Array.isArray(input.bars) && input.bars.length <= 5000 &&
+  check(input?.events && Array.isArray(input.bars) && input.bars.length <= maxBars &&
     input.bars.every(b => Array.isArray(b?.beats) && b.beats.length <= 32 &&
       typeof b.timeSignature === 'string' && /^([1-9]|[12]\d|3[0-2])\/4$/.test(b.timeSignature)) &&
-    Object.values(input.events).every(items => Array.isArray(items) && items.length <= 50000), '鼓点或拍号数据超出支持范围。');
+    Object.values(input.events).every(items => Array.isArray(items) && items.length <= maxHits), '鼓点或拍号数据超出支持范围。');
   validateEdits(input, context.timeline);
   if (name === 'edits.json') {
     check(doc.revision >= 1 && doc.revision <= 999999999);
@@ -421,7 +418,7 @@ async function available(dir) {
 async function receive(req, root, restore, query, space) {
   const length = Number(req.headers['content-length']);
   check(Number.isSafeInteger(length) && length >= headerSize, '请上传完整的 .beatroom 文件。');
-  check(length <= maxArchive + maxHeader + headerSize, '备份超过 3 GiB 限制。', 413);
+  check(length <= maxArchive + maxHeader + headerSize, '备份超过载荷、清单及文件头的总上限。', 413);
   const source = reader(req);
   const data = path.join(root, 'data');
   let staging;

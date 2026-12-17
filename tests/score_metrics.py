@@ -16,6 +16,18 @@ def exhaustive(a, b):
 
 
 class ScoreMetrics(unittest.TestCase):
+    def test_inclusive_microsecond_edges_and_original_seconds(self):
+        for distance in (.049, .05, .0500000000000001, .05000049, .05000051, .051):
+            for direction in (-1, 1):
+                time = 1 + direction * distance
+                row = match([1], [time])
+                self.assertEqual(row['matches'], int(distance < .0500005), time)
+                self.assertEqual(row['extra'], [time] if not row['matches'] else [])
+        self.assertEqual(match([1, 1.022], [1.03, .95])['matches'], 2)
+        self.assertEqual(match([1, 1.022], [1])['matches'], 1)
+        self.assertEqual(match([1.00000049], [1.05000051])['matches'], 0)
+        self.assertEqual(match([1.00000051], [1.05000052])['matches'], 1)
+
     def test_timing_and_counts(self):
         row = match([.06, 0], [.105, .04])
         self.assertEqual((row['matches'], row['meanAbsMs'], row['f1']), (2, 42.5, 1))

@@ -323,5 +323,6 @@ function createRounds() {
   function progress(time) {
     if (session && eligible && time > session.range.start + GUARD && time < session.range.end - GUARD) advanced = true;
   }
-  return {init, sync, seek, progress, trackChanged, wrap, listen, exit, practiceState, monitor, applyMonitor, activateClick};
+  return {init, sync, seek, progress, trackChanged, wrap, listen, exit, practiceState, monitor, applyMonitor, activateClick,
+    get ownsLoop() { return Boolean(session || audition || click); }};
 }

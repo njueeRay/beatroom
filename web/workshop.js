@@ -50,6 +50,7 @@ function createWorkshop() {
   function pause() {
     coach.count.cancel();
     if (transition) transition.resume = false;
+    shortLoop?.stop();
     audio.pause();
     updatePlay();
   }

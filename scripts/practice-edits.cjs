@@ -1,9 +1,10 @@
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
+const BarRules = require('../web/bar-rules.js');
 
 const instruments = ['kick', 'snare', 'tom', 'hihat', 'cymbal'];
-const maxBodyBytes = 1024 * 1024;
+const {maxBodyBytes, maxSheetBytes, maxBars, maxHits, sheetIssue} = require('../web/limits.js');
 
 class EditError extends Error {
   constructor(status, message, revision) {
@@ -84,7 +85,7 @@ function validateSticking(rows, events, discardMissing = false) {
 }
 
 function validateEdits(input, timeline) {
-  const {durationSeconds: duration, bars: originalBars} = timeline;
+  const {durationSeconds: duration} = timeline;
   if (!input || !Number.isSafeInteger(input.revision) || input.revision < 0) {
     invalid('请提交有效的当前修订号。');
   }
@@ -101,38 +102,10 @@ function validateEdits(input, timeline) {
   }
   if (Object.keys(input.events).length !== instruments.length) invalid('鼓件类别无效。');
 
-  let nextStart = 0;
-  const firstNumber = originalBars[0].number;
-  const originalByStart = new Map(originalBars.map(bar => [bar.start, bar]));
-  const bars = input.bars.map((bar, index) => {
-    if (!bar || bar.number !== firstNumber + index) invalid('小节编号必须从原谱的起始编号连续排列。');
-    const {number, start, end, beats, timeSignature} = bar;
-    if (start !== nextStart || !Number.isFinite(end) || end <= start || end > duration) {
-      invalid(`第 ${number} 小节与相邻小节不连续，或超出歌曲范围。`);
-    }
-    nextStart = end;
-    const original = originalByStart.get(start);
-    const supportedSignature = typeof timeSignature === 'string' && /^[2-7]\/4$/.test(timeSignature);
-    if (!Array.isArray(beats) || beats.some((time, beatIndex) =>
-      !Number.isFinite(time) || time < start || time >= end || (beatIndex > 0 && time <= beats[beatIndex - 1])
-    )) {
-      invalid(`第 ${number} 小节的拍点必须严格递增且落在本小节。`);
-    }
-    const unchanged = original && end === original.end &&
-      timeSignature === original.timeSignature && beats.length === original.beats.length &&
-      beats.every((time, beatIndex) => time === original.beats[beatIndex]);
-    if (!unchanged) {
-      if (!supportedSignature) invalid(`第 ${number} 小节的拍号请选择 2/4 至 7/4。`);
-      const numerator = Number(timeSignature.split('/')[0]);
-      const countIsValid = number === 0 || index === input.bars.length - 1
-        ? beats.length <= numerator : beats.length === numerator;
-      if (!countIsValid || (number !== 0 && beats[0] !== start)) {
-        invalid(`第 ${number} 小节的首拍须与小节开头对齐，且拍点数量须与拍号一致。`);
-      }
-    }
-    return {number, start, end, beats, timeSignature};
-  });
-  if (nextStart !== duration) invalid('最后一个小节必须延伸至歌曲结束。');
+  const issue = BarRules.validateBars(input.bars, timeline);
+  if (issue) invalid(issue);
+  const bars = input.bars.map(({number, start, end, beats, timeSignature}) =>
+    ({number, start, end, beats, timeSignature}));
   const annotations = input.annotations === undefined ? undefined : validateAnnotations(input.annotations, duration);
   const reviewMarkers = input.reviewMarkers === undefined ? undefined : validateReviewMarkers(input.reviewMarkers, duration);
   const sticking = input.sticking === undefined ? undefined : validateSticking(input.sticking, events);
@@ -144,11 +117,11 @@ function validateAnalysis(timeline, events, duration) {
   const bars = timeline?.bars;
   if (!Number.isFinite(duration) || duration <= 0 || !Number.isFinite(timeline?.durationSeconds) ||
       Math.abs(timeline.durationSeconds - duration) >= 0.001 || !Array.isArray(bars) ||
-      ![0, 1].includes(bars[0]?.number) || bars.length > 5000 ||
+      ![0, 1].includes(bars[0]?.number) || bars.length > maxBars ||
       !bars.every(bar => typeof bar?.timeSignature === 'string' &&
         /^([1-9]|[12]\d|3[0-2])\/4$/.test(bar.timeSignature) && Array.isArray(bar.beats) &&
         bar.beats.length <= 32 && (bar.number === 0 || bar.beats[0] === bar.start)) ||
-      !events || !instruments.every(key => Array.isArray(events[key]) && events[key].length <= 50000)) {
+      !events || !instruments.every(key => Array.isArray(events[key]) && events[key].length <= maxHits)) {
     invalid('时间轴、拍号或鼓点数据不完整。');
   }
   validateEdits({revision: 0, bars, events}, timeline);
@@ -158,29 +131,52 @@ function backupPath(file, revision) {
   return path.join(path.dirname(file), 'revisions', `edits-r${revision}.json`);
 }
 
+function parseStoredEdits(bytes, timeline) {
+  const stored = JSON.parse(new TextDecoder('utf-8', {fatal:true}).decode(bytes));
+  // Only an unsaved draft can refer to r0. A file claiming r0 must never
+  // authorize a fresh save over an existing revision.
+  if (!Number.isSafeInteger(stored?.revision) || stored.revision < 1) invalid('存盘修订号无效。');
+  return {revision: stored.revision, ...validateEdits(stored, timeline)};
+}
+
+function recoveryError(code, reason) {
+  const error = new EditError(409, reason + '请保留原目录，重新打开歌曲后从历史另存副本，或从完整备份恢复。');
+  error.recoveryRequired = true;
+  error.recoveryCode = code;
+  error.recoveryReason = reason;
+  return error;
+}
+
 function loadEdits(file, timeline) {
-  let raw;
+  let bytes;
   try {
-    if (!fs.lstatSync(file).isFile()) throw new EditError(409, '当前谱面不是独立文件。请检查曲库。');
-    raw = fs.readFileSync(file, 'utf8');
-  } catch (error) {
-    if (error.code === 'ENOENT') {
-      // An interrupted move can leave the history intact but omit the working
-      // score. Check under the writer lock too, before deciding this is r0.
+    const current = fs.lstatSync(file, {throwIfNoEntry:false});
+    if (!current) {
+      // Distinguish an untouched transcription from a partial migration.
+      // The writer repeats this check under its exclusive lock.
       const directory = path.dirname(backupPath(file, 1));
       const stat = fs.lstatSync(directory, {throwIfNoEntry:false});
       if (stat && (!stat.isDirectory() ||
           fs.readdirSync(directory).some(name => /^edits-r[1-9]\d*\.json$/i.test(name)))) {
-        const lost = new EditError(409, '当前谱面缺失。请从曲库重新打开歌曲，查看历史并另存副本。');
-        lost.recoveryRequired = true;
-        throw lost;
+        throw recoveryError('missing', '当前谱面缺失。');
       }
       return null;
     }
+    if (!current.isFile()) throw recoveryError('unreadable', '当前谱面不是独立文件。');
+    bytes = fs.readFileSync(file);
+  } catch (error) {
+    if (error.recoveryRequired) throw error;
+    throw recoveryError('unreadable', '无法读取当前谱面或历史目录，请检查访问权限。');
+  }
+  try {
+    return parseStoredEdits(bytes, timeline);
+  } catch (error) {
+    if (error instanceof SyntaxError || error.code === 'ERR_ENCODING_INVALID_ENCODED_DATA') {
+      throw recoveryError('malformed', '当前谱面文件不完整或编码有误。');
+    }
+    if (error instanceof EditError) throw recoveryError('invalid', '当前谱面未通过校验。' + error.message);
     throw error;
   }
-  const stored = JSON.parse(raw);
-  return {revision: stored.revision, ...validateEdits(stored, timeline)};
 }
 
 function saveEdits(file, input, timeline) {
@@ -210,9 +206,16 @@ function saveEdits(file, input, timeline) {
       reviewMarkers: changes.reviewMarkers ?? prior?.reviewMarkers ?? [],
       sticking: changes.sticking ?? validateSticking(prior?.sticking ?? [], changes.events, true),
     };
+    // Validate the final document including any fields retained from a legacy client.
+    const issue = sheetIssue(saved);
+    if (issue) throw new EditError(413, issue);
+    const serialized = JSON.stringify(saved) + '\n';
+    if (Buffer.byteLength(serialized) > maxSheetBytes) {
+      throw new EditError(413, '谱面超过 4 MiB，无法完整备份。请先保全曲库并缩减内容。');
+    }
     const descriptor = fs.openSync(temporaryFile, 'wx');
     try {
-      fs.writeFileSync(descriptor, JSON.stringify(saved, null, 2) + '\n', 'utf8');
+      fs.writeFileSync(descriptor, serialized, 'utf8');
       fs.fsyncSync(descriptor);
     } finally {
       fs.closeSync(descriptor);
@@ -245,7 +248,7 @@ async function readEditRequest(req, expectedHost) {
   if (!/^application\/json(?:\s*;|$)/i.test(contentType || '')) {
     throw new EditError(415, '保存请求必须使用 JSON。');
   }
-  const sizeError = () => new EditError(413, '修订数据超过 1 MiB，请分段处理。');
+  const sizeError = () => new EditError(413, '整谱请求超过 1 MiB。请保留原资料，减少歌词、提示或鼓点后重试。');
   if (Number(req.headers['content-length']) > maxBodyBytes) throw sizeError();
   const chunks = [];
   let bytes = 0;
@@ -263,4 +266,4 @@ async function readEditRequest(req, expectedHost) {
   }
 }
 
-module.exports = {EditError, backupPath, loadEdits, readEditRequest, saveEdits, validateAnalysis, validateEdits};
+module.exports = {EditError, backupPath, loadEdits, parseStoredEdits, readEditRequest, saveEdits, validateAnalysis, validateEdits};

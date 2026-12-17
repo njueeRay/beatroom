@@ -54,6 +54,8 @@
   let upload;
   let phase;
   let libraryLoaded = false;
+  let readOnly;
+  const canSelect = () => Boolean(diagnostics) && readOnly === false && !busy;
 
   function stored(key) {
     try { return localStorage.getItem(key); }
@@ -62,7 +64,7 @@
 
   function resume(project) {
     let saved;
-    try { saved = JSON.parse(stored('local-drum-practice/v1/' + project.projectId)); }
+    try { saved = JSON.parse(stored(ProgressKeys.song(project.projectId))); }
     catch { return ''; }
     if (!valid(saved?.time) || (valid(project.durationSeconds) && saved.time >= project.durationSeconds)) return '';
     return clock(saved.time);
@@ -103,24 +105,25 @@
     if (project.demo) row.querySelector('.record-cover').classList.add('demo-cover');
     const details = trash
       ? [size(project.bytes), new Date(project.trashedAt).toLocaleDateString() + ' 移入']
-      : [project.demo && '示范曲', !project.playable ? '项目不完整' : project.missingAudio?.length && '缺少音轨',
+      : [project.demo && '示范曲', project.reason || (!project.playable ? '项目不完整' : project.missingAudio?.length && '缺少音轨'),
           recent && '最近练习', when && '停在 ' + when];
     if (sameName) details.push('#' + project.projectId.slice(0, 8));
     hint.textContent = details.filter(Boolean).join(' · ');
     hint.hidden = !hint.textContent;
     row.classList.toggle('is-recent', recent && !trash);
     row.querySelector('.song-action').hidden = trash || !project.playable;
-    row.querySelector('.song-action span').textContent = recent || when ? '继续练习' : '开始练习';
+    row.querySelector('.song-action span').textContent = project.state === 'recovery' ? '查看历史' : recent || when ? '继续练习' : '开始练习';
     const favorite = item.querySelector('.favorite');
     const more = item.querySelector('.song-more');
     const restore = item.querySelector('.restore');
-    more.hidden = favorite.hidden = trash;
+    more.hidden = favorite.hidden = trash || project.state === 'unreadable';
     restore.hidden = !trash;
+    favorite.disabled = restore.disabled = readOnly !== false;
     favorite.setAttribute('aria-pressed', String(Boolean(project.favorite)));
     favorite.setAttribute('aria-label', '收藏《' + project.title + '》');
     favorite.title = project.favorite ? '取消收藏' : '收藏';
     more.setAttribute('aria-label', '管理《' + project.title + '》');
-    more.title = '改名、下载分轨、备份或移入回收区';
+    more.title = readOnly ? '下载分轨或备份' : '改名、下载分轨、备份或移入回收区';
     restore.setAttribute('aria-label', '恢复《' + project.title + '》');
     more.onclick = () => manage(project);
     favorite.onclick = () => change(project, {favorite: !project.favorite});
@@ -161,12 +164,16 @@
     for (const song of songs) counts.set(song.title, (counts.get(song.title) || 0) + 1);
     list.replaceChildren(...matches.map(song => songRow(song, song.projectId === recent, counts.get(song.title) > 1)));
     if (!filtered.length && filter !== 'all') {
-      const prompt = {favorite: '点歌曲旁的心形，就能在这里找到它。', recent: '最近练过的歌会出现在这里。', trash: '回收区是空的。'};
+      const prompt = {favorite: readOnly ? '没有收藏的歌曲。' : '点歌曲旁的心形，就能在这里找到它。', recent: '最近练过的歌会出现在这里。', trash: '回收区是空的。'};
       empty(prompt[filter], '查看全部', () => filters[0].click());
     } else if (!filtered.length) {
       if (songs.length) {
-        empty('所有歌曲都在回收区，可以随时恢复。', '查看回收区',
+        empty(readOnly ? '所有歌曲都在回收区。请用可写模式恢复。' : '所有歌曲都在回收区，可以随时恢复。', '查看回收区',
           () => filters.find(button => button.dataset.filter === 'trash').click());
+      } else if (readOnly) {
+        empty('只读曲库暂无歌曲。切换到可写目录后可添加歌曲或示范曲。', '', null);
+      } else if (readOnly === undefined) {
+        empty('尚未确认曲库写入权限，请查看本机环境检查。', '', null);
       } else if (diagnostics?.ready) {
         empty('还没有歌曲，添加第一首开始练习。', '选择文件', choose);
       } else {
@@ -183,13 +190,15 @@
   async function listSongs() {
     const version = ++listVersion;
     try {
-      const [{projects}, {items}] = await Promise.all([api('/api/library'), api('/api/catalog/overview')]);
+      const {items} = await api('/api/catalog/overview');
+      // Older services did not return playback state with the overview.
+      const {projects} = items.some(item => item.playable === undefined) ? await api('/api/library') : {projects:[]};
       if (version !== listVersion) return;
       const available = new Map(projects.map(song => [song.projectId, song]));
       songs = items.map(item => {
         const played = Number(stored('studio/played-at/' + item.projectId));
         const project = available.get(item.projectId);
-        const playable = Boolean(project) || (item.missingAudio.length > 0 && item.missingAudio.length < 3);
+        const playable = item.playable ?? (Boolean(project) || (item.missingAudio.length > 0 && item.missingAudio.length < 3));
         return {...item, ...project, playable, at: resume(item), played: valid(played) ? played : 0};
       }).sort((a, b) => a.title.localeCompare(b.title, 'zh-CN'));
       const last = songs.find(song => song.projectId === stored('studio/last-song'));
@@ -213,7 +222,7 @@
 
   async function manage(project) {
     currentSong = project;
-    songResult.textContent = '';
+    songResult.textContent = readOnly ? '只读曲库，可下载分轨和备份。' : '';
     byId('song-info').textContent = [size(project.bytes), '#' + project.projectId.slice(0, 12)].join(' · ');
     rename.value = project.title;
     trashConfirm.hidden = true;
@@ -248,7 +257,7 @@
   }
 
   async function change(project, patch) {
-    if (updating) return;
+    if (updating || readOnly !== false) return;
     updating = true;
     result.textContent = songResult.textContent = '';
     const id = project.projectId;
@@ -301,10 +310,12 @@
   };
 
   function updateSubmit() {
-    pick.disabled = !diagnostics;
+    pick.disabled = fileInput.disabled = !canSelect();
     const label = matchMedia('(pointer: coarse)').matches ? '添加歌曲' : '把歌曲拖到这里';
-    byId('pick-label').textContent = selected?.name || (diagnostics?.ready === false ? '选择原文件，查找已有歌曲' : label);
-    submit.disabled = busy || !selected || !diagnostics;
+    byId('pick-label').textContent = readOnly ? '只读曲库，无法导入或匹配' :
+      selected?.name || (diagnostics?.ready === false ? '选择原文件，查找已有歌曲' : label);
+    byId('pick-action').hidden = byId('pick-help').hidden = readOnly;
+    submit.disabled = !canSelect() || !selected;
     submit.hidden = busy || !selected;
     submit.textContent = !diagnostics ? '等待本机检查' : !diagnostics.ready ? '匹配已导入歌曲' :
       phase === 'failed' || phase === 'cancelled' ? '重新分析' : '开始分析';
@@ -316,6 +327,9 @@
     const checks = byId('engine-checks');
     const hint = byId('engine-hint');
     diagnostics = null;
+    const writes = [byId('open-demo'), rename, byId('rename-form').querySelector('button'),
+      byId('trash-song'), byId('trash-accept')];
+    if (readOnly === undefined) for (const control of writes) control.disabled = true;
     retry.disabled = true;
     panel.removeAttribute('data-ready');
     state.textContent = '正在检查本机环境…';
@@ -324,13 +338,19 @@
     updateSubmit();
     try {
       diagnostics = await api('/api/diagnostics');
-      const {ready, checks: rows} = diagnostics;
+      const {ready, checks: rows, capabilities} = diagnostics;
+      // No engine still permits matching a local WAV. Read-only storage
+      // cannot stage the upload needed by either path.
+      readOnly = capabilities?.edit === false;
+      if (readOnly) selected = null;
       panel.dataset.ready = String(ready);
-      state.textContent = ready ? '本机分析已就绪' : '本机分析未就绪 · 查看配置缺项';
+      state.textContent = readOnly ? '只读曲库 · 可练已有歌曲' : ready ? '本机分析已就绪' : '本机分析未就绪 · 查看配置缺项';
       const missing = rows.filter(check => check.required && !check.ok).map(check => check.label);
       hint.textContent = (missing.length ? '需检查 ' + missing.length + ' 项。' : '') +
         '可直接练示范曲和基本功，或选择原文件匹配已导入的歌曲。分析新歌需先配齐上方列出的组件。';
-      hint.hidden = ready;
+      if (readOnly) hint.textContent = (capabilities.reasons?.edit || '当前曲库只读。') +
+        '请在曲库中直接打开已有歌曲。导入、匹配原文件和新建示范曲需要可写目录。';
+      hint.hidden = ready && !readOnly;
       for (const check of rows) {
         const li = document.createElement('li');
         const label = document.createElement('strong');
@@ -341,14 +361,21 @@
       }
     } catch {
       diagnostics = null;
+      // Analysis diagnostics may be down while the catalog remains writable.
+      try {
+        const {capabilities} = await api('/api/capabilities?scope=storage');
+        readOnly = capabilities?.edit === false;
+      } catch { readOnly = undefined; }
       panel.dataset.ready = 'false';
       state.textContent = '检查失败，请展开重试';
-      hint.textContent = '请确认本机服务已启动，重新检查后再导入。';
+      hint.textContent = readOnly ? '曲库只读，请直接打开已有歌曲。' : '请确认本机服务已启动，重新检查后再导入。';
       hint.hidden = false;
     } finally {
       retry.disabled = false;
+      for (const control of writes) control.disabled = readOnly !== false;
+      byId('nav-import')?.setAttribute('aria-disabled', String(readOnly || !diagnostics));
       updateSubmit();
-      if (libraryLoaded && !songs.length) render();
+      if (libraryLoaded) render();
     }
   }
 
@@ -374,14 +401,14 @@
   }
 
   function reveal() {
-    const target = busy ? cancel : diagnostics ? pick : byId('diagnostics').querySelector('summary');
+    const target = busy ? cancel : canSelect() ? pick : byId('diagnostics').querySelector('summary');
     byId('import').scrollIntoView({block: 'nearest'});
     if (!target.disabled) target.focus();
   }
 
   function choose() {
     reveal();
-    if (!busy && diagnostics) fileInput.click();
+    if (canSelect()) fileInput.click();
     else if (!diagnostics) byId('diagnostics').querySelector('summary').focus();
   }
 
@@ -393,10 +420,10 @@
     form.dataset.phase = phase || 'idle';
     form.classList.toggle('has-file', Boolean(selected));
     progress.hidden = !busy;
-    pick.hidden = fileInput.disabled = busy;
+    pick.hidden = busy;
     dismiss.hidden = !['done', 'failed', 'cancelled'].includes(phase);
     cancel.hidden = !busy || !activeId;
-    cancel.disabled = cancelling;
+    cancel.disabled = cancelling || ['committing','cancelling'].includes(job?.state);
     cancel.textContent = cancelling ? '正在取消…' : '取消本次分析';
     updateSubmit();
 
@@ -414,8 +441,10 @@
         if (i === index) step.setAttribute('aria-current', 'step');
         else step.removeAttribute('aria-current');
       });
+      const progress = {queued:'正在等待分析引擎',validating:'正在校验音轨和谱面',committing:'正在提交曲目',
+        cancelling:'正在取消本次任务'}[job.state] || phases[phase];
       const message = job.id && existingJobId === job.id
-        ? '已有任务，完成后请重新选择文件。' + phases[phase] : phases[phase];
+        ? '已有任务，完成后请重新选择文件。' + progress : progress;
       if (status.textContent !== message) status.textContent = message;
     } else if (phase === 'done') {
       if (job.matches?.length) {
@@ -447,7 +476,7 @@
   }
 
   function select(files) {
-    if (busy || !diagnostics || !files?.length) return;
+    if (!canSelect() || !files?.length) return;
     acknowledge();
     jobVersion++;
     clearTimeout(pollTimer);
@@ -495,7 +524,7 @@
 
   form.addEventListener('submit', async event => {
     event.preventDefault();
-    if (busy || !selected || !diagnostics) return;
+    if (!canSelect() || !selected) return;
     clearTimeout(pollTimer);
     const version = ++jobVersion;
     const id = crypto.randomUUID();
@@ -549,6 +578,7 @@
   });
   retry.addEventListener('click', checkEngine);
   byId('open-demo').addEventListener('click', async event => {
+    if (readOnly !== false) return;
     const button = event.currentTarget;
     button.disabled = true;
     byId('demo-error').textContent = '';
@@ -560,7 +590,7 @@
       const feedback = document.activeElement === action ? result : byId('demo-error');
       feedback.textContent = message;
       feedback.scrollIntoView({block: 'nearest'});
-    } finally { button.disabled = false; }
+    } finally { button.disabled = readOnly !== false; }
   });
   search.addEventListener('input', render);
   reconnect.addEventListener('click', poll);
@@ -579,7 +609,7 @@
     if (event.dataTransfer?.types.includes('Files')) event.preventDefault();
   });
   form.addEventListener('dragover', event => {
-    if (busy || !diagnostics || !event.dataTransfer?.types.includes('Files')) return;
+    if (!canSelect() || !event.dataTransfer?.types.includes('Files')) return;
     event.preventDefault();
     event.dataTransfer.dropEffect = 'copy';
     form.classList.add('dragging');

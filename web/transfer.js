@@ -3,11 +3,12 @@
 (() => {
   const $ = id => document.getElementById(id);
   const chosen = new URLSearchParams(location.search).get('song');
-  const practiceKey = song => 'local-drum-practice/v1/' + song;
-  const stemKey = 'local-drum-practice/stem-style';
+  const practiceKey = ProgressKeys.song;
+  const stemKey = ProgressKeys.stems;
   let projects = [];
   let historyPlan;
   let backupFile, preview, external, busy = false;
+  let canRestore = false;
   function shown() {
     const practice = external?.practice ?? preview?.practice;
     const phrases = practice?.phrases ?? preview?.practice?.phrases;
@@ -34,9 +35,9 @@
   function update() {
     $('save').disabled = busy || !$('song').value || !historyPlan ||
       +$('history-count').value > historyPlan.maxRecent;
-    $('confirm').disabled = busy || !preview || preview.free < preview.required ||
+    $('confirm').disabled = !canRestore || busy || !preview || preview.free < preview.required ||
       (!preview.media && !$('match').value) || ($('legacy').files.length && !external);
-    $('legacy').disabled = busy;
+    $('legacy').disabled = busy || !canRestore;
     $('remove').disabled = busy;
     $('cancel').disabled = busy;
     $('file').disabled = busy;
@@ -69,6 +70,7 @@
         headers: {'Content-Type': binary ? 'application/octet-stream' : 'application/json'},
       } : {});
     } catch { throw new Error('无法连接本地服务，请确认已启动。'); }
+    if (response.status === 404 && url.startsWith('/api/capabilities')) return {};
     const result = await response.json();
     if (!response.ok) throw new Error(result.error || '读取数据失败。');
     return result;
@@ -202,7 +204,8 @@
     const p = preview;
     $('title').textContent = p.title + (p.favorite ? ' ★' : '');
     $('summary').textContent = [p.media ? '含原曲、鼓轨和伴奏' : '轻量练习资料，不含音轨', clock(p.duration),
-      p.demo ? '合成示范' : '', '备份格式 v' + p.version, '已通过校验'].filter(Boolean).join(' · ');
+      p.demo ? '合成示范' : '', '备份格式 v' + p.version, '已通过校验',
+      '新副本不含草稿、复核单与参考谱，请重新检查并绑定参考资料。'].filter(Boolean).join(' · ');
     $('stats').replaceChildren();
     for (const [label, value] of Object.entries({
       当前修订: 'r' + p.revision, 历史修订: p.history, 歌词: p.lyrics, 笔记: p.notes,
@@ -244,7 +247,8 @@
     }
     reset();
     work('正在逐项校验，请保持页面打开…', async () => {
-      if (file.size > 3073 * 1024 ** 2) throw new Error('备份超过 3 GiB 限制。');
+      const issue = ScoreLimits.fileIssue(file.size);
+      if (issue) throw new Error(issue);
       await library();
       const result = await request('/api/transfer/inspect', file);
       backupFile = file;
@@ -276,6 +280,7 @@
   }
 
   function restore() {
+    if (!canRestore || $('confirm').disabled) return;
     work('正在重新核对文件并写入独立副本…', async () => {
       const params = new URLSearchParams({token: preview.token, match: $('match').value});
       const result = await request('/api/transfer/restore?' + params, backupFile);
@@ -329,6 +334,24 @@
   $('match').onchange = update;
   $('cancel').onclick = $('again').onclick = () => { reset(); $('file').focus(); };
   tab(Boolean(chosen));
+  // Older services omit capabilities. Keep backup downloads and inspection
+  // available even when the current library cannot accept a new copy.
+  async function checkStorage() {
+    const message = document.createElement('p');
+    message.setAttribute('role', 'status');
+    $('restore').prepend(message);
+    try {
+      const {capabilities} = await request('/api/capabilities?scope=storage');
+      canRestore = capabilities?.restore !== false;
+      if (!canRestore) message.textContent = (capabilities.reasons?.restore || capabilities.reasons?.edit || '曲库只读。') +
+        '可查看备份内容。恢复副本和附加旧版进度需要可写目录。';
+      else message.remove();
+    } catch {
+      message.textContent = '无法确认曲库写入权限，可预览备份。请刷新后再恢复。';
+    }
+    update();
+  }
+  void checkStorage();
   // Loading the selector must never swallow a file dropped on the restore page.
   // inspect() loads a fresh list before checking the archive.
   if (chosen) {
