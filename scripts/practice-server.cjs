@@ -19,19 +19,23 @@ const program = path.resolve(__dirname,'..');
 const host = require('./desktop-host.cjs').desktopHost(program,process.argv.slice(4));
 const root = host.home;
 const sampleId = '9ed241644c86c0422f8e308051b17894ec3f42d9e7e234b43e167f88fe46ca85';
-const portable = process.argv[2] === '--portable';
+// The Flutter runner owns this instance. Its ephemeral listener serves only
+// the local API. The per-launch key is sent through the child's stdout pipe.
+const desktop = process.argv[2] === '--flutter';
+const desktopKey = desktop ? require('node:crypto').randomBytes(32).toString('base64url') : null;
+const portable = desktop || process.argv[2] === '--portable';
 // An inherited test override must never redirect edits or disable backups in the portable app.
 if (portable) delete process.env.DRUM_PRACTICE_EDIT_DIR;
 const explicitProject = !portable && process.argv[2];
 const defaultProjectId = explicitProject || sampleId;
 // Keep browser progress separate from the development server.
-const port = Number(process.argv[3] || (portable ? 8793 : 8791));
-if (!projectIdPattern.test(defaultProjectId) || !Number.isInteger(port) || port < 1024 || port > 65535) {
+const port = desktop ? 0 : Number(process.argv[3] || (portable ? 8793 : 8791));
+if (!projectIdPattern.test(defaultProjectId) || !Number.isInteger(port) || (!desktop && port < 1024) || port > 65535) {
   throw new Error('请输入有效的项目 SHA-256 和本机端口。');
 }
 
 const webDir = path.join(program, 'web');
-const importer = createImporter(root, sampleId, port);
+const importer = createImporter(root, sampleId, desktop ? 'desktop' : port);
 const reanalysis = createReanalysis(root, importer);
 const catalog = createCatalog(root, {sampleId, busy: async id => {
   if (reanalysis.busy(id)) return true;
@@ -43,7 +47,7 @@ const customEditDir = process.env.DRUM_PRACTICE_EDIT_DIR;
 if (customEditDir && !path.isAbsolute(customEditDir)) {
   throw new Error('DRUM_PRACTICE_EDIT_DIR 必须是绝对路径。');
 }
-const expectedHost = `127.0.0.1:${port}`;
+let expectedHost = `127.0.0.1:${port}`;
 
 function getProject(projectId) {
   const projectDir = path.join(root, 'data', projectId);
@@ -188,6 +192,11 @@ async function handleRequest(req, res) {
   const [url, search] = (req.url || '/').split('?', 2);
   const query = new URLSearchParams(search);
   const privateRoute = url.startsWith('/api/') || url.startsWith('/audio/');
+  if (desktop && (req.headers['x-beatroom-instance'] !== desktopKey ||
+      !url.startsWith('/api/') || url === '/api/export/pdf')) {
+    req.resume();
+    return sendJson(res, 403, {error:'仅允许当前桌面应用访问。'});
+  }
   if (req.headers.host !== expectedHost || (privateRoute && !localRequest(req))) {
     req.resume();
     return sendJson(res, 403, {error: '请从本机练习页发起请求。'});
@@ -431,6 +440,14 @@ server.on('error', error => {
 });
 
 server.listen(port, '127.0.0.1', () => {
+  if (desktop) {
+    const {port: bound} = server.address();
+    expectedHost = '127.0.0.1:' + bound;
+    process.stdout.write(JSON.stringify({port:bound, storage:host.storageId, key:desktopKey}) + '\n');
+    process.stdin.once('end', () => server.close());
+    process.stdin.resume();
+    return;
+  }
   const home = `http://${expectedHost}/`;
   console.log('本地动态鼓谱：' + home);
   if (!portable || process.platform !== 'win32' || process.env.BEATROOM_NO_OPEN === '1') return;

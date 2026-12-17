@@ -1,5 +1,7 @@
 # Beatroom
 
+**Windows 桌面开发预览**　此分支提供 [Flutter 客户端的构建与试用说明](platforms/flutter/README.md)。直接运行 `Beatroom.exe`，在独立窗口练习、校谱、导出。下方公开下载对应已发布的 Web 便携版，尚未包含 Flutter 客户端。
+
 **第 4 小节末敲两下军鼓，第 5 小节第一拍让底鼓和吊镲一起落下。**
 
 [下载 Windows x64 便携版 v0.8.0](https://github.com/njueeRay/beatroom/releases/tag/v0.8.0)　·　[安装与升级](docs/download.md)　·　[English](docs/english.md)　·　[Apache-2.0](LICENSE)　·　[参与项目](CONTRIBUTING.md)

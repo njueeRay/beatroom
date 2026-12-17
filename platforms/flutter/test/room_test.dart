@@ -1,0 +1,180 @@
+import 'dart:io';
+import 'package:flutter_test/flutter_test.dart';
+import '../lib/room.dart';
+import '../lib/audio.dart';
+import '../lib/service.dart';
+
+class _Deck implements DeckAudio {
+  double position = 0, rate = 1;
+  bool playing = false;
+  double? start, end;
+  void open(String path) {}
+  void pause() {
+    playing = false;
+  }
+
+  void play() {
+    playing = true;
+  }
+
+  void setLoop(double? a, double? b, {bool leadIn = false}) {
+    start = a;
+    end = b;
+    if (a != null && (position < a || position >= b!)) position = a;
+  }
+
+  void setRate(double value) {
+    rate = value;
+  }
+
+  void seek(double value) {
+    position = value;
+  }
+
+  void dispose() {}
+}
+
+class _TestApi extends LocalService {
+  _TestApi(Directory dir) : super(dir, dir);
+  @override
+  Future<Data> project(String id) async => <String, dynamic>{
+    'projectId': id,
+    'durationSeconds': 6.0,
+    'tracks': {'original': true, 'backing': true},
+    'timeline': {'bars': bars(2)},
+  };
+}
+
+List<Data> bars(double t) => [
+  {
+    'number': 1,
+    'start': 0,
+    'end': t,
+    'beats': [0, 1],
+  },
+  {
+    'number': 2,
+    'start': t,
+    'end': 4,
+    'beats': [t, 3],
+  },
+  {
+    'number': 3,
+    'start': 4,
+    'end': 6,
+    'beats': [4, 5],
+  },
+];
+
+void main() {
+  late Directory dir;
+  late Room room;
+  late _Deck deck;
+  setUp(() {
+    dir = Directory.systemTemp.createTempSync('room-test-');
+    deck = _Deck();
+    room = Room(_TestApi(dir), deck);
+  });
+  tearDown(() async {
+    await room.close();
+    dir.deleteSync(recursive: true);
+  });
+  test(
+    'saved bar loops track calibration, exact bookmarks stay on the recording',
+    () async {
+      await room.open('song');
+      room.setLoop(2, 4, byBar: true);
+      room.bookmarks.add({'start': 2.0, 'end': 4.0, 'name': 'beat'});
+      room.setDraft({'bars': bars(2.08)});
+      expect([room.number, deck.start, deck.end], [2, 2.08, 4]);
+      expect(room.bookmarks.single['start'], 2);
+      room.setDraft(null);
+      expect([deck.start, deck.end], [2, 4]);
+      room.setLoop(2, 4);
+      room.setDraft({'bars': bars(2.08)});
+      expect([deck.start, deck.end], [2, 4]);
+    },
+  );
+  test(
+    'pause and reopen preserves loop, position, speed, track and bookmarks',
+    () async {
+      await room.open('song');
+      room.setLoop(2, 4, byBar: true);
+      room.setSpeed(.75);
+      room.selectTrack('backing');
+      room.bookmarks.add({'name': 'saved', 'start': 2.5, 'end': null});
+      room.toggle();
+      deck.position = 3.13;
+      room.pause();
+      final p = ProgressStore(dir)..load();
+      expect(p.readOnly, false);
+      expect(p.state['last'], 'song');
+      await room.open('song', progress: p.getFor('song'));
+      expect(
+        [
+          deck.position,
+          deck.rate,
+          room.track,
+          room.loop,
+          room.barLoop,
+          room.playing,
+        ],
+        [3.13, .75, 'backing', true, true, false],
+      );
+      expect(room.bookmarks.single['start'], 2.5);
+      room.seek(4);
+      expect(room.loop, false);
+      expect(deck.start, null);
+    },
+  );
+  test(
+    'early attacks shift the audio window only, never anchor timestamps',
+    () async {
+      await room.open('song');
+      room.earlyAttack = true;
+      room.setLoop(2, 4, byBar: true);
+      room.seek(2);
+      expect([deck.start, deck.end, deck.position], [1.96, 3.96, 1.96]);
+      expect([room.number, room.position, room.start, room.end], [2, 2, 2, 4]);
+      room.setLoop(2, 4);
+      expect([deck.start, deck.end], [2, 4]);
+      room.setLoop(0, 2, byBar: true);
+      expect([deck.start, deck.end], [0, 2]);
+    },
+  );
+  test(
+    'final measure loop follows a merged tail without moving time bookmarks',
+    () async {
+      await room.open('song');
+      room.bookmarks.add({'name': 'note', 'start': 4.25, 'end': null});
+      room.setLoop(4, 6, byBar: true);
+      room.setDraft({
+        'bars': [
+          bars(2).first,
+          {
+            'number': 2,
+            'start': 2,
+            'end': 6,
+            'beats': [2, 3, 4, 5],
+          },
+        ],
+      });
+      expect([deck.start, deck.end], [2, 6]);
+      expect(room.bookmarks.single['start'], 4.25);
+      room.setDraft(null);
+      expect([deck.start, deck.end], [2, 6]);
+    },
+  );
+  test('damaged progress is retained, song still opens', () async {
+    final file = room.store.file;
+    for (final src in ['{', '{"last":"song","song":{"speed":true}}']) {
+      file.writeAsStringSync(src);
+      room.store.load();
+      await room.open('song');
+      expect(room.store.readOnly, true);
+      expect(room.issue, isNotNull);
+      room.setSpeed(.75);
+      expect(file.readAsStringSync(), src);
+    }
+  });
+}

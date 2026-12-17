@@ -1,0 +1,327 @@
+import 'dart:math' as math;
+import 'dart:ui' as ui;
+import 'package:flutter/material.dart';
+import 'score_model.dart';
+
+const scoreInk = Color(0xFF20242A);
+const scoreAccent = Color(0xFFF45420);
+const scoreMuted = Color(0xFF707883);
+
+/// Staff metrics in logical engraving units. Reflow changes the space between
+/// beat anchors, never the aspect ratio of the ink, stems or hand labels.
+class StaffGeometry {
+  const StaffGeometry(this.measure, this.width, this.signature);
+  final Measure measure;
+  final double width;
+  final bool signature;
+  static const height = 132.0;
+  double get lead => signature ? 43.0 : 6.0;
+  double get beat => (width - lead - 9) / measure.pulses.length;
+  double x(int slot) =>
+      lead + (slot ~/ 4) * beat + 7 + (slot % 4) * (beat - 4) / 4;
+  double cursor(double time) {
+    final v = measure.pulseAt(time);
+    final i = v.floor();
+    final f = v - i;
+    return math.min(width - 1, lead + i * beat + 7 + f * beat);
+  }
+
+  double seek(double x) {
+    final index = ((x - lead) / beat)
+        .floor()
+        .clamp(0, measure.pulses.length - 1)
+        .toInt();
+    return measure.pulses[index];
+  }
+}
+
+class StaffPainter extends CustomPainter {
+  StaffPainter(
+    this.measure,
+    this.hands,
+    this.scale,
+    this.signature,
+    this.split,
+  );
+  final Measure measure;
+  final Map<Strike, String> hands;
+  final double scale;
+  final bool signature, split;
+
+  @override
+  bool shouldRepaint(StaffPainter old) =>
+      old.measure != measure ||
+      old.scale != scale ||
+      old.signature != signature ||
+      old.split != split ||
+      old.hands != hands;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.width <= 0 || size.height <= 0) return;
+    final ratio = math.min(
+      scale,
+      math.min(
+        size.width / measure.minimumWidth,
+        size.height / StaffGeometry.height,
+      ),
+    );
+    final geometry = StaffGeometry(measure, size.width / ratio, signature);
+    canvas.save();
+    canvas.translate(0, (size.height - StaffGeometry.height * ratio) / 2);
+    canvas.scale(ratio);
+    _Engraver(canvas, geometry, hands).draw(split);
+    canvas.restore();
+  }
+}
+
+class _Engraver {
+  _Engraver(this.canvas, this.g, this.hands);
+  final Canvas canvas;
+  final StaffGeometry g;
+  final Map<Strike, String> hands;
+  final black = Paint()..color = scoreInk;
+  final pen = Paint()
+    ..color = scoreInk
+    ..style = PaintingStyle.stroke;
+  static const y = {
+    'cymbal': 38.0,
+    'hihat': 44.5,
+    'tom': 53.5,
+    'snare': 62.5,
+    'kick': 80.5,
+  };
+  void line(double x1, double y1, double x2, double y2, double thickness) {
+    canvas.drawLine(
+      Offset(x1, y1),
+      Offset(x2, y2),
+      pen..strokeWidth = thickness,
+    );
+  }
+
+  void text(
+    String value,
+    double x,
+    double baseline, {
+    double size = 10,
+    bool serif = false,
+  }) {
+    final label = TextPainter(
+      text: TextSpan(
+        text: value,
+        style: TextStyle(
+          color: scoreInk,
+          fontWeight: FontWeight.w700,
+          height: 1.0,
+          fontSize: size,
+          fontFamily: serif ? 'Times New Roman' : 'Microsoft YaHei UI',
+        ),
+      ),
+      textDirection: ui.TextDirection.ltr,
+      maxLines: 1,
+    )..layout();
+    label.paint(
+      canvas,
+      Offset(x - label.width / 2, baseline - label.height / 2),
+    );
+    label.dispose();
+  }
+
+  void draw(bool split) {
+    final bar = g.measure;
+    final thin = Paint()
+      ..color = const Color(0xFF677078)
+      ..strokeWidth = .85;
+    for (int i = 0; i < 5; i++) {
+      canvas.drawLine(
+        Offset(0, 49.0 + i * 9),
+        Offset(g.width, 49.0 + i * 9),
+        thin,
+      );
+    }
+    line(g.width - .6, 48.5, g.width - .6, 85.5, 1.2);
+    if (g.signature) {
+      line(.6, 48.5, .6, 85.5, 1.2);
+      line(10, 58, 10, 76, 3.25);
+      line(16, 58, 16, 76, 3.25);
+      final meter = bar.meter.split('/');
+      text(meter.first, 31, 57.5, size: 19, serif: true);
+      text(meter.last, 31, 75.5, size: 19, serif: true);
+    }
+    final active = <bool>{
+      for (final s in bar.slots)
+        for (final hit in s) isMetal(hit.drum),
+    };
+    if (active.isEmpty) {
+      canvas.drawRect(
+        Rect.fromLTWH((g.width + g.lead) / 2 - 6, 58, 12, 4.5),
+        black,
+      );
+      return;
+    }
+    for (int i = 0; i < bar.pulses.length; i++) {
+      if (split) {
+        for (final metal in active) {
+          _voice(
+            beatNotes(bar, i, metal),
+            !metal,
+            active.length == 1
+                ? 67
+                : metal
+                ? 32
+                : 75,
+          );
+        }
+      } else {
+        _voice(beatNotes(bar, i, null), false, 67);
+      }
+    }
+    if (hands.isEmpty) return;
+    for (int slot = 0; slot < bar.slots.length; slot++) {
+      final cell = bar.slots[slot];
+      for (final metal in [true, false]) {
+        final labels = <String>[];
+        for (final drum in kitLabels.keys) {
+          if (isMetal(drum) != metal) continue;
+          for (final hit in cell) {
+            final hand = hands[hit];
+            if (hit.drum == drum && hand != null) labels.add(hand);
+          }
+        }
+        if (labels.isEmpty) continue;
+        final value = labels.length > 2 ? labels.first + '+' : labels.join();
+        text(
+          value,
+          g.x(slot),
+          metal ? 8 : 122,
+          size: labels.length == 1 ? 10 : 8.5,
+        );
+      }
+    }
+  }
+
+  void _voice(List<VoiceNote> notes, bool down, double restY) {
+    for (int i = 0; i < notes.length;) {
+      final first = notes[i];
+      if (first.drums.isEmpty) {
+        _rest(g.x(first.slot), restY, first.length);
+        i++;
+        continue;
+      }
+      int end = i + 1;
+      while (end < notes.length && notes[end].drums.isNotEmpty) {
+        end++;
+      }
+      final run = notes.sublist(i, end);
+      final allY = run.expand((n) => n.drums).map((id) => y[id]!);
+      final tip = down
+          ? allY.reduce(math.max) + 25
+          : math.min(32.0, allY.reduce(math.min) - 21);
+      final stemOffset = down ? -4.0 : 4.0;
+      final extra = tip + (down ? -5 : 5);
+      for (int j = 0; j < run.length; j++) {
+        final n = run[j];
+        final x = g.x(n.slot), stem = x + stemOffset;
+        final ys = n.drums.map((id) => y[id]!);
+        final root = down ? ys.reduce(math.min) : ys.reduce(math.max);
+        line(stem, root, stem, tip, 1.35);
+        for (final id in n.drums) {
+          _head(
+            x + (id == 'cymbal' && n.drums.contains('hihat') ? 8.4 : 0),
+            id,
+          );
+        }
+        if (run.length == 1) {
+          if (n.length <= 2) _flag(stem, tip, down);
+          if (n.length == 1) _flag(stem, extra, down);
+        } else if (n.length == 1) {
+          final next = j + 1 < run.length ? run[j + 1] : null;
+          if (next != null && next.length == 1) {
+            line(
+              stem - .55,
+              extra,
+              g.x(next.slot) + stemOffset + .55,
+              extra,
+              3,
+            );
+          } else if (j == 0 || run[j - 1].length != 1) {
+            line(stem, extra, stem + (next == null ? -6 : 6), extra, 3);
+          }
+        }
+      }
+      if (run.length > 1)
+        line(
+          g.x(first.slot) + stemOffset - .6,
+          tip,
+          g.x(run.last.slot) + stemOffset + .6,
+          tip,
+          3.35,
+        );
+      i = end;
+    }
+  }
+
+  void _head(double x, String id) {
+    final cy = y[id]!;
+    if (isMetal(id)) {
+      if (id == 'cymbal') line(x - 7, 40, x + 7, 40, 1);
+      line(x - 3.8, cy - 3.8, x + 3.8, cy + 3.8, 1.65);
+      line(x - 3.8, cy + 3.8, x + 3.8, cy - 3.8, 1.65);
+    } else {
+      canvas.save();
+      canvas.translate(x, cy);
+      canvas.rotate(-.31);
+      canvas.drawOval(const Rect.fromLTWH(-4.75, -3.35, 9.5, 6.7), black);
+      canvas.restore();
+    }
+  }
+
+  void _flag(double x, double y, bool down) {
+    canvas.save();
+    canvas.translate(x, y);
+    if (down) canvas.scale(1, -1);
+    canvas.drawPath(
+      Path()
+        ..moveTo(-.6, 0)
+        ..lineTo(.6, 0)
+        ..cubicTo(1, 4, 9, 6, 5.6, 13)
+        ..cubicTo(6, 6, 1, 6, -.6, 4)
+        ..close(),
+      black,
+    );
+    canvas.restore();
+  }
+
+  void _rest(double x, double y, int length) {
+    canvas.save();
+    canvas.translate(x, y);
+    if (length == 4) {
+      canvas.drawPath(
+        Path()
+          ..moveTo(-3, -10)
+          ..lineTo(3, -3)
+          ..lineTo(.1, .8)
+          ..lineTo(4, 6)
+          ..quadraticBezierTo(-3, 4, -.5, 10)
+          ..quadraticBezierTo(-8, 3, .8, 3)
+          ..lineTo(-3, .1)
+          ..lineTo(.4, -4)
+          ..close(),
+        black,
+      );
+    } else {
+      for (int i = 0; i < (length == 1 ? 2 : 1); i++) {
+        final at = 5.0 * i;
+        canvas.drawCircle(Offset(-2 - at * .3, at - 3), 1.85, black);
+        canvas.drawPath(
+          Path()
+            ..moveTo(-3 - at * .3, at - 2)
+            ..quadraticBezierTo(1 - at * .3, at, 3 - at * .3, at - 4)
+            ..lineTo(-.4 - at * .3, at + 6),
+          pen..strokeWidth = 1.1,
+        );
+      }
+    }
+    canvas.restore();
+  }
+}

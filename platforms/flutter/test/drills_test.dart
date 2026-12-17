@@ -1,0 +1,132 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+import 'package:beatroom/drills.dart';
+import 'package:beatroom/drill_sound.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  late List<Map<String, dynamic>> catalogue;
+  setUpAll(() async {
+    final raw = await rootBundle.loadString('assets/drills.json');
+    catalogue = (jsonDecode(raw)['exercises'] as List)
+        .cast<Map<String, dynamic>>();
+  });
+
+  test(
+    'all 63 exercises produce PCM with one lead-in measure and a non-silent loop',
+    () {
+      expect(catalogue.length, 63);
+      expect(catalogue.map((e) => e['id']).toSet().length, 63);
+      for (final exercise in catalogue) {
+        final clip = synthesizeDrill(exercise, 120, true, true, false, {});
+        final wav = ByteData.sublistView(clip.bytes);
+        expect(ascii.decode(clip.bytes.sublist(0, 4)), 'RIFF');
+        expect(ascii.decode(clip.bytes.sublist(8, 16)), 'WAVEfmt ');
+        expect(wav.getUint32(4, Endian.little), clip.bytes.length - 8);
+        expect(wav.getUint16(20, Endian.little), 1);
+        expect(wav.getUint16(22, Endian.little), 1);
+        final rate = wav.getUint32(24, Endian.little);
+        expect(wav.getUint16(34, Endian.little), 16);
+        expect(wav.getUint32(40, Endian.little), clip.bytes.length - 44);
+        final beats = exercise['beats'] ?? 4;
+        expect(clip.lead, .5 * beats);
+        expect(clip.end - clip.lead, .5 * beats * exercise['bars']);
+        expect((clip.end * rate).round() * 2 + 44, clip.bytes.length);
+        expect(clip.step, closeTo(.5 / exercise['subdivisions'], 1e-7));
+        final boundary = 44 + (clip.lead * rate).round() * 2;
+        expect(
+          clip.bytes.skip(44).take(boundary - 44).any((v) => v != 0),
+          isTrue,
+        );
+        expect(
+          clip.bytes.skip(boundary).any((v) => v != 0),
+          isTrue,
+          reason: exercise['id'],
+        );
+      }
+    },
+  );
+
+  test(
+    '6/8 is two large beats, muting all parts leaves optional metronome',
+    () {
+      final lesson = catalogue.singleWhere((e) => e['id'] == 'ballad');
+      final muted = (lesson['drums'] as Map).keys.cast<String>().toSet();
+      final slow = synthesizeDrill(lesson, 60, false, true, false, muted);
+      final quick = synthesizeDrill(lesson, 120, false, true, true, muted);
+      expect(slow.lead, 0);
+      expect(slow.step, closeTo(1 / 3, 1e-6));
+      expect(slow.end, 2);
+      expect(quick.end, 1);
+      expect(slow.bytes.skip(44).every((v) => v == 0), isTrue);
+      expect(quick.bytes.skip(44).any((v) => v != 0), isTrue);
+    },
+  );
+
+  test('first-beat grace has its own attack before the beat, buzz decays', () {
+    final flam = catalogue.singleWhere((e) => e['id'] == 'pas-20');
+    final clip = synthesizeDrill(flam, 80, false, true, false, {});
+    final rate = ByteData.sublistView(clip.bytes).getUint32(24, Endian.little);
+    expect(clip.lead, greaterThan(0));
+    expect(
+      clip.bytes
+          .skip(44)
+          .take((clip.lead * rate).round() * 2)
+          .any((v) => v != 0),
+      isTrue,
+    );
+    final buzz = catalogue.singleWhere((e) => e['id'] == 'pas-4');
+    final withBuzz = synthesizeDrill(buzz, 80, false, false, false, {});
+    final plain = synthesizeDrill(
+      {...buzz, 'technique': null},
+      80,
+      false,
+      false,
+      false,
+      {},
+    );
+    expect(withBuzz.bytes.length, plain.bytes.length);
+    expect(withBuzz.bytes, isNot(orderedEquals(plain.bytes)));
+  });
+
+  testWidgets(
+    'browse, search, select 6/8, adjust tempo, then inspect narrow layout',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1280, 820);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      // Browse only; no DeckAudio or writable scratch is needed.
+      await tester.pumpWidget(
+        MaterialApp(home: DrillsPage(scratch: Directory.current)),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('一拍一下'), findsWidgets);
+      await tester.enterText(find.byType(TextField), '6/8');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('六八拍抒情'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('两大拍'), findsOneWidget);
+      expect(find.text('踩镲'), findsOneWidget);
+      await tester.tap(find.byTooltip('加 1 BPM'));
+      await tester.pumpAndSettle();
+      expect(find.text('71 BPM'), findsOneWidget);
+      await tester.tap(find.widgetWithText(FilterChip, '循环'));
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<FilterChip>(find.widgetWithText(FilterChip, '循环'))
+            .selected,
+        isFalse,
+      );
+      tester.view.physicalSize = const Size(375, 700);
+      await tester.pumpAndSettle();
+      expect(find.text('练习目录'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+}
