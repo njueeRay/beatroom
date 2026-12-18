@@ -12,7 +12,7 @@ Beatroom 是一间开源的本地架子鼓练习室。跟着动态鼓谱听原�
 
 **升级**　先保存草稿，退出旧版并保留原目录。Flutter 便携版请将整份 `Library` 复制到新目录，与 `App` 并列。Web 用户请先[备份整曲并携带进度](docs/transfer.md)，再在桌面版恢复。浏览器进度不会自动迁移。
 
-[试听《夜航》 · 24 秒](docs/media/night-ride.mp3) · [升级与回退](docs/download.md) · [从源码构建](platforms/flutter/README.md)
+[试听《夜航》 · 24 秒](docs/media/night-ride.mp3) · [升级与回退](docs/download.md) · 源码构建见仓库内 `platforms/flutter/README.md`
 
 ## 听清《夜航》第四小节的两下军鼓
 
