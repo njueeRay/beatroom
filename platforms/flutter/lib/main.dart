@@ -52,7 +52,10 @@ class _HomeState extends State<Home> {
     start();
   }
 
+  Completer<void>? opening;
+
   Future<void> start() async {
+    final ready = opening = Completer<void>();
     setState(() {
       busy = '正在打开本机曲库';
       failure = null;
@@ -72,6 +75,8 @@ class _HomeState extends State<Home> {
       device?.dispose();
       await starting?.stop();
     } finally {
+      opening = null;
+      ready.complete();
       if (mounted) setState(() => busy = null);
     }
   }
@@ -161,6 +166,15 @@ class _HomeState extends State<Home> {
 
   Future<AppExitResponse> onClose() async {
     if (exiting) return AppExitResponse.cancel;
+    // The first frame can precede the local service handshake by several
+    // seconds. Honour a close during startup once the child has an owner.
+    final ready = opening;
+    if (ready != null) {
+      exiting = true;
+      await ready.future;
+      if (!mounted) return AppExitResponse.exit;
+      exiting = false;
+    }
     if (drillsRoute?.isCurrent == true) {
       Navigator.of(context).removeRoute(drillsRoute!);
       await WidgetsBinding.instance.endOfFrame;
