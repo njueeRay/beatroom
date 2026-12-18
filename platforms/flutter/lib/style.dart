@@ -12,6 +12,12 @@ const gap = SizedBox(width: 12);
 const rule = Divider(height: 1, thickness: 1, color: line);
 const digits = [FontFeature.tabularFigures()];
 
+const _buttonLabel = TextStyle(
+  fontFamily: 'Segoe UI',
+  fontFamilyFallback: ['Microsoft YaHei UI', 'Microsoft YaHei'],
+  fontWeight: FontWeight.w600,
+);
+
 ThemeData get roomTheme {
   final scheme = ColorScheme.fromSeed(
     seedColor: accent,
@@ -52,9 +58,7 @@ ThemeData get roomTheme {
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 17),
-        textStyle: const TextStyle(
-          fontFamily: 'Segoe UI',
-          fontFamilyFallback: ['Microsoft YaHei UI', 'Microsoft YaHei'],
+        textStyle: _buttonLabel.copyWith(
           fontSize: 15,
           fontWeight: FontWeight.w700,
         ),
@@ -64,7 +68,7 @@ ThemeData get roomTheme {
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(
         foregroundColor: ink,
-        textStyle: const TextStyle(fontWeight: FontWeight.w600),
+        textStyle: _buttonLabel,
       ),
     ),
     focusColor: const Color(0x33b53708),

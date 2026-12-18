@@ -128,6 +128,7 @@ const assets = {
     "media/compare.png",
     "media/drills.png",
     "media/flutter-drills.png",
+    "media/flutter-practice.png",
     "media/mobile.png",
     "media/night-ride.mp3",
     "media/practice.png",
