@@ -12,6 +12,7 @@
 | --- | --- | --- | --- | --- |
 | [彩色标志](../web/mark.svg) | 当前矢量母图 | 64 × 64 | `7af7de9` | 是 |
 | [深墨标志](media/beatroom-mono.svg) · [反白标志](media/beatroom-light.svg) | 当前单色稿 | 64 × 64 | `b7231cf` | 是 |
+| [Flutter 基本功](media/flutter-drills.png) | Flutter 开发版组件渲染，内置基础节奏型 03，无用户曲库 | 1440 × 810 | `86330fa` | Web 文档包 |
 | [军鼓插画](../web/snare.png) | 首页和歌曲页，透明 PNG | 560 × 394 | `5cae949` | 是 |
 | [首次打开](media/welcome.png) · [跨节选段](media/selection.png) · [基本功](media/drills.png) | 开发版 Chrome 截图 | 1440 × 900 | `b7231cf` | 是 |
 | [跟练界面](media/practice.png) | 开发版 Chrome 截图 | 1487 × 1058 | `b7231cf` | 是 |
