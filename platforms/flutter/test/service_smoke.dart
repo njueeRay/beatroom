@@ -283,7 +283,30 @@ Future<void> main(List<String> args) async {
     );
   }
   reserve(home);
-  if (args.length == 4) await File(args[3]).copy('${home.path}/engine.json');
+  final config = File('${home.path}/engine.json');
+  await config.writeAsString('{');
+  await session(app, home, (api) async {
+    check((await api.json('/api/diagnostics'))['ready'] == false, 'bad config');
+    check(
+      (await api.json('/api/library'))['projects'] is List,
+      'offline library',
+    );
+    try {
+      await api.json('/api/reanalysis?song=test', body: {});
+      throw StateError('analysis should be unavailable');
+    } on RoomError catch (error) {
+      check(error.message.contains('engine.json'), 'config explanation');
+    }
+  });
+  check(await config.readAsString() == '{', 'original configuration preserved');
+  if (args.length == 4) {
+    await File(args[3]).copy(config.path);
+  } else {
+    await config.writeAsString('{}');
+  }
+  stdout.writeln(
+    'PASS damaged engine configuration, library access and repair',
+  );
   late final String songId, restoredId;
   late final Data saved;
   late final List<Uint8List> source;

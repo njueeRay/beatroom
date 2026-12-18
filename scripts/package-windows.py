@@ -16,7 +16,7 @@ ARCHIVE_DIGEST = 'QmO29xmykc7sZj1EFhAOdFQp85geduuX02JAnmNeM2Y='
 TOP = {'LICENSE', 'NOTICE', 'README.md', 'CHANGELOG.md', 'SUPPORT.md', 'SECURITY.md',
        'CONTRIBUTING.md', 'CODE_OF_CONDUCT.md'}
 INVENTORY = 'scripts/assets.cjs'
-SOURCE_ONLY = {'scripts/package-windows.py', 'docs/media/cover.png',
+SOURCE_ONLY = {'scripts/package-windows.py', 'scripts/score-quality.py', 'docs/media/cover.png',
                'docs/media/first-play.png', 'docs/media/first-session.png'}
 START = r"""@echo off
 setlocal
@@ -147,7 +147,9 @@ def check_runtime_links(files):
             if parts.scheme or parts.netloc or parts.path in ('', '/'):
                 continue
             path = unquote(parts.path)
-            if path.startswith('/'):
+            if path == '/drill-library.js':
+                target = 'scripts/drill-library.cjs'
+            elif path.startswith('/'):
                 target = 'web/' + path[1:]
             else:
                 target = posixpath.normpath(posixpath.join(posixpath.dirname(name), path))

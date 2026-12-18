@@ -305,6 +305,10 @@ async function handleRequest(req, res) {
     return res.end();
   }
   const filename = home ? 'start.html' : index ? 'index.html' : url.slice(1);
+  // Preserve the original public URL without serving the scripts directory.
+  if (filename === 'drill-library.js') {
+    return sendFile(req, res, path.join(__dirname, 'drill-library.cjs'), 'text/javascript; charset=utf-8');
+  }
   const mime = webTypes[path.extname(filename)];
   if (mime && WEB_FILES.includes(filename)) {
     return sendFile(req, res, path.join(webDir, filename), mime === 'image/png' ? mime : `${mime}; charset=utf-8`);

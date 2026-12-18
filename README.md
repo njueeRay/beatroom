@@ -1,22 +1,23 @@
 # Beatroom
 
-**Windows 桌面开发预览**　此分支提供 Flutter 客户端的构建与试用说明（源码内的 `platforms/flutter/README.md`）。直接运行 `Beatroom.exe`，在独立窗口练习、校谱、导出。下方公开下载对应已发布的 Web 便携版，尚未包含 Flutter 客户端。
+Beatroom 是一间开源的本地架子鼓练习室。跟着动态鼓谱听原鼓，把卡住的两拍放慢循环，再切到去鼓伴奏，自己接回整首歌。
 
-**第 4 小节末敲两下军鼓，第 5 小节第一拍让底鼓和吊镲一起落下。**
+[下载 Flutter 桌面预览 v0.10.0-dev.3](https://github.com/njueeRay/beatroom/releases/tag/v0.10.0-dev.3) · [下载 Web 稳定版 v0.8.0](https://github.com/njueeRay/beatroom/releases/tag/v0.8.0) · [English](docs/english.md) · [Apache-2.0](LICENSE) · [参与项目](CONTRIBUTING.md)
 
-[下载 Windows x64 便携版 v0.8.0](https://github.com/njueeRay/beatroom/releases/tag/v0.8.0)　·　[安装与升级](docs/download.md)　·　[English](docs/english.md)　·　[Apache-2.0](LICENSE)　·　[参与项目](CONTRIBUTING.md)
-
-第一次打开就能用中文界面离线练《夜航》和 63 条基本功。点「试练过门」再按播放，数「四、和、一」。切到「去鼓伴奏」，听自己能不能稳稳接上第一拍。
-
-**下载前先看**　v0.8.0 自带 Node.js，能恢复整曲备份。分析自己的 WAV 或 MP3 还要[另装引擎与模型](docs/analysis.md)。下图来自开发版，截图里的排版和工具可能与下载版不同。
-
-![Beatroom 实际跟练页。第 4 小节最后一拍与第 5 小节第一拍用橙色标出，去鼓伴奏以 75% 速度循环](docs/media/practice.png)
+![Beatroom · 听清卡住的两拍，接回整首歌。《夜航》第 4 小节末拍到第 5 小节首拍的鼓谱与左右手提示](docs/media/social.png)
 
 ## 第一次打开
 
-**Windows x64**　下载 `Beatroom-v0.8.0-windows-x64.zip` 和 `SHA256SUMS.txt`。[核对 SHA-256](docs/download.md) 后完整解压到本机可写的 NTFS 新目录，双击 **Beatroom.cmd**。保留终端窗口，在桌面 Chrome 或 Edge 打开 `http://127.0.0.1:8793/`。启动脚本未签名。
+两个 Windows x64 版本都可以离线练《夜航》和 63 条基本功。下载带版本号的 Windows ZIP 与 `SHA256SUMS.txt`，[核对 SHA-256](docs/download.md) 后完整解压到可写的新目录。分析自己的 WAV 或 MP3 需要[另装引擎和模型](docs/analysis.md)。
 
-**从源码运行**　准备 Node.js 22，检出仓库后在根目录运行以下命令，在本机打开 `http://127.0.0.1:8791/`。
+| 版本 | 启动方式 | 第一次练习 |
+| --- | --- | --- |
+| Flutter 桌面预览 | 双击 `App/Beatroom.exe`，无需浏览器。程序未签名 | 在曲库点「试练示范曲」，打开《夜航》，按空格播放。点第 4 小节跳播，调到 75% |
+| Web 稳定版 | 双击 `Beatroom.cmd`，保留终端，在 Chrome 或 Edge 打开 `http://127.0.0.1:8793/`。启动脚本未签名 | 打开《夜航》，切换「只听鼓」和「去鼓伴奏」 |
+
+**从 Web 换到 Flutter**　先保存校谱草稿，[备份整曲并携带进度](docs/transfer.md)，再在桌面版恢复。预览包的 `Library` 与 `App` 同级，浏览器进度不会自动迁移。保留旧目录，逐首核对音轨、修订和练习位置。
+
+**从源码运行**　桌面版的构建与测试见源码内的 `platforms/flutter/README.md`。Web 开发版需要 Node.js 22，在仓库根目录运行以下命令，再打开 `http://127.0.0.1:8791/`。
 
 ```sh
 node scripts/practice-server.cjs
@@ -25,6 +26,10 @@ node scripts/practice-server.cjs
 [试听《夜航》 · 24 秒](docs/media/night-ride.mp3)。练完先保存修改，再在终端按 Ctrl+C 停止服务。源码版与便携版使用不同端口，各自记录浏览器进度。
 
 ## 先练会「四、和、一」
+
+**第 4 小节末敲两下军鼓，第 5 小节第一拍让底鼓和吊镲一起落下。** 以下步骤与界面截图来自 Web 开发版。其他版本可直接对照上方两拍鼓谱练习。
+
+![Web 开发版跟练页。第 4 小节最后一拍与第 5 小节第一拍用橙色标出，去鼓伴奏以 75% 速度循环](docs/media/practice.png)
 
 1. 在首次打开的首页点「试练过门」。谱面圈出 **11.25 到 12.75 秒**，速度降到 75%（60 BPM）。当前音轨保持不变。
 2. 按底部播放键。数「四、和」敲两下军鼓，数「一」时底鼓和吊镲同时落下，再用踩镲补上后半拍。切到「去鼓伴奏」自己打。点「循环重来」可从第一下军鼓重新进入。
@@ -42,7 +47,7 @@ node scripts/practice-server.cjs
 
 ## 哪些地方适合单独练
 
-从「基本功」按卡点和类别找 63 条练习。搜「手脚不协调」试试只听底鼓，再跟着口数加军鼓。搜「加花 通鼓」找一条过门，先听单鼓，再从预备拍开始。歌曲里进入基本功后，点「回到原曲」继续之前的选段。
+从「基本功」按卡点和类别找练习（当前源码 71 条）。搜「手脚不协调」试试只听底鼓，再跟着口数加军鼓。搜「加花 通鼓」找一条过门，先听单鼓，再从预备拍开始。歌曲里进入基本功后，点「回到原曲」继续之前的选段。
 
 ![基本功页面，同一行对照口数、左右手和脚](docs/media/drills.png)
 
@@ -59,7 +64,7 @@ node scripts/practice-server.cjs
 
 分析上限为每首 300 MiB，本机 CPU 一次处理一首。机器可能漏掉弱音、认错鼓件或拆错小节。可在「校谱」里查看[建议复听与实测误差](docs/benchmark.md)。《夜航》的声音和谱由同一份编排生成，不能用它衡量真实录音转录准确率。练习轮数只反映播放过程，软件没有监听或给你的演奏打分。
 
-## 开发版和下载版有哪些区别
+## Web 开发版和 Web 稳定版有哪些区别
 
 | 功能 | Windows v0.8.0 | 当前开发版 |
 | --- | --- | --- |
@@ -68,7 +73,7 @@ node scripts/practice-server.cjs
 | 把过门接回原歌的四步练习、[参考谱复核](docs/cross-check.md) | 未提供 | 可试用 |
 | 当前谱损坏时从有效历史只读预览并另存 | 请先保全原目录，使用完整备份 | 需要有效历史及完整三轨 |
 
-安装和回退请按[下载说明](docs/download.md)操作。公开下载仅提供 Windows x64。窄屏截图展示浏览器布局，Android 和 macOS 暂无公开安装包。
+Web 版安装和回退请按[下载说明](docs/download.md)操作。公开下载仅提供 Windows x64。窄屏截图展示浏览器布局，Android 和 macOS 暂无公开安装包。
 
 ## 参与和排障
 

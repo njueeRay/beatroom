@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui' show PictureRecorder;
 import 'dart:typed_data';
 import 'package:beatroom/drills.dart';
 import 'package:beatroom/drill_sound.dart';
@@ -16,11 +17,49 @@ void main() {
         .cast<Map<String, dynamic>>();
   });
 
+  test('basic 03 and 08 preserve the eight eighth-note positions', () {
+    for (final id in ['basic-03', 'basic-08']) {
+      final item = catalogue.singleWhere((e) => e['id'] == id);
+      expect(item['subdivisions'], 2);
+      expect(item['bars'], 1);
+      expect(item['drums'], {
+        'hihat': List.generate(8, (i) => i),
+        'snare': id == 'basic-03' ? [2, 6] : [0, 2, 4, 6],
+        'kick': id == 'basic-03' ? [0, 1, 4, 5] : [1, 3, 5, 7],
+      });
+    }
+  });
+
   test(
-    'all 63 exercises produce PCM with one lead-in measure and a non-silent loop',
+    'all drill staff rows render and map each note to the original cell',
     () {
-      expect(catalogue.length, 63);
-      expect(catalogue.map((e) => e['id']).toSet().length, 63);
+      for (final exercise in catalogue) {
+        final int steps =
+            (exercise['beats'] as int? ?? 4) *
+            (exercise['subdivisions'] as int);
+        for (int start = 0; start < exercise['cells'].length; start += steps) {
+          final painter = DrillStaff(exercise, start, steps, start, true, 1.25);
+          final recorder = PictureRecorder();
+          painter.paint(Canvas(recorder), const Size(1120, 180));
+          recorder.endRecording().dispose();
+          for (int i = 0; i < steps; i++) {
+            expect(
+              painter.indexAt(
+                1120,
+                1.25 * (46 + (i + .5) * painter.spacing(1120)),
+              ),
+              start + i,
+            );
+          }
+        }
+      }
+    },
+  );
+  test(
+    'all 71 exercises produce PCM with one lead-in measure and a non-silent loop',
+    () {
+      expect(catalogue.length, 71);
+      expect(catalogue.map((e) => e['id']).toSet().length, 71);
       for (final exercise in catalogue) {
         final clip = synthesizeDrill(exercise, 120, true, true, false, {});
         final wav = ByteData.sublistView(clip.bytes);
@@ -141,6 +180,9 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('加 5 BPM'));
     await tester.pumpAndSettle();
+    await tester.tap(find.text('五线谱'));
+    await tester.pumpAndSettle();
+    expect(jsonDecode(state.readAsStringSync())['staff'], isTrue);
     await tester.tap(find.widgetWithText(FilterChip, '示范鼓声'));
     await tester.pumpAndSettle();
     await tester.pumpWidget(const SizedBox.shrink());
@@ -149,6 +191,15 @@ void main() {
     await open();
     expect(find.text('65 BPM'), findsOneWidget);
     expect(find.text(' · PAS 20'), findsOneWidget);
+    expect(
+      tester
+          .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, '五线谱'))
+          .selected,
+      isTrue,
+    );
+    await tester.tap(find.text('节奏格'));
+    await tester.pumpAndSettle();
+    expect(jsonDecode(state.readAsStringSync())['staff'], isFalse);
     expect(find.text('1 条'), findsOneWidget);
     expect(
       find.descendant(of: find.byType(ListView), matching: find.text(name)),
@@ -192,6 +243,15 @@ void main() {
             .widget<FilterChip>(find.widgetWithText(FilterChip, '循环'))
             .selected,
         isFalse,
+      );
+      await tester.tap(find.text('五线谱'));
+      await tester.pumpAndSettle();
+      expect(find.text('65 BPM'), findsOneWidget);
+      expect(
+        find.byWidgetPredicate(
+          (w) => w is CustomPaint && w.painter is DrillStaff,
+        ),
+        findsOneWidget,
       );
       tester.view.physicalSize = const Size(375, 700);
       await tester.pumpAndSettle();

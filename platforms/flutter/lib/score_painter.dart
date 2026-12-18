@@ -77,11 +77,72 @@ class StaffPainter extends CustomPainter {
   }
 }
 
-class _Engraver {
-  _Engraver(this.canvas, this.g, this.hands);
-  final Canvas canvas;
+class _Engraver extends StaffInk {
+  _Engraver(Canvas canvas, this.g, this.hands) : super(canvas, g.x);
   final StaffGeometry g;
   final Map<Strike, String> hands;
+
+  void draw(bool split) {
+    final bar = g.measure;
+    staff(g.width, g.signature, bar.meter);
+    final active = <bool>{
+      for (final s in bar.slots)
+        for (final hit in s) isMetal(hit.drum),
+    };
+    if (active.isEmpty) {
+      canvas.drawRect(
+        Rect.fromLTWH((g.width + g.lead) / 2 - 6, 58, 12, 4.5),
+        black,
+      );
+      return;
+    }
+    for (int i = 0; i < bar.pulses.length; i++) {
+      if (split) {
+        for (final metal in active) {
+          voice(
+            beatNotes(bar, i, metal),
+            !metal,
+            active.length == 1
+                ? 67
+                : metal
+                ? 32
+                : 75,
+          );
+        }
+      } else {
+        voice(beatNotes(bar, i, null), false, 67);
+      }
+    }
+    if (hands.isEmpty) return;
+    for (int slot = 0; slot < bar.slots.length; slot++) {
+      final cell = bar.slots[slot];
+      for (final metal in [true, false]) {
+        final labels = <String>[];
+        for (final drum in kitLabels.keys) {
+          if (isMetal(drum) != metal) continue;
+          for (final hit in cell) {
+            final hand = hands[hit];
+            if (hit.drum == drum && hand != null) labels.add(hand);
+          }
+        }
+        if (labels.isEmpty) continue;
+        final value = labels.length > 2 ? labels.first + '+' : labels.join();
+        text(
+          value,
+          g.x(slot),
+          metal ? 8 : 122,
+          size: labels.length == 1 ? 10 : 8.5,
+        );
+      }
+    }
+  }
+}
+
+/// Shared symbols for recorded measures and exercises on a variable grid.
+class StaffInk {
+  StaffInk(this.canvas, this.slotX);
+  final Canvas canvas;
+  final double Function(int) slotX;
   final black = Paint()..color = scoreInk;
   final pen = Paint()
     ..color = scoreInk
@@ -92,6 +153,8 @@ class _Engraver {
     'tom': 53.5,
     'snare': 62.5,
     'kick': 80.5,
+    'rim': 62.5,
+    'pedal': 89.5,
   };
   void line(double x1, double y1, double x2, double y2, double thickness) {
     canvas.drawLine(
@@ -129,84 +192,38 @@ class _Engraver {
     label.dispose();
   }
 
-  void draw(bool split) {
-    final bar = g.measure;
+  void staff(
+    double width,
+    bool signature,
+    String timeSignature, {
+    bool endBar = true,
+  }) {
     final thin = Paint()
       ..color = const Color(0xFF353641)
       ..strokeWidth = .85;
     for (int i = 0; i < 5; i++) {
       canvas.drawLine(
         Offset(0, 49.0 + i * 9),
-        Offset(g.width, 49.0 + i * 9),
+        Offset(width, 49.0 + i * 9),
         thin,
       );
     }
-    line(g.width - .6, 48.5, g.width - .6, 85.5, 1.2);
-    if (g.signature) {
+    if (endBar) line(width - .6, 48.5, width - .6, 85.5, 1.2);
+    if (signature) {
       line(.6, 48.5, .6, 85.5, 1.2);
       line(10, 58, 10, 76, 3.25);
       line(16, 58, 16, 76, 3.25);
-      final meter = bar.meter.split('/');
+      final meter = timeSignature.split('/');
       text(meter.first, 31, 57.5, size: 19, serif: true);
       text(meter.last, 31, 75.5, size: 19, serif: true);
     }
-    final active = <bool>{
-      for (final s in bar.slots)
-        for (final hit in s) isMetal(hit.drum),
-    };
-    if (active.isEmpty) {
-      canvas.drawRect(
-        Rect.fromLTWH((g.width + g.lead) / 2 - 6, 58, 12, 4.5),
-        black,
-      );
-      return;
-    }
-    for (int i = 0; i < bar.pulses.length; i++) {
-      if (split) {
-        for (final metal in active) {
-          _voice(
-            beatNotes(bar, i, metal),
-            !metal,
-            active.length == 1
-                ? 67
-                : metal
-                ? 32
-                : 75,
-          );
-        }
-      } else {
-        _voice(beatNotes(bar, i, null), false, 67);
-      }
-    }
-    if (hands.isEmpty) return;
-    for (int slot = 0; slot < bar.slots.length; slot++) {
-      final cell = bar.slots[slot];
-      for (final metal in [true, false]) {
-        final labels = <String>[];
-        for (final drum in kitLabels.keys) {
-          if (isMetal(drum) != metal) continue;
-          for (final hit in cell) {
-            final hand = hands[hit];
-            if (hit.drum == drum && hand != null) labels.add(hand);
-          }
-        }
-        if (labels.isEmpty) continue;
-        final value = labels.length > 2 ? labels.first + '+' : labels.join();
-        text(
-          value,
-          g.x(slot),
-          metal ? 8 : 122,
-          size: labels.length == 1 ? 10 : 8.5,
-        );
-      }
-    }
   }
 
-  void _voice(List<VoiceNote> notes, bool down, double restY) {
+  void voice(List<VoiceNote> notes, bool down, double restY) {
     for (int i = 0; i < notes.length;) {
       final first = notes[i];
       if (first.drums.isEmpty) {
-        _rest(g.x(first.slot), restY, first.length);
+        _rest(slotX(first.slot), restY, first.length);
         i++;
         continue;
       }
@@ -223,7 +240,7 @@ class _Engraver {
       final extra = tip + (down ? -5 : 5);
       for (int j = 0; j < run.length; j++) {
         final n = run[j];
-        final x = g.x(n.slot), stem = x + stemOffset;
+        final x = slotX(n.slot), stem = x + stemOffset;
         final ys = n.drums.map((id) => y[id]!);
         final root = down ? ys.reduce(math.min) : ys.reduce(math.max);
         line(stem, root, stem, tip, 1.35);
@@ -242,7 +259,7 @@ class _Engraver {
             line(
               stem - .55,
               extra,
-              g.x(next.slot) + stemOffset + .55,
+              slotX(next.slot) + stemOffset + .55,
               extra,
               3,
             );
@@ -253,9 +270,9 @@ class _Engraver {
       }
       if (run.length > 1)
         line(
-          g.x(first.slot) + stemOffset - .6,
+          slotX(first.slot) + stemOffset - .6,
           tip,
-          g.x(run.last.slot) + stemOffset + .6,
+          slotX(run.last.slot) + stemOffset + .6,
           tip,
           3.35,
         );
@@ -265,7 +282,7 @@ class _Engraver {
 
   void _head(double x, String id) {
     final cy = y[id]!;
-    if (isMetal(id)) {
+    if (isMetal(id) || id == 'rim' || id == 'pedal') {
       if (id == 'cymbal') line(x - 7, 40, x + 7, 40, 1);
       line(x - 3.8, cy - 3.8, x + 3.8, cy + 3.8, 1.65);
       line(x - 3.8, cy + 3.8, x + 3.8, cy - 3.8, 1.65);

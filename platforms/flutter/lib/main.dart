@@ -10,6 +10,8 @@ import 'drills.dart';
 import 'library.dart';
 import 'paper.dart';
 import 'practice.dart';
+import 'meter_review.dart';
+import 'reanalysis.dart';
 import 'room.dart';
 import 'score_editor.dart';
 import 'service.dart';
@@ -682,6 +684,8 @@ class _HomeState extends State<Home> {
     }
     if (type == 'lrc') return lyrics();
     if (type == 'history') return history();
+    if (type == 'meter-review') return reviewShortBars(context, room);
+    if (type == 'reanalysis') return reviewAnalysis(context, room);
     if (type == 'beatroom') return backupSong(room.song);
     if (type == 'reference') return reviewReference(context, room, api);
     final s = room.song;

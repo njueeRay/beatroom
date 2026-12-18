@@ -598,6 +598,8 @@ class _PracticeState extends State<Practice> {
             if (editable) 'edit': '校正当前小节 · Ctrl+E',
             if (editable) 'lrc': '导入 LRC 歌词…',
             'history': '历史修订…',
+            'meter-review': '复听短小节',
+            if (r.song['recoveryRequired'] != true) 'reanalysis': '重新识别与差异对照…',
             'reference': '参考谱复核…',
             'clock': '拍点与分组复核…',
             if (!r.dirty && r.song['recoveryRequired'] != true) ...{

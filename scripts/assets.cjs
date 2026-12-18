@@ -20,7 +20,6 @@ const assets = {
     "cover.css",
     "deck.css",
     "deck.js",
-    "drill-library.js",
     "drills.css",
     "drills.html",
     "drills.js",
@@ -83,6 +82,7 @@ const assets = {
   "SCRIPT_FILES": [
     "analyze-song.ps1",
     "assets.cjs",
+    "drill-library.cjs",
     "attack-review.cjs",
     "build-timeline.py",
     "catalog.cjs",

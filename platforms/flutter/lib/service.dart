@@ -76,7 +76,40 @@ Future<void> publishFile(
   }
 }
 
+// Configuration is optional. Never rewrite a damaged file or let corrupt
+// path values prevent the library service from starting.
+Future<Data?> readEngineConfig(File file) async {
+  bool absolute(Object? value) =>
+      value is String &&
+      !value.contains(RegExp(r'[\x00\r\n;]')) &&
+      (Platform.isWindows
+          ? RegExp(r'^(?:[A-Za-z]:[\\/]|\\\\[^\\]+\\[^\\]+)').hasMatch(value)
+          : value.startsWith('/'));
+  try {
+    if (await FileSystemEntity.type(file.path) ==
+        FileSystemEntityType.notFound) {
+      return {};
+    }
+    final value = jsonDecode(await file.readAsString());
+    if (value is! Data) return null;
+    for (final key in ['runtime', 'engine']) {
+      if (value.containsKey(key) && !absolute(value[key])) return null;
+    }
+    final tools = value['tools'];
+    if (tools != null && (tools is! List || !tools.every(absolute)))
+      return null;
+    return value;
+  } on FormatException {
+    return null;
+  } on FileSystemException {
+    return null;
+  }
+}
+
 class LocalService {
+  static const _configError =
+      '无法读取 engine.json。请检查 JSON 格式和绝对路径，修复后重启。曲库和跟练仍可使用。';
+  bool _invalidConfig = false;
   LocalService(this.home, this.program);
   factory LocalService.installed() {
     final app = File(Platform.resolvedExecutable).parent;
@@ -104,9 +137,9 @@ class LocalService {
     final tmp = Directory('${home.path}/tmp');
     await tmp.create(recursive: true);
     final cfg = File('${home.path}/engine.json');
-    final config = await cfg.exists()
-        ? jsonDecode(await cfg.readAsString()) as Data
-        : <String, dynamic>{};
+    final settings = await readEngineConfig(cfg);
+    _invalidConfig = settings == null;
+    final config = settings ?? <String, dynamic>{};
     final runtime = '${program.path}/runtime';
     final node = await Process.start(
       '$runtime/node.exe',
@@ -249,6 +282,27 @@ class LocalService {
     String? digest,
     String? tag,
   }) async {
+    if (_invalidConfig) {
+      final endpoint = path.split('?').first;
+      if (endpoint == '/api/diagnostics') {
+        return {
+          'ready': false,
+          'checks': [
+            {
+              'id': 'config',
+              'label': '分析引擎配置',
+              'ok': false,
+              'required': true,
+              'detail': _configError,
+            },
+          ],
+        };
+      }
+      if ((endpoint == '/api/import' || endpoint == '/api/reanalysis') &&
+          (method == 'POST' || body != null || file != null)) {
+        throw const RoomError(_configError);
+      }
+    }
     final res = await _send(
       path,
       body: body,

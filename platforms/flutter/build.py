@@ -63,7 +63,7 @@ if args.only in ('package','all'):
         shutil.copyfile(args.runtime/name,out/'runtime'/name)
     # Only server contracts are reused. No HTML, WebView or external browser.
     manifest = json.loads((root/'scripts/assets.cjs').read_text('utf8').split('const assets = ')[1].split('};')[0]+'}')
-    scripts=[n for n in manifest['SCRIPT_FILES'] if n not in ('start-practice.ps1','export-legacy.cjs')]
+    scripts=[n for n in manifest['SCRIPT_FILES'] if n not in ('start-practice.ps1','export-legacy.cjs','drill-library.cjs')]
     common=['voices.js','score-time.js','bar-rules.js','limits.js','regroup.js','clip-settings.js','clock-review.js','clock-repair.js','listen-checks.js']
     for folder,names in [('scripts',scripts),('web',common)]:
         (out/folder).mkdir()

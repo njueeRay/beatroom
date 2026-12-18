@@ -5,6 +5,8 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'audio.dart';
+import 'score_model.dart' show isMetal;
+import 'score_painter.dart' show StaffInk;
 import 'drill_sound.dart';
 
 import 'style.dart'
@@ -43,6 +45,7 @@ class _DrillsPageState extends State<DrillsPage> {
   String _group = 'intro';
   String? _error;
   int _bpm = 60, _cursor = 0, _prep = 0;
+  bool _staff = false;
   bool _lead = true, _loop = true, _click = true, _left = false;
   bool _running = false, _finished = false, _located = false;
   File? _sample;
@@ -327,6 +330,7 @@ class _DrillsPageState extends State<DrillsPage> {
       _lead = x['lead'] != false;
       _demo = x['demo'] != false;
       _click = x['click'] != false;
+      _staff = x['staff'] == true;
       _left = x['left'] == true;
       _showHands = x['hands'] == true;
       _group = _filters.containsKey(x['group'])
@@ -358,6 +362,7 @@ class _DrillsPageState extends State<DrillsPage> {
           'demo': _demo,
           'left': _left,
           'hands': _showHands,
+          'staff': _staff,
           'group': _group,
           'query': _search.text,
           'mute': _muted.toList(),
@@ -448,8 +453,8 @@ class _DrillsPageState extends State<DrillsPage> {
 
   Map<String, String> get _filters => {
     'all': '全部练习',
-    ..._targets,
     ..._groupNames,
+    ..._targets,
   };
   List<_Data> get _matches {
     final q = String.fromCharCodes(
@@ -656,11 +661,24 @@ class _DrillsPageState extends State<DrillsPage> {
                     isExpanded: true,
                     value: _group,
                     items: [
-                      for (final e in _filters.entries)
+                      for (final e in _filters.entries) ...[
+                        if (e.key == _groupNames.keys.first ||
+                            e.key == _targets.keys.first)
+                          DropdownMenuItem(
+                            enabled: false,
+                            child: _text(
+                              _groupNames.containsKey(e.key)
+                                  ? '按练习类型'
+                                  : '按练习目标',
+                              color: rust,
+                              size: 13,
+                            ),
+                          ),
                         DropdownMenuItem(
                           value: e.key,
                           child: _text(e.value, lines: 1, bold: true),
                         ),
+                      ],
                     ],
                     onChanged: (g) {
                       if (g != null) {
@@ -880,6 +898,25 @@ class _DrillsPageState extends State<DrillsPage> {
                 const Divider(color: ink, thickness: 1, height: 1),
                 if (_error != null) _text(_error!, color: rust),
                 _position(),
+                Wrap(
+                  spacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    for (final staff in [false, true])
+                      ChoiceChip(
+                        label: Text(staff ? '五线谱' : '节奏格'),
+                        selected: _staff == staff,
+                        showCheckmark: false,
+                        onSelected: (_) {
+                          setState(() => _staff = staff);
+                          _save();
+                          _follow(_cursor);
+                        },
+                      ),
+                    if (_staff)
+                      _text('× 镲片或边击　● 鼓面　点谱定位', size: 13, color: muted),
+                  ],
+                ),
                 for (int bar = 0; bar < _current['bars']; bar++) _measure(bar),
                 _actions(),
                 const Divider(height: 1, color: line),
@@ -1040,7 +1077,7 @@ class _DrillsPageState extends State<DrillsPage> {
               children: [
                 _text('第 ${bar + 1} 小节', bold: true),
                 const Spacer(),
-                if (_current['number'] == null)
+                if (!_staff && _current['number'] == null)
                   Tooltip(
                     message: '切换格内手别',
                     child: InkWell(
@@ -1058,12 +1095,58 @@ class _DrillsPageState extends State<DrillsPage> {
               ],
             ),
           ),
-          for (int i = 0; i < _beats; i += n)
-            _line(bar * _steps + i * _sub, math.min(_beats - i, n) * _sub),
+          if (_staff)
+            _staffView(bar, box.maxWidth)
+          else
+            for (int i = 0; i < _beats; i += n)
+              _line(bar * _steps + i * _sub, math.min(_beats - i, n) * _sub),
         ],
       );
     },
   );
+  Widget _staffView(int bar, double width) {
+    final spacing = (_current['technique'] != null ? 32.0 : 24.0);
+    final scale = math
+        .min(1.45, width / (48 + _steps * spacing))
+        .clamp(1.0, 1.45)
+        .toDouble();
+    final beatsPerRow = math.max(
+      1,
+      ((width / scale - 48) / (_sub * spacing)).floor(),
+    );
+    return Column(
+      children: [
+        for (int start = 0; start < _beats; start += beatsPerRow)
+          _staffRow(
+            bar * _steps + start * _sub,
+            math.min(beatsPerRow, _beats - start) * _sub,
+            width,
+            scale,
+          ),
+      ],
+    );
+  }
+
+  Widget _staffRow(int start, int length, double width, double scale) {
+    final painter = DrillStaff(
+      _current,
+      start,
+      length,
+      _prep == 0 ? _cursor : -1,
+      _mirror,
+      scale,
+    );
+    return Semantics(
+      label: '鼓谱，第 ${_cells[start]['count']} 拍起',
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTapUp: (event) =>
+            _seek(painter.indexAt(width, event.localPosition.dx)),
+        child: CustomPaint(size: Size(width, 138 * scale), painter: painter),
+      ),
+    );
+  }
+
   Widget _line(int start, int count) => Column(
     children: [
       for (final id in ['', ..._parts])
@@ -1398,4 +1481,121 @@ class _DrillsPageState extends State<DrillsPage> {
       );
     },
   );
+}
+
+/// One row of full beats. Drills can have three or six equal divisions, so
+/// they must not pass through the song editor's sixteenth-note quantizer.
+class DrillStaff extends CustomPainter {
+  const DrillStaff(
+    this.exercise,
+    this.start,
+    this.length,
+    this.cursor,
+    this.mirror,
+    this.scale,
+  );
+  final _Data exercise;
+  final int start, length, cursor;
+  final bool mirror;
+  final double scale;
+  static const lead = 46.0;
+  double spacing(double width) => (width / scale - lead) / length;
+  int indexAt(double width, double x) =>
+      start +
+      ((x / scale - lead) / spacing(width)).floor().clamp(0, length - 1);
+  String hand(String s) => mirror
+      ? s.replaceAllMapped(RegExp('[RL]'), (m) => m[0] == 'R' ? 'L' : 'R')
+      : s;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.width <= lead * scale) return;
+    final step = spacing(size.width);
+    final int sub = exercise['subdivisions'];
+    final meter = exercise['meter'] as String? ?? '4/4';
+    final int total = (exercise['beats'] as int? ?? 4) * sub;
+    final cells = exercise['cells'] as List;
+    final voices = (exercise['drums'] as Map).keys
+        .cast<String>()
+        .map(isMetal)
+        .toSet();
+    double x(int i) => lead + (i + .5) * step;
+    final ink = StaffInk(canvas, x);
+    canvas.save();
+    canvas.scale(scale);
+    if (cursor >= start && cursor < start + length) {
+      final left = lead + (cursor - start) * step;
+      canvas.drawRect(Rect.fromLTWH(left, 1, step, 136), Paint()..color = pale);
+      canvas.drawRect(Rect.fromLTWH(left, 1, 2, 136), Paint()..color = accent);
+    }
+    ink.staff(
+      size.width / scale,
+      start % total == 0,
+      meter,
+      endBar: (start + length) % total == 0,
+    );
+    for (int beat = 0; beat < length; beat += sub) {
+      if (sub % 3 == 0 && meter != '6/8') {
+        final left = x(beat) - 6,
+            right = x(beat + sub - 1) + 6,
+            mid = (left + right) / 2;
+        ink.line(left, 16, mid - 7, 16, 1);
+        ink.line(mid + 7, 16, right, 16, 1);
+        ink.text('$sub', mid, 16, size: 12, serif: true);
+      }
+      for (final metal in voices) {
+        ink.voice(
+          [
+            for (int i = beat; i < beat + sub; i++)
+              (
+                slot: i,
+                length: sub == 1
+                    ? 4
+                    : sub <= 3
+                    ? 2
+                    : 1,
+                drums: <String>{
+                  for (final hit in cells[start + i]['hits'])
+                    if (isMetal(hit['id']) == metal) hit['id'] as String,
+                },
+              ),
+          ],
+          !metal,
+          voices.length == 1
+              ? 67
+              : metal
+              ? 33
+              : 75,
+        );
+      }
+    }
+    for (int i = 0; i < length; i++) {
+      final cell = cells[start + i];
+      final t = exercise['technique']?['${start + i}'];
+      if (t?['accent'] == true) ink.text('>', x(i), 43, size: 15);
+      for (final hit in cell['hits']) {
+        if (hit['limb'] == '脚') continue;
+        final label =
+            hand(t?['grace'] as String? ?? '').toLowerCase() +
+            hand(hit['limb']) +
+            (t?['buzz'] == true ? '≋' : '');
+        ink.text(
+          label,
+          x(i),
+          isMetal(hit['id']) ? 7 : 121,
+          size: label.length > 2 ? 9 : 11,
+        );
+      }
+    }
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(DrillStaff old) =>
+      old.exercise != exercise ||
+      old.start != start ||
+      old.length != length ||
+      old.cursor != cursor ||
+      old.mirror != mirror ||
+      old.scale != scale;
 }

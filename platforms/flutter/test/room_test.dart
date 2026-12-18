@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import '../lib/main.dart' show parseLyrics;
 import 'package:flutter_test/flutter_test.dart';
@@ -68,6 +69,26 @@ List<Data> bars(double t) => [
 ];
 
 void main() {
+  test('bad engine paths are isolated and never overwritten', () async {
+    final root = await Directory.systemTemp.createTemp('beatroom-config-');
+    addTearDown(() => root.delete(recursive: true));
+    final file = File('${root.path}/engine.json');
+    expect(await readEngineConfig(file), isEmpty);
+    for (final raw in [
+      '{',
+      '[]',
+      '{"runtime":42}',
+      '{"engine":"relative"}',
+      '{"tools":[false]}',
+    ]) {
+      await file.writeAsString(raw);
+      expect(await readEngineConfig(file), isNull);
+      expect(await file.readAsString(), raw);
+    }
+    await file.writeAsString(jsonEncode({'runtime': root.absolute.path}));
+    expect((await readEngineConfig(file))?['runtime'], root.absolute.path);
+  });
+
   test('LRC offset, repeated timestamps and silent boundary', () {
     final cues = parseLyrics(
       '[offset:-100]\n[00:01.10][00:04.10]练习\n[00:02.10]\n[00:12]尾部',
