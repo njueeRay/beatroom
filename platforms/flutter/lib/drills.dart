@@ -797,10 +797,36 @@ class _DrillsPageState extends State<DrillsPage> {
           ],
         ),
         const SizedBox(height: 5),
-        _text(
-          _current['name'],
-          size: (_width * .036).clamp(28.8, 57.6).toDouble(),
-          bold: true,
+        Padding(
+          padding: const EdgeInsets.only(right: 12),
+          child: LayoutBuilder(
+            builder: (context, box) {
+              final titleSize = (_width * .036).clamp(28.8, 57.6);
+              final name = _current['name'] as String;
+              final style = DefaultTextStyle.of(context).style.copyWith(
+                fontWeight: FontWeight.w700,
+                fontSize: titleSize,
+                letterSpacing: -titleSize * .04,
+                color: ink,
+              );
+              final measure = TextPainter(
+                text: TextSpan(text: name, style: style),
+                textDirection: Directionality.of(context),
+              )..layout();
+              final size = math.max(
+                28.8,
+                titleSize * math.min(1.0, box.maxWidth / (measure.width + 2)),
+              );
+              measure.dispose();
+              return Text(
+                name,
+                style: style.copyWith(
+                  fontSize: size,
+                  letterSpacing: -size * .04,
+                ),
+              );
+            },
+          ),
         ),
         const SizedBox(height: 5),
         _text(
@@ -966,7 +992,7 @@ class _DrillsPageState extends State<DrillsPage> {
                           onPressed: () => _configure(_muted.clear),
                           child: Text('${_muted.length} 件已静音 · 全部恢复'),
                         )
-                      else if (_parts.length > 1)
+                      else if (!_staff && _parts.length > 1)
                         _text('点鼓件名可静音', size: 13, color: muted),
                       if (_current['hands'] == true)
                         TextButton(
@@ -1302,6 +1328,13 @@ class _DrillsPageState extends State<DrillsPage> {
   }
 
   Widget _actions() {
+    final audition = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const Icon(Icons.play_arrow, size: 16, color: rust),
+        _text('单鼓试听', color: rust, size: 14),
+      ],
+    );
     final cell = _cells[_cursor];
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 15),
@@ -1346,7 +1379,7 @@ class _DrillsPageState extends State<DrillsPage> {
                 ),
               ),
               onPressed: () => _listen(_parts.first),
-              child: const Text('▶ 单鼓试听'),
+              child: audition,
             )
           else
             PopupMenuButton<String>(
@@ -1355,7 +1388,7 @@ class _DrillsPageState extends State<DrillsPage> {
                 for (final p in _parts)
                   PopupMenuItem(value: p, child: Text(_partNames[p]!)),
               ],
-              child: _text('▶ 单鼓试听', color: rust, size: 14),
+              child: audition,
             ),
         ],
       ),

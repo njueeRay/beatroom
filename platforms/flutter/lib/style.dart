@@ -52,7 +52,12 @@ ThemeData get roomTheme {
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 17),
-        textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+        textStyle: const TextStyle(
+          fontFamily: 'Segoe UI',
+          fontFamilyFallback: ['Microsoft YaHei UI', 'Microsoft YaHei'],
+          fontSize: 15,
+          fontWeight: FontWeight.w700,
+        ),
         shape: const StadiumBorder(),
       ),
     ),
