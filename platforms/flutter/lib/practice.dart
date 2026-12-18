@@ -68,16 +68,25 @@ class _PracticeState extends State<Practice> {
     });
   }
 
+  int beatAt(double at) => (r.bars[r.locate(at)]['beats'] as List)
+      .where((b) => seconds(b) <= at)
+      .length
+      .clamp(1, 32);
+
   Future<void> range() async {
     var a = '${r.loop ? r.bars[r.locate(r.start)]['number'] : r.number}';
     var b = '${r.loop ? r.bars[r.locate(r.end - .0001)]['number'] : r.number}';
+    final precise = r.loop && !r.barLoop;
+    var firstBeat = precise ? '${beatAt(r.start)}' : '';
+    var lastBeat = precise ? '${beatAt(r.end - .0001)}' : '';
     String? issue;
     bool early = r.earlyAttack;
     await showDialog<void>(
       context: context,
       builder: (c) => StatefulBuilder(
         builder: (c, update) => AlertDialog(
-          title: const Text('循环小节'),
+          title: const Text('选段循环'),
+          scrollable: true,
           content: SizedBox(
             width: 315,
             child: Column(
@@ -92,7 +101,7 @@ class _PracticeState extends State<Practice> {
                         onChanged: (text) => a = text,
                         selectAllOnFocus: true,
                         autofocus: true,
-                        decoration: const InputDecoration(labelText: '从第几小节'),
+                        decoration: const InputDecoration(labelText: '起始小节'),
                       ),
                     ),
                     gap,
@@ -101,20 +110,53 @@ class _PracticeState extends State<Practice> {
                         initialValue: b,
                         onChanged: (text) => b = text,
                         selectAllOnFocus: true,
-                        decoration: const InputDecoration(labelText: '到第几小节'),
+                        decoration: const InputDecoration(labelText: '结束小节'),
                       ),
                     ),
                   ],
                 ),
                 const SizedBox(height: 16),
-                CheckboxListTile(
-                  contentPadding: EdgeInsets.zero,
-                  controlAffinity: ListTileControlAffinity.leading,
-                  title: const Text('保留抢拍的起音'),
-                  subtitle: const Text('整段提前 40 毫秒播放，不改谱面。曲首除外。'),
-                  value: early,
-                  onChanged: (v) => update(() => early = v == true),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextFormField(
+                        initialValue: firstBeat,
+                        selectAllOnFocus: true,
+                        onChanged: (text) =>
+                            update(() => firstBeat = text.trim()),
+                        decoration: const InputDecoration(
+                          labelText: '起始拍',
+                          hintText: '第一拍',
+                        ),
+                      ),
+                    ),
+                    gap,
+                    Expanded(
+                      child: TextFormField(
+                        initialValue: lastBeat,
+                        selectAllOnFocus: true,
+                        onChanged: (text) =>
+                            update(() => lastBeat = text.trim()),
+                        decoration: const InputDecoration(
+                          labelText: '结束拍',
+                          hintText: '最后一拍',
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
+                const SizedBox(height: 8),
+                if (firstBeat.isNotEmpty || lastBeat.isNotEmpty)
+                  const Text('包含结束拍，按谱面拍点播放。')
+                else
+                  CheckboxListTile(
+                    contentPadding: EdgeInsets.zero,
+                    controlAffinity: ListTileControlAffinity.leading,
+                    title: const Text('保留抢拍的起音'),
+                    subtitle: const Text('整段提前 40 毫秒播放，不改谱面。曲首除外。'),
+                    value: early,
+                    onChanged: (v) => update(() => early = v == true),
+                  ),
                 if (issue != null)
                   Text(issue!, style: const TextStyle(color: accent)),
               ],
@@ -137,12 +179,30 @@ class _PracticeState extends State<Practice> {
                   update(() => issue = '请输入有效的起止小节');
                   return;
                 }
+                if (firstBeat.isNotEmpty || lastBeat.isNotEmpty) {
+                  try {
+                    r.selectBeats(
+                      r.bars[x]['number'],
+                      firstBeat.isEmpty ? 1 : int.tryParse(firstBeat) ?? 0,
+                      r.bars[y]['number'],
+                      lastBeat.isEmpty
+                          ? (r.bars[y]['beats'] as List).length
+                          : int.tryParse(lastBeat) ?? 0,
+                    );
+                  } catch (e) {
+                    update(() => issue = e.toString());
+                    return;
+                  }
+                  Navigator.pop(c);
+                  return;
+                }
                 Navigator.pop(c);
                 widget.run(() {
                   final from = seconds(r.bars[x]['start']);
                   r.earlyAttack = early;
                   r.setLoop(from, seconds(r.bars[y]['end']), byBar: true);
                   r.seek(from);
+                  r.persist();
                 });
               },
               child: const Text('设为循环'),
@@ -256,73 +316,97 @@ class _PracticeState extends State<Practice> {
     );
   }
 
-  Widget layoutMenu() => PopupMenuButton<String>(
+  Widget layoutMenu() => IconButton(
     tooltip: '谱面显示',
     icon: const Icon(Icons.tune),
-    onSelected: (v) {
-      setState(() {
-        if (kitLabels.containsKey(v)) {
-          r.hidden = {...r.hidden};
-          if (!r.hidden.remove(v)) r.hidden.add(v);
-          if (r.overlay) widget.run(() => r.setOverlay(true));
-        } else if (v == 'lyrics') {
-          r.showLyrics = !r.showLyrics;
-        } else if (v == 'notes') {
-          r.showNotes = !r.showNotes;
-        } else if (v == 'hands') {
-          r.showHands = !r.showHands;
-        } else if (v == 'split') {
-          r.split = !r.split;
-        } else if (v == 'follow') {
-          r.follow = !r.follow;
-        } else {
-          r.columns = int.parse(v);
-        }
-      });
-      r.persist();
-    },
-    itemBuilder: (_) => [
-      for (final e in kitLabels.entries)
-        CheckedPopupMenuItem(
-          value: e.key,
-          checked: !r.hidden.contains(e.key),
-          child: Text(e.value),
-        ),
-      const PopupMenuDivider(),
-      CheckedPopupMenuItem(
-        value: 'lyrics',
-        checked: r.showLyrics,
-        child: const Text('显示歌词'),
+    onPressed: () => showDialog<void>(
+      context: context,
+      builder: (c) => StatefulBuilder(
+        builder: (c, update) {
+          void change(VoidCallback apply) {
+            setState(apply);
+            update(() {});
+            r.persist();
+          }
+
+          Widget toggle(String title, bool selected, VoidCallback apply) =>
+              FilterChip(
+                label: Text(title),
+                selected: selected,
+                onSelected: (_) => change(apply),
+              );
+          return AlertDialog(
+            title: const Text('谱面显示'),
+            scrollable: true,
+            content: SizedBox(
+              width: 480,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  label('每行最多几小节', weight: heavy),
+                  Wrap(
+                    spacing: 6,
+                    children: [
+                      for (var col = 0; col <= 6; col++)
+                        ChoiceChip(
+                          label: Text(col == 0 ? '自动' : '$col'),
+                          selected: r.columns == col,
+                          showCheckmark: false,
+                          onSelected: (_) => change(() => r.columns = col),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  label('可见鼓件 · 同步示范鼓声', weight: heavy),
+                  Wrap(
+                    spacing: 6,
+                    children: [
+                      for (final e in kitLabels.entries)
+                        toggle(e.value, !r.hidden.contains(e.key), () {
+                          r.hidden = {...r.hidden};
+                          if (!r.hidden.remove(e.key)) r.hidden.add(e.key);
+                          if (r.solo) widget.run(r.soloScore);
+                          if (r.overlay) widget.run(() => r.setOverlay(true));
+                        }),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  label('读谱辅助', weight: heavy),
+                  Wrap(
+                    spacing: 6,
+                    children: [
+                      toggle(
+                        '歌词',
+                        r.showLyrics,
+                        () => r.showLyrics = !r.showLyrics,
+                      ),
+                      toggle(
+                        '提示',
+                        r.showNotes,
+                        () => r.showNotes = !r.showNotes,
+                      ),
+                      toggle(
+                        '左右手',
+                        r.showHands,
+                        () => r.showHands = !r.showHands,
+                      ),
+                      toggle('镲片与鼓分声部', r.split, () => r.split = !r.split),
+                      toggle('自动跟谱', r.follow, () => r.follow = !r.follow),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              FilledButton(
+                onPressed: () => Navigator.pop(c),
+                child: const Text('完成'),
+              ),
+            ],
+          );
+        },
       ),
-      CheckedPopupMenuItem(
-        value: 'notes',
-        checked: r.showNotes,
-        child: const Text('显示提示'),
-      ),
-      CheckedPopupMenuItem(
-        value: 'hands',
-        checked: r.showHands,
-        child: const Text('显示左右手'),
-      ),
-      const PopupMenuDivider(),
-      for (final col in [0, 1, 2, 3, 4, 5, 6])
-        CheckedPopupMenuItem(
-          value: '$col',
-          checked: r.columns == col,
-          child: Text(col == 0 ? '自动分行' : '每行最多 $col 小节'),
-        ),
-      const PopupMenuDivider(),
-      CheckedPopupMenuItem(
-        value: 'split',
-        checked: r.split,
-        child: const Text('镲片与鼓分声部'),
-      ),
-      CheckedPopupMenuItem(
-        value: 'follow',
-        checked: r.follow,
-        child: const Text('自动跟谱'),
-      ),
-    ],
+    ),
   );
 
   bool focus = false;
@@ -377,6 +461,7 @@ class _PracticeState extends State<Practice> {
       'overlay': r.overlay,
       'grid': r.grid,
       'count': r.countIn,
+      'early': r.earlyAttack,
     };
   }
 
@@ -384,11 +469,12 @@ class _PracticeState extends State<Practice> {
     final data = saved;
     if (data == null) return;
     r.pause();
+    r.selectTrack(data['track']);
     r.resetTraining();
     r.hidden = data['hidden'];
     r.grid = data['grid'];
     r.countIn = data['count'];
-    r.selectTrack(data['track']);
+    r.earlyAttack = data['early'];
     r.setSpeed(data['speed']);
     r.setLoop(
       data['loop'] ? data['start'] : null,
@@ -429,10 +515,9 @@ class _PracticeState extends State<Practice> {
       if (id == 'fill') {
         final first = i > 0 ? i - 1 : i;
         loopBars(first, math.min(i + 1, r.bars.length - 1));
-      } else {
+      } else if (!r.loop) {
         loopBars(i, math.min(i + 1, r.bars.length - 1));
       }
-      r.setSpeed(.75);
       if (id != 'fill') {
         r.hidden = {
           for (final key in kitLabels.keys)
@@ -441,7 +526,7 @@ class _PracticeState extends State<Practice> {
               key,
         };
         r.grid = true;
-        r.setOverlay(true);
+        r.soloScore();
       }
     }
     r.persist();
@@ -567,12 +652,10 @@ class _PracticeState extends State<Practice> {
         navigate(id);
       case 'edit':
         widget.edit(r.number);
-      case 'again':
-        r.seek(r.loop ? r.start : seconds(r.bars[r.index]['start']));
-      case 'drums':
-      case 'backing':
-        r.selectTrack(id);
+      case 'range':
+        range();
       case 'overlay':
+        if (r.solo) r.selectTrack(r.track);
         r.setOverlay(!r.overlay);
       case 'prep':
         if (r.preparing) r.pause();
@@ -593,46 +676,93 @@ class _PracticeState extends State<Practice> {
 
   Widget menu(bool edit) {
     final editable = r.song['capabilities']?['edit'] == true;
+    final recovery = r.song['recoveryRequired'] == true;
+    final groups = <String, Map<String, String>>{
+      '定位…': {
+        'bookmark': '练习书签…',
+        'lyrics': '歌词与提示…',
+        'section': '段落…',
+        'entry': '进鼓定位…',
+      },
+      '分层拆练…': {
+        'kick': '只练底鼓',
+        'pair': '底鼓和军鼓',
+        'all': '全部鼓件',
+        'fill': '过门练习 · 带前后小节',
+        'ramp':
+            '${r.ramp ? '✓ ' : ''}每轮提速 5 个百分点至原速${!r.ramp && r.speed >= 1 ? '（从 75% 开始）' : ''}',
+        'memory': '${r.memory ? '✓ ' : ''}背谱 · 隔轮遮谱',
+      },
+      '复核与识别…': {
+        'meter-review': '复听短小节',
+        'clock': '拍点与分组复核…',
+        'reference': '参考谱复核…',
+        if (!recovery) 'reanalysis': '重新识别与差异对照…',
+      },
+      '导出与备份…': {
+        'pdf': '导出 PDF 鼓谱…',
+        'midi': '导出 MIDI 演奏…',
+        'musicxml': '导出 MusicXML 乐谱…',
+        'beatroom': '备份整曲与练习进度…',
+      },
+    };
     final options = edit
         ? <String, String>{
             if (editable) 'edit': '校正当前小节 · Ctrl+E',
             if (editable) 'lrc': '导入 LRC 歌词…',
+            '复核与识别…': '复核与识别…',
             'history': '历史修订…',
-            'meter-review': '复听短小节',
-            if (r.song['recoveryRequired'] != true) 'reanalysis': '重新识别与差异对照…',
-            'reference': '参考谱复核…',
-            'clock': '拍点与分组复核…',
-            if (!r.dirty && r.song['recoveryRequired'] != true) ...{
-              'pdf': '导出 PDF 鼓谱…',
-              'midi': '导出 MIDI 演奏…',
-              'musicxml': '导出 MusicXML 乐谱…',
-              'beatroom': '备份整曲与练习进度…',
-            },
+            if (!recovery) '导出与备份…': '导出与备份…',
           }
         : <String, String>{
-            if (r.song['tracks']['drums'] != null) 'drums': '听原鼓',
-            if (r.song['tracks']['backing'] != null) 'backing': '我来打',
-            'again': '再来一次',
+            'range': '选段循环…',
+            '分层拆练…': '分层拆练…',
+            '定位…': '定位…',
             'prep': '${r.countIn ? '✓ ' : ''}预备一小节',
             'overlay': '${r.overlay ? '✓ ' : ''}谱面合成鼓叠听',
-            'bookmark': '练习书签…',
-            'lyrics': '歌词与提示…',
-            'section': '段落…',
-            'entry': '进鼓定位…',
             if (saved != null) 'restore': '退出训练 · 恢复原设置',
-            'kick': '两节慢练 75% · 底鼓',
-            'pair': '两节慢练 75% · 底鼓和军鼓',
-            'all': '两节慢练 75% · 全部',
-            'fill': '过门练习 · 带前后小节',
-            'ramp': '${r.ramp ? '✓ ' : ''}每轮提速 5%',
-            'memory': '${r.memory ? '✓ ' : ''}背谱 · 隔轮遮谱',
           };
     return PopupMenuButton<String>(
       tooltip: edit ? '校谱工具' : '练习工具',
       popUpAnimationStyle: AnimationStyle.noAnimation,
       onSelected: (v) async {
         await WidgetsBinding.instance.endOfFrame;
-        if (mounted) widget.run(() => command(v));
+        if (!mounted) return;
+        final group = groups[v];
+        if (group == null) {
+          widget.run(() => command(v));
+          return;
+        }
+        final selected = await showDialog<String>(
+          context: context,
+          builder: (c) => SimpleDialog(
+            title: Text(v.replaceAll('…', '')),
+            children: [
+              if (v == '分层拆练…')
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 0, 24, 10),
+                  child: Text(
+                    r.loop ? '按选段和当前速度示范' : '从本小节起示范两节，保持当前速度',
+                    style: const TextStyle(color: muted),
+                  ),
+                ),
+              for (final entry in group.entries)
+                SimpleDialogOption(
+                  onPressed: () => Navigator.pop(c, entry.key),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 24,
+                    vertical: 14,
+                  ),
+                  child: Text(entry.value),
+                ),
+              SimpleDialogOption(
+                onPressed: () => Navigator.pop(c),
+                child: const Text('取消'),
+              ),
+            ],
+          ),
+        );
+        if (mounted && selected != null) widget.run(() => command(selected));
       },
       itemBuilder: (_) => [
         for (final e in options.entries)
@@ -725,6 +855,10 @@ class _PracticeState extends State<Practice> {
     );
   }
 
+  String get tempoLabel => r.tempo == null
+      ? '速度未知'
+      : '${(r.tempo! * r.speed).toStringAsFixed(1)} BPM';
+
   Widget songHeading() {
     return SizedBox(
       height: MediaQuery.sizeOf(context).height < 650 ? 114 : 127,
@@ -767,7 +901,9 @@ class _PracticeState extends State<Practice> {
                 message:
                     '${r.bars.length} 小节 · ${r.dirty ? '未保存' : '修订 ${r.revision}'}',
                 child: label(
-                  '原速 约 ${(r.song['estimatedBpm'] as num?)?.toStringAsFixed(1) ?? '—'} BPM  ·  练习速度 ${((r.song['estimatedBpm'] ?? 0) * r.speed).toStringAsFixed(1)} BPM (${(r.speed * 100).round()}%)',
+                  r.tempo == null
+                      ? tempoLabel
+                      : '原速约 ${r.tempo!.toStringAsFixed(1)} BPM  ·  练习 $tempoLabel',
                   size: MediaQuery.sizeOf(context).width > 1260 ? 24 : 16,
                   weight: FontWeight.w500,
                 ),
@@ -802,11 +938,23 @@ class _PracticeState extends State<Practice> {
           gap,
           if (focus)
             label(
-              '${at['timeSignature']}    ·    ${((r.song['estimatedBpm'] ?? 0) * r.speed).toStringAsFixed(1)} BPM',
+              '${at['timeSignature']}    ·    $tempoLabel',
               size: 13,
               color: muted,
             ),
-          const Spacer(),
+          Expanded(
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: label(
+                [
+                  if (r.solo) '仅示范鼓' else if (r.overlay) '叠听示范鼓',
+                  if (r.ramp) r.speed < 1 ? '逐轮提速' : '已达原速',
+                  if (r.memory) '隔轮遮谱',
+                ].join(' · '),
+                color: rust,
+              ),
+            ),
+          ),
           if (r.preparing)
             label('预备  ${r.remaining}', color: accent, weight: heavy),
           if (saved != null)
@@ -1010,14 +1158,14 @@ class _PracticeState extends State<Practice> {
     final narrow = MediaQuery.sizeOf(context).width < 1140;
     final transport = SizedBox(
       height: narrow
-          ? 58
+          ? 76
           : (MediaQuery.sizeOf(context).height * .13 - 8).clamp(86.0, 130.0),
       child: LayoutBuilder(
         builder: (context, box) => FittedBox(
           fit: BoxFit.scaleDown,
           child: SizedBox(
-            width: math.max(box.maxWidth, narrow ? 900.0 : 1090.0),
-            height: 80,
+            width: math.max(box.maxWidth, narrow ? 844.0 : 1090.0),
+            height: narrow ? 76 : 80,
             child: Row(
               children: [
                 InkWell(
@@ -1032,7 +1180,7 @@ class _PracticeState extends State<Practice> {
                     children: [
                       Icon(
                         Icons.repeat_rounded,
-                        size: 42,
+                        size: narrow ? 30 : 42,
                         color: r.loop ? accent : ink,
                       ),
                       gap,
@@ -1042,12 +1190,14 @@ class _PracticeState extends State<Practice> {
                         children: [
                           label(
                             r.loop ? '循环重来' : '本节重来',
-                            size: 22,
+                            size: narrow ? 18 : 22,
                             weight: heavy,
                             color: r.loop ? accent : ink,
                           ),
                           label(
-                            '第 $first${last == first ? '' : '–$last'} 小节',
+                            r.loop && !r.barLoop
+                                ? '$first 节 ${beatAt(r.start)} 拍 – $last 节 ${beatAt(r.end - .0001)} 拍'
+                                : '第 $first${last == first ? '' : '–$last'} 小节',
                             size: 14,
                           ),
                         ],
@@ -1070,10 +1220,7 @@ class _PracticeState extends State<Practice> {
                       value: 'toggle',
                       child: Text(r.loop ? '关闭循环' : '循环本小节'),
                     ),
-                    const PopupMenuItem(
-                      value: 'range',
-                      child: Text('设置循环起止小节…'),
-                    ),
+                    const PopupMenuItem(value: 'range', child: Text('选段循环…')),
                   ],
                 ),
                 SizedBox(width: ((box.maxWidth - 1090) * .32).clamp(0.0, 98.0)),
@@ -1138,8 +1285,8 @@ class _PracticeState extends State<Practice> {
                       borderRadius: BorderRadius.circular(32),
                       border: Border.all(color: muted),
                     ),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 24,
+                    padding: EdgeInsets.symmetric(
+                      horizontal: narrow ? 10 : 16,
                       vertical: 10,
                     ),
                     child: Row(
@@ -1166,14 +1313,14 @@ class _PracticeState extends State<Practice> {
                       for (final item in tracks.entries)
                         TextButton(
                           style: TextButton.styleFrom(
-                            foregroundColor: r.track == item.key
+                            foregroundColor: !r.solo && r.track == item.key
                                 ? Colors.white
                                 : ink,
-                            backgroundColor: r.track == item.key
+                            backgroundColor: !r.solo && r.track == item.key
                                 ? ink
                                 : Colors.transparent,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 13,
+                            padding: EdgeInsets.symmetric(
+                              horizontal: narrow ? 8 : 13,
                               vertical: 15,
                             ),
                           ),

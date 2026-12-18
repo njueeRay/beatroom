@@ -37,6 +37,7 @@ class Home extends StatefulWidget {
 }
 
 class _HomeState extends State<Home> {
+  final libraryMemory = LibraryMemory();
   late Room room;
   late AppLifecycleListener lifecycle;
   late LocalService api;
@@ -112,6 +113,20 @@ class _HomeState extends State<Home> {
   }
 
   Future<bool> leave() async {
+    if (room.project == null) return true;
+    room.pause();
+    room.persist();
+    if (room.issue != null &&
+        (!mounted ||
+            !await confirm(
+              context,
+              '练习进度未保存',
+              '留在练习室可以重试。仍要离开并放弃这次进度吗？',
+              '离开',
+            ))) {
+      return false;
+    }
+    if (!mounted) return false;
     if (!room.dirty) return true;
     final result = await showDialog<String>(
       context: context,
@@ -184,13 +199,6 @@ class _HomeState extends State<Home> {
     try {
       room.pause();
       if (!await leave()) {
-        exiting = false;
-        return AppExitResponse.cancel;
-      }
-      room.persist();
-      if (room.issue != null &&
-          mounted &&
-          !await confirm(context, '进度未保存', '已提交的鼓谱不受影响。仍要关闭？', '关闭')) {
         exiting = false;
         return AppExitResponse.cancel;
       }
@@ -292,11 +300,26 @@ class _HomeState extends State<Home> {
       }
       return;
     }
-    if (inSong) {
-      if (!await leave()) return;
-      await room.back();
+    if (inSong) await returnToLibrary();
+    if (mounted && room.project == null && dest == 'upload') importSong();
+  }
+
+  Future<void> returnToLibrary() => work('返回曲库', () async {
+    if (await leave()) await room.back();
+  });
+
+  Future<bool> prepareExport() async {
+    if (!room.dirty) return true;
+    if (!await confirm(
+      context,
+      '先保存鼓谱改动？',
+      '导出将使用保存后的新修订。取消会保留当前草稿。',
+      '保存并导出',
+    )) {
+      return false;
     }
-    if (dest == 'upload') importSong();
+    await room.save();
+    return mounted && !room.dirty;
   }
 
   Future<void> backupSong(Data song) async {
@@ -638,6 +661,9 @@ class _HomeState extends State<Home> {
       if (result.completed) await room.refresh();
       resultId = result.projectId;
       importStatus = result.message;
+      if (mounted && room.project != null) {
+        tell(context, result.completed ? '歌曲已就绪，可返回曲库打开。' : result.message);
+      }
     } catch (e) {
       offline = active;
       importStatus = '连接中断 · $e';
@@ -669,8 +695,16 @@ class _HomeState extends State<Home> {
     if (type == 'history') return history();
     if (type == 'meter-review') return reviewShortBars(context, room);
     if (type == 'reanalysis') return reviewAnalysis(context, room);
-    if (type == 'beatroom') return backupSong(room.song);
     if (type == 'reference') return reviewReference(context, room, api);
+    if (!const {'beatroom', 'pdf', 'midi', 'musicxml'}.contains(type)) {
+      throw const RoomError('无法识别导出格式。');
+    }
+    if (!await prepareExport()) return;
+    if (type == 'beatroom') return backupSong(room.song);
+    await exportFile(type);
+  });
+
+  Future<void> exportFile(String type) async {
     final s = room.song;
     final ext = type == 'midi' ? 'mid' : type;
     final title = s['title'].toString().replaceAll(
@@ -830,7 +864,7 @@ class _HomeState extends State<Home> {
       );
     }
     if (mounted) tell(context, '已保存到 $path');
-  });
+  }
 
   void diagnostics() => work('核对本机分析引擎', () async {
     final d = await api.json('/api/diagnostics');
@@ -909,6 +943,7 @@ class _HomeState extends State<Home> {
     if (!initialized) return const SizedBox.shrink();
     if (room.project == null)
       return Library(
+        memory: libraryMemory,
         room: room,
         open: (id) => work('打开鼓谱', () => room.open(id)),
         edit: (s, patch) => work('更新曲库', () async {
@@ -978,21 +1013,7 @@ class _HomeState extends State<Home> {
           save: save,
           export: export,
           run: run,
-          back: () => work('返回曲库', () async {
-            room.pause();
-            if (!await leave()) return;
-            room.persist();
-            if (room.issue != null &&
-                (!mounted ||
-                    !await confirm(
-                      context,
-                      '练习进度未保存',
-                      '留在练习室可重试保存。仍要离开？',
-                      '离开',
-                    )))
-              return;
-            await room.back();
-          }),
+          back: returnToLibrary,
         ),
       ),
     );
@@ -1563,6 +1584,27 @@ Future<void> reviewReference(
                           button('导入复核单', () => read(false), enabled: clean),
                         ],
                       ),
+                      if (!clean) const Text('请先返回鼓谱保存修改，再开始新复核。'),
+                      if (!preview)
+                        ExpansionTile(
+                          title: const Text('已有参考谱？对照录音'),
+                          children: [
+                            const Text(
+                              '先下载模板，把模板、参考谱和歌曲版本交给本机助手。确认录音首拍和结尾对应后，载入填好的 JSON 预览。图片和 PDF 不能直接导入。',
+                            ),
+                            Wrap(
+                              spacing: 8,
+                              children: [
+                                button('下载模板', template, enabled: clean),
+                                button(
+                                  '预览参考谱 JSON',
+                                  () => read(true),
+                                  enabled: clean,
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
                       if (alignment != null)
                         Text(
                           '参考谱共 ${alignment['sections'].length} 段，${alignment['total']} 处中已匹配 ${alignment['matched']} 处。',
@@ -1697,21 +1739,6 @@ Future<void> reviewReference(
                               ),
                           ],
                         ),
-                      ExpansionTile(
-                        title: const Text('用参考谱对照录音'),
-                        children: [
-                          const Text(
-                            '下载本曲模板，将谱面、曲名和演奏版本交给本机助手。核对两端首拍并确认版本后，选择填好的 JSON 文件进行预览。',
-                          ),
-                          Wrap(
-                            spacing: 8,
-                            children: [
-                              button('下载模板', template, enabled: clean),
-                              button('选择参考谱', () => read(true), enabled: clean),
-                            ],
-                          ),
-                        ],
-                      ),
                     ],
                   ),
                 ),

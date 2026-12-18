@@ -266,11 +266,22 @@ class Room extends ChangeNotifier {
     );
   }
 
+  double? get tempo {
+    final estimate = song['estimatedBpm'];
+    if (estimate is num && estimate.isFinite && estimate > 0)
+      return estimate.toDouble();
+    final bar = bars[index];
+    final span = seconds(bar['end']) - seconds(bar['start']);
+    final count = (bar['beats'] as List).length;
+    return span > 0 && count > 0 ? 60 * count / span : null;
+  }
+
   void _startPrep() {
     final beats = (bars[index]['beats'] as List);
     _prepBeats = beats.length.clamp(1, 12);
-    final bpm = ((song['estimatedBpm'] as num?) ?? 90) * speed;
-    final rate = bpm.round().clamp(20, 300);
+    final bpm = tempo;
+    if (bpm == null) throw const RoomError('缺少拍点，请关闭预备拍或先校谱。');
+    final rate = (bpm * speed).round().clamp(20, 300);
     _step = 60 / rate;
     final clip = synthesizeDrill(
       {
@@ -308,7 +319,38 @@ class Room extends ChangeNotifier {
     deck.setLoop(loop ? start - lead : null, loop ? end - lead : null);
   }
 
+  File? _soloFile;
+  bool get solo => _soloFile != null;
+
+  // Play the filtered rendering on the primary clock so no unfiltered
+  // recording leaks into an isolated exercise, even without a backing track.
+  void soloScore() {
+    final file = _scratch('solo');
+    final resume = playing;
+    pause();
+    try {
+      _renderOverlay(
+        file,
+        ScoreDraft({...song, if (dirty) 'edits': draft}),
+        duration,
+        hidden,
+      );
+      audio.open(file.absolute.path);
+    } catch (_) {
+      _removeScratch(file);
+      rethrow;
+    }
+    _removeScratch(_soloFile);
+    _soloFile = file;
+    if (overlay) setOverlay(false);
+    _configure();
+    if (resume) _play();
+    notifyListeners();
+  }
+
   void resetTraining() {
+    _removeScratch(_soloFile);
+    _soloFile = null;
     _stopPrep();
     _drums?.dispose();
     _drums = null;
@@ -422,10 +464,12 @@ class Room extends ChangeNotifier {
   }
 
   void selectTrack(String key) {
-    if (track == key) return;
+    if (track == key && !solo) return;
     final resume = playing;
     pause();
     audio.open(api.wave(song, key));
+    _removeScratch(_soloFile);
+    _soloFile = null;
     track = key;
     _configure();
     if (resume) _play();
@@ -487,6 +531,29 @@ class Room extends ChangeNotifier {
     notifyListeners();
   }
 
+  // Beat numbers include the final selected beat. Audio uses an exclusive end.
+  void selectBeats(int firstBar, int firstBeat, int lastBar, int lastBeat) {
+    final first = bars.indexWhere((bar) => bar['number'] == firstBar);
+    final last = bars.indexWhere((bar) => bar['number'] == lastBar);
+    if (first < 0 || last < first) throw const RoomError('请输入有效的起止小节');
+    final a = bars[first]['beats'] as List;
+    final b = bars[last]['beats'] as List;
+    if (firstBeat < 1 ||
+        firstBeat > a.length ||
+        lastBeat < 1 ||
+        lastBeat > b.length) {
+      throw RoomError('起始拍应为 1–${a.length}，结束拍应为 1–${b.length}');
+    }
+    final from = seconds(a[firstBeat - 1]);
+    final until = seconds(
+      lastBeat == b.length ? bars[last]['end'] : b[lastBeat],
+    );
+    if (from >= until) throw const RoomError('结束拍不能早于起始拍');
+    setLoop(from, until);
+    seek(from);
+    persist();
+  }
+
   void setLoop(double? a, double? b, {bool byBar = false}) {
     final offset = a == null ? 0.0 : _lead(a, byBar);
     audio.setLoop(a == null ? null : a - offset, b == null ? null : b - offset);
@@ -540,6 +607,7 @@ class Room extends ChangeNotifier {
   }
 
   void _apply(Data? edit) {
+    if (solo) selectTrack(track);
     if (overlay) setOverlay(false);
     // Only measure selections follow calibration. A timestamp bookmark
     // continues to refer to the recording, even on an identical downbeat.
@@ -617,6 +685,7 @@ class Room extends ChangeNotifier {
         'scale': scale,
         if (original != null) ...{
           'barLoop': original['byBar'],
+          'earlyAttack': original['early'],
           'time': original['position'],
           'speed': original['speed'] == 1 ? '1' : original['speed'].toString(),
           'track': original['track'],
@@ -648,6 +717,7 @@ class Room extends ChangeNotifier {
     pause();
     await refresh();
     persist();
+    if (solo) selectTrack(track);
     resetTraining();
     project = null;
     draft = null;
@@ -658,8 +728,8 @@ class Room extends ChangeNotifier {
     _timer?.cancel();
     pause();
     persist();
-    resetTraining();
     audio.dispose();
+    resetTraining();
     await api.stop();
   }
 }

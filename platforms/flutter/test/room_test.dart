@@ -113,6 +113,16 @@ void main() {
     await room.close();
     dir.deleteSync(recursive: true);
   });
+  test('two beats across a bar line survive reopening', () async {
+    await room.open('song');
+    room.setSpeed(.75);
+    room.selectBeats(1, 2, 2, 1);
+    expect([deck.start, deck.end, room.barLoop], [1, 3, false]);
+    room.persist();
+    final prefs = ProgressStore(dir)..load();
+    await room.open('song', progress: prefs.getFor('song'));
+    expect([deck.start, deck.end, deck.rate, room.loop], [1, 3, .75, true]);
+  });
   test(
     'saved bar loops track calibration, exact bookmarks stay on the recording',
     () async {

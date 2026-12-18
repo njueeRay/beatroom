@@ -2,9 +2,15 @@
 
 首次使用可直接选择示范、基本功或曲库已有的歌曲。只有分析新歌才需要下列环境。诊断不会下载模型或运行推理。首次安装需要联网，音频分析在本机 CPU 上完成。
 
+## Flutter 桌面版
+
+先在曲库查看分析环境。使用便携桌面包执行下方命令时，进入 `App` 文件夹，把 `node` 换成 `.\runtime\node.exe`。建议在程序目录之外长期保存模型与引擎。若在独立目录安装，诊断命令需回到 `App` 目录执行，保留同一 PowerShell 会话。
+
+退出桌面版后，在 `Library` 根目录配置 UTF-8 文件 `engine.json`。将 `runtime` 设为下文 `$runtime` 的绝对路径，`engine` 设为 `$engine` 的绝对路径，`tools` 填存放 FFmpeg 和 FFprobe 的目录数组。路径可用正斜杠，双击重新启动后再检查曲库状态。个人设置只保存在本地。
+
 ## 先检查
 
-在项目根目录的 PowerShell 中运行以下命令。便携包用户将本文中的 `node` 换成 `.\runtime\node.exe`。例如 `.\runtime\node.exe scripts/diagnostics.cjs`。文末的源码测试需在 Git 检出中执行。
+在项目根目录的 PowerShell 中运行以下命令。Web 便携包用户将本文中的 `node` 换成 `.\runtime\node.exe`。例如 `.\runtime\node.exe scripts/diagnostics.cjs`。文末的源码测试需在 Git 检出中执行。
 
 ```powershell
 node scripts/diagnostics.cjs

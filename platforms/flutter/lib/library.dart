@@ -44,6 +44,7 @@ void _byTitle(List<Data> rows) {
 class Library extends StatefulWidget {
   const Library({
     super.key,
+    this.memory,
     required this.room,
     required this.open,
     required this.edit,
@@ -54,6 +55,7 @@ class Library extends StatefulWidget {
     required this.diagnostics,
     this.backup,
   });
+  final LibraryMemory? memory;
   final Room room;
   final ValueChanged<String> open;
   final void Function(Data, Data) edit;
@@ -81,10 +83,23 @@ String _date(String value) {
 
 enum _Shelf { all, recent, favorite, trash }
 
+// Session-only navigation state, kept separate from saved song progress.
+class LibraryMemory {
+  _Shelf _tab = _Shelf.all;
+  String _query = '';
+  String? _song;
+  double _offset = 0;
+}
+
 class _LibraryState extends State<Library> {
-  _Shelf tab = _Shelf.all;
-  final search = TextEditingController();
-  final scroll = ScrollController();
+  late final memory = widget.memory ?? LibraryMemory();
+  late _Shelf tab = memory._tab;
+  late final search = TextEditingController(text: memory._query);
+  late final ScrollController scroll = ScrollController(
+    initialScrollOffset: memory._offset,
+    keepScrollOffset: false,
+  )..addListener(() => memory._offset = scroll.offset);
+  late final String? returningTo;
   bool hovering = false;
   bool? ready;
   int missingChecks = 0;
@@ -94,6 +109,7 @@ class _LibraryState extends State<Library> {
   @override
   void initState() {
     super.initState();
+    returningTo = memory._song;
     _checkEngine();
   }
 
@@ -117,12 +133,15 @@ class _LibraryState extends State<Library> {
 
   @override
   void dispose() {
+    memory._tab = tab;
+    memory._query = search.text;
     search.dispose();
     scroll.dispose();
     super.dispose();
   }
 
   void _reset() {
+    memory._song = null;
     search.clear();
     setState(() => tab = _Shelf.all);
     if (scroll.hasClients) scroll.jumpTo(0);
@@ -196,7 +215,8 @@ class _LibraryState extends State<Library> {
         (a, b) =>
             b['trashedAt'].toString().compareTo(a['trashedAt'].toString()),
       );
-    } else {
+    }
+    if (tab == _Shelf.recent) {
       final pos = rows.indexWhere(_latest);
       if (pos > 0) rows.insert(0, rows.removeAt(pos));
     }
@@ -216,7 +236,8 @@ class _LibraryState extends State<Library> {
         )
         .firstOrNull;
     final missing = latest != null && _progress(latest).isEmpty;
-    final panel = _import(w, stacked);
+    final compact = room.songs.any((s) => s['trashedAt'] == null);
+    final panel = _import(w, stacked, compact, latest != null);
     final shelf = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -263,6 +284,7 @@ class _LibraryState extends State<Library> {
       children: [
         RoomNav(
           active: 'library',
+          hasSong: latest != null,
           song: latest == null
               ? widget.create
               : () => widget.open(latest['projectId']),
@@ -415,7 +437,7 @@ class _LibraryState extends State<Library> {
             _Shelf.recent => '最近练过的歌会出现在这里。',
             _Shelf.favorite => '点歌曲旁的心形，就能在这里找到它。',
             _Shelf.trash => '回收区是空的。',
-            _Shelf.all => initial ? '导入 WAV、MP3，或打开一份整曲包' : '歌曲都在回收区。',
+            _Shelf.all => initial ? '第一次练鼓？示范曲无需配置即可播放。' : '歌曲都在回收区。',
           };
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 60),
@@ -425,13 +447,13 @@ class _LibraryState extends State<Library> {
           const SizedBox(height: 18),
           FilledButton(
             onPressed: initial
-                ? widget.importSong
+                ? widget.create
                 : noRows && tab == _Shelf.all
                 ? () => setState(() => tab = _Shelf.trash)
                 : _reset,
             child: Text(
               initial
-                  ? '导入歌曲'
+                  ? '试练《夜航》'
                   : noRows && tab == _Shelf.all
                   ? '查看回收区'
                   : '查看全部',
@@ -484,7 +506,13 @@ class _LibraryState extends State<Library> {
         children: [
           Expanded(
             child: InkWell(
-              onTap: enabled ? () => widget.open(id!) : null,
+              autofocus: enabled && id == returningTo,
+              onTap: enabled
+                  ? () {
+                      memory._song = id;
+                      widget.open(id!);
+                    }
+                  : null,
               hoverColor: const Color(0xfff7efe1),
               child: Padding(
                 padding: const EdgeInsets.only(left: 4, right: 12),
@@ -690,7 +718,7 @@ class _LibraryState extends State<Library> {
     );
   }
 
-  Widget _import(double w, bool stacked) {
+  Widget _import(double w, bool stacked, bool compact, bool hasLast) {
     final highlight = hovering ? rust : ink;
     return Container(
       decoration: BoxDecoration(
@@ -714,18 +742,19 @@ class _LibraryState extends State<Library> {
                   weight: heavy,
                 ),
                 const Spacer(),
-                TextButton.icon(
-                  style: TextButton.styleFrom(
-                    padding: EdgeInsets.zero,
-                    foregroundColor: rust,
+                if (hasLast)
+                  TextButton.icon(
+                    style: TextButton.styleFrom(
+                      padding: EdgeInsets.zero,
+                      foregroundColor: rust,
+                    ),
+                    onPressed: widget.create,
+                    icon: const Icon(Icons.play_arrow, size: 16),
+                    label: const Text(
+                      '试练示范曲',
+                      style: TextStyle(fontWeight: heavy),
+                    ),
                   ),
-                  onPressed: widget.create,
-                  icon: const Icon(Icons.play_arrow, size: 16),
-                  label: const Text(
-                    '试练示范曲',
-                    style: TextStyle(fontWeight: heavy),
-                  ),
-                ),
               ],
             ),
           ),
@@ -739,7 +768,11 @@ class _LibraryState extends State<Library> {
                 foregroundPainter: _DropOutline(hovering),
                 child: AnimatedContainer(
                   duration: const Duration(milliseconds: 140),
-                  height: stacked ? 200 : 258,
+                  height: compact
+                      ? 144
+                      : stacked
+                      ? 200
+                      : 258,
                   decoration: BoxDecoration(
                     color: hovering
                         ? const Color(0xfffff0e1)
@@ -749,12 +782,14 @@ class _LibraryState extends State<Library> {
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      SizedBox(
-                        width: stacked ? 56 : 85,
-                        height: stacked ? 44 : 68,
-                        child: const CustomPaint(painter: _Folder()),
-                      ),
-                      const SizedBox(height: 13),
+                      if (!compact) ...[
+                        SizedBox(
+                          width: stacked ? 56 : 85,
+                          height: stacked ? 44 : 68,
+                          child: const CustomPaint(painter: _Folder()),
+                        ),
+                        const SizedBox(height: 13),
+                      ],
                       label('把歌曲拖到这里', size: 16, weight: heavy),
                       const SizedBox(height: 6),
                       label('MP3 或 WAV · 最大 300 MiB', color: muted),
@@ -776,7 +811,7 @@ class _LibraryState extends State<Library> {
                             ),
                             const SizedBox(width: 7),
                             label(
-                              '选择文件',
+                              ready == false ? '匹配已有歌曲' : '选择文件',
                               size: 15,
                               weight: heavy,
                               color: Colors.white,
@@ -814,22 +849,23 @@ class _LibraryState extends State<Library> {
             Padding(
               padding: const EdgeInsets.only(bottom: 12),
               child: Text(
-                '${missingChecks > 0 ? "需检查 $missingChecks 项。" : ""}可选择原文件，匹配已导入的歌曲。分析新歌需先配齐上方列出的组件。',
+                '${missingChecks > 0 ? "需检查 $missingChecks 项。" : ""}新歌需先配置分析环境。已有歌曲可用原文件匹配。',
                 style: const TextStyle(fontSize: 14, color: muted, height: 1.6),
               ),
             ),
-          const Row(
-            children: [
-              Icon(Icons.desktop_windows_outlined, size: 16, color: muted),
-              SizedBox(width: 7),
-              Expanded(
-                child: Text(
-                  '歌曲只在本机处理，原文件保持不变。',
-                  style: TextStyle(fontSize: 14, color: muted, height: 1.6),
+          if (!compact)
+            const Row(
+              children: [
+                Icon(Icons.desktop_windows_outlined, size: 16, color: muted),
+                SizedBox(width: 7),
+                Expanded(
+                  child: Text(
+                    '歌曲只在本机处理，原文件保持不变。',
+                    style: TextStyle(fontSize: 14, color: muted, height: 1.6),
+                  ),
                 ),
-              ),
-            ],
-          ),
+              ],
+            ),
         ],
       ),
     );

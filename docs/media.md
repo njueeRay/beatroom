@@ -4,15 +4,15 @@
 
 ## 怎么看这些图片
 
-开发版的标志是暖橙方块里的白色 B 和一截浅金鼓棒。导航和浏览器标签都读取同一份[彩色母图](../web/mark.svg)。[已发布的 Windows v0.8.0](https://github.com/njueeRay/beatroom/releases/tag/v0.8.0) 使用当时的标志和截图，本文的开发版图片不代表该下载包的画面。
+Beatroom 的标志是暖橙方块里的白色 B 和一截浅金鼓棒。导航和浏览器标签都读取同一份[彩色母图](../web/mark.svg)。[已发布的 Windows v0.8.0](https://github.com/njueeRay/beatroom/releases/tag/v0.8.0) 使用当时的标志和截图，本文的开发版图片不代表该下载包的画面。
 
-下表记录本仓库中每份素材最近一次变更的 Git 提交。像素是成品尺寸，SVG 记录画布坐标。随包栏按当前 Windows 构建清单填写。项目原创素材按 [Apache-2.0](../LICENSE) 分发，保留[声明](../NOTICE)。军鼓插画由图像模型生成。演示音乐与练习截图只使用项目自制的《夜航》和基本功。
+下表记录本仓库中每份素材最近一次变更的 Git 提交。像素是成品尺寸，SVG 记录画布坐标。随包栏对应 Web 构建清单。Flutter 桌面包不附带本文档与截图。项目原创素材按 [Apache-2.0](../LICENSE) 分发，保留[声明](../NOTICE)。军鼓插画由图像模型生成。演示音乐与练习截图只使用项目自制的《夜航》和基本功。
 
 | 文件或画面 | 来源与状态 | 尺寸或音频规格 | 提交 | 随包 |
 | --- | --- | --- | --- | --- |
 | [彩色标志](../web/mark.svg) | 当前矢量母图 | 64 × 64 | `7af7de9` | 是 |
 | [深墨标志](media/beatroom-mono.svg) · [反白标志](media/beatroom-light.svg) | 当前单色稿 | 64 × 64 | `b7231cf` | 是 |
-| [Flutter 歌曲跟练](media/flutter-practice.png) | Flutter 开发版组件渲染，示范曲《夜航》与本地生成的波形 | 1440 × 810 | 当前版本 | Web 文档包 |
+| [Flutter 歌曲跟练](media/flutter-practice.png) | Flutter 开发版组件渲染，示范曲《夜航》与本地生成的波形 | 1440 × 810 | `b1558ff` | Web 文档包 |
 | [Flutter 基本功](media/flutter-drills.png) | Flutter 开发版组件渲染，内置基础节奏型 03，无用户曲库 | 1440 × 810 | `86330fa` | Web 文档包 |
 | [军鼓插画](../web/snare.png) | 首页和歌曲页，透明 PNG | 560 × 394 | `5cae949` | 是 |
 | [首次打开](media/welcome.png) · [跨节选段](media/selection.png) · [基本功](media/drills.png) | 开发版 Chrome 截图 | 1440 × 900 | `b7231cf` | 是 |
@@ -26,7 +26,7 @@
 | `cover.png` | 历史封面 | 1440 × 420 | `d98a01d` | 否 |
 | `first-play.png` · `first-session.png` | 历史首练截图 | 1360 × 820 | `7a51c60` | 否 |
 
-分享图供手动分享。GitHub 链接预览由页面的 `og:image` 决定。窄屏图只展示网页布局。核对某个发行版时请查看对应标签下的文件与包内 `BUILD.txt`、`MANIFEST.sha256`。
+分享图供手动分享。GitHub 链接预览由页面的 `og:image` 决定。窄屏图只展示网页布局。核对某个发行版时请查看对应标签下的文件与发布页的 `SHA256SUMS.txt`。
 
 ## 复现练习画面
 

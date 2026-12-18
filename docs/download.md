@@ -1,8 +1,25 @@
 # 在 Windows 上打开 Beatroom
 
-便携版自带《夜航》和基本功。新歌分析另需[本机引擎](analysis.md)。升级到 0.9 候选版前，请保存旧标签页的草稿并导出整曲备份，关闭旧页面后再换版本。旧页面缺少歌曲编号时会拒绝读取音轨和写入谱面。
+## Windows 桌面版 v0.10.0
 
-[下载发布包](https://github.com/njueeRay/beatroom/releases) · [从两拍开始](practice.md) · [分析自己的歌](analysis.md) · [English](english.md)
+从[正式发布页](https://github.com/njueeRay/beatroom/releases/tag/v0.10.0)的 Assets 下载 **Beatroom-v0.10.0-windows-x64.zip** 和 **SHA256SUMS.txt**。程序未签名。下载后在同目录打开 PowerShell，比较以下两行显示的 SHA-256，忽略大小写。若不一致，停止并重新下载。
+
+```powershell
+(Get-FileHash .\Beatroom-v0.10.0-windows-x64.zip -Algorithm SHA256).Hash
+Get-Content .\SHA256SUMS.txt
+```
+
+完整解压到本机可写的 NTFS 新目录，保留整个 `App` 目录和其中的 `portable` 标记。首次使用直接双击 **`App/Beatroom.exe`**。无需另装 Flutter、Node 或浏览器。打开《夜航》或 71 条基本功即可[开始跟练](../README.md)。自己的 MP3 和 WAV 需[配置分析引擎](analysis.md)。
+
+### 从旧版本升级
+
+- **Flutter 便携版**　先保存草稿，正常关闭旧窗口。首次启动新版前，复制旧版整份 `Library` 到新目录，和 `App` 并列。若目标已有曲库，改用全新目录，避免合并文件。只复制程序会漏掉音轨、修订和练习进度。
+- **Web 版**　先在原浏览器中保存修改，逐曲[导出整曲包并携带进度](transfer.md)。在桌面曲库恢复整曲包。复核资料、浏览器设置和未保存草稿不会自动迁移。
+- **检查与回退**　核对歌曲数量、三轨播放、修订、歌词、书签和续练位置。旧版整目录留作回退。需要回退时先另外备份新版改动，退出新版，再打开旧目录中的程序。两套目录的后续练习不会相互同步。
+
+## 旧版 Web v0.8.0
+
+以下命令只适用于浏览器版本。[下载发布包](https://github.com/njueeRay/beatroom/releases) · [从两拍开始](practice.md) · [分析自己的歌](analysis.md) · [English](english.md)
 
 ## 选对文件
 

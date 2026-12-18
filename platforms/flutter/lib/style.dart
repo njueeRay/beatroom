@@ -282,7 +282,7 @@ class RoomNav extends StatelessWidget {
                   : brand(size: brandSize * 1.3),
             ),
             SizedBox(width: (w * .03).clamp(10.0, 46.0)),
-            link('song', hasSong ? '回到原曲' : '歌曲跟练', song),
+            link('song', hasSong ? '回到原曲' : '示范曲', song),
             spacing,
             link('drills', '基本功', drills),
             spacing,

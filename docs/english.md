@@ -4,9 +4,21 @@
 
 Play two snare hits at the end of bar 4. Land the kick and crash together on beat one of bar 5. Beatroom lets you loop those two beats, hear the drum part, then play with the backing track.
 
-**Windows x64 v0.8.0** includes Node.js, the offline demo, 63 drills and full backup restore. The interface is in Chinese. Analyzing your own recording requires [separate tools and models](analysis.md). Screenshots show the development version.
+## Windows desktop
 
-## Try it without a model
+[Download v0.10.0 for Windows x64](https://github.com/njueeRay/beatroom/releases/tag/v0.10.0). Compare the SHA-256 of `Beatroom-v0.10.0-windows-x64.zip` with `SHA256SUMS.txt`. Extract the entire archive to a new writable NTFS directory. The executable is unsigned. The interface is in Chinese. Night Ride and 71 drills work offline. Analyzing your own recordings requires [separate tools and models](analysis.md).
+
+1. Double-click **`App/Beatroom.exe`** and open **夜航** (Night Ride).
+2. Choose **练习** → **选段循环**. Start at bar 4, beat 4 and end at bar 5, beat 1 inclusive. Click **设为循环**.
+3. Select **75%** and **只听鼓** (drums only). Press Space. Count “four and one and” and switch to **去鼓伴奏** (backing track) when ready.
+
+![Flutter desktop practice with Night Ride](media/flutter-practice.png)
+
+To upgrade a portable Flutter installation, save edits and quit the old app. Copy the whole **Library** folder next to **App** before first launch. Keep the old installation intact for rollback. When migrating from a browser, export full song backups including progress, then restore them in the desktop library.
+
+## Legacy web edition
+
+The following instructions and browser storage notes apply to the web edition.
 
 **Windows x64** — [Download v0.8.0](https://github.com/njueeRay/beatroom/releases/tag/v0.8.0). Compare the SHA-256 of `Beatroom-v0.8.0-windows-x64.zip` with `SHA256SUMS.txt`. Extract all files to a new writable local NTFS folder. Double-click **Beatroom.cmd** and keep the terminal open. The player opens at `http://127.0.0.1:8793/`. Use desktop Chrome or Edge. The launcher is unsigned.
 

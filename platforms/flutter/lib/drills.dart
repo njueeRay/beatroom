@@ -432,8 +432,8 @@ class _DrillsPageState extends State<DrillsPage> {
 
   Map<String, String> get _filters => {
     'all': '全部练习',
-    ..._groupNames,
     ..._targets,
+    ..._groupNames,
   };
   List<_Data> get _matches {
     final q = String.fromCharCodes(
@@ -586,6 +586,14 @@ class _DrillsPageState extends State<DrillsPage> {
     );
   }
 
+  String? _subtitle(_Data ex) {
+    final english = ex['english'] as String?;
+    if (english != null && RegExp(r'^Basic [0-9]+$').hasMatch(english)) {
+      return null;
+    }
+    return english;
+  }
+
   Widget _catalog() {
     final rows = _matches;
     return Column(
@@ -604,7 +612,39 @@ class _DrillsPageState extends State<DrillsPage> {
               bold: true,
             ),
             const SizedBox(width: 8),
-            _text('${_all.length} 条', color: rust, bold: true),
+            const Spacer(),
+            if (_targets.isNotEmpty)
+              PopupMenuButton<String>(
+                tooltip: '按问题找练习',
+                onSelected: (key) {
+                  _search.clear();
+                  _filter(key);
+                  final first = _matches.firstOrNull;
+                  if (first != null && !_matches.contains(_current)) {
+                    _select(first);
+                  } else {
+                    _reveal();
+                    _scaffold.currentState?.closeDrawer();
+                  }
+                },
+                itemBuilder: (_) => [
+                  for (final e in _targets.entries)
+                    CheckedPopupMenuItem(
+                      value: e.key,
+                      checked: e.key == _group,
+                      child: Text(e.value),
+                    ),
+                ],
+                child: SizedBox(
+                  height: 44,
+                  child: Row(
+                    children: [
+                      _text('按问题找', size: 14, color: rust, bold: true),
+                      const Icon(Icons.expand_more, size: 18, color: rust),
+                    ],
+                  ),
+                ),
+              ),
           ],
         ),
         const SizedBox(height: 14),
@@ -755,7 +795,7 @@ class _DrillsPageState extends State<DrillsPage> {
                             _text(
                               e['number'] != null
                                   ? 'PAS ${e['number']} · ${e['english']}'
-                                  : e['english'] ??
+                                  : _subtitle(e) ??
                                         '${e['bars']} 小节 · 每拍 ${e['subdivisions']} 格',
                               size: 13,
                               color: muted,
@@ -833,7 +873,7 @@ class _DrillsPageState extends State<DrillsPage> {
           [
             '${_current['meter'] ?? '4/4'} 拍',
             '${_current['bars']} 小节',
-            _current['english'],
+            _subtitle(_current),
           ].whereType<String>().join(' · '),
           color: muted,
         ),
