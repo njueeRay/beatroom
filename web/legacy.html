@@ -44,7 +44,10 @@
     save.onclick = () => {
       const song = songs.value;
       try {
-        const practice = JSON.parse(localStorage.getItem('local-drum-practice/v1/' + song));
+        const key = 'local-drum-practice/v1/' + song;
+        const owner = localStorage.getItem(key + '/owner');
+        const storage = document.querySelector('meta[name="beatroom-storage"]')?.content;
+        const practice = JSON.parse(localStorage.getItem(storage && owner && owner !== storage ? key + '/' + storage : key));
         const stems = localStorage.getItem('local-drum-practice/stem-style');
         if (!practice && !stems) {
           state.textContent = '这个浏览器中没有该曲练习记录。请确认浏览器和端口与原来相同。';

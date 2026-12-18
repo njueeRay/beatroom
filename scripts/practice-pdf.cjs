@@ -1,16 +1,11 @@
 const fs = require('node:fs/promises');
-const {existsSync} = require('node:fs');
+const {findBrowser, browserPaths} = require('./diagnostics.cjs');
 const {spawn} = require('node:child_process');
 const {once} = require('node:events');
 const {setTimeout: delay} = require('node:timers/promises');
 const os = require('node:os');
 const path = require('node:path');
 
-const browserPaths = [
-  process.env.DRUM_PRACTICE_CHROME,
-  path.join(process.env.ProgramFiles || 'C:/Program Files', 'Google/Chrome/Application/chrome.exe'),
-  path.join(process.env['ProgramFiles(x86)'] || 'C:/Program Files (x86)', 'Microsoft/Edge/Application/msedge.exe'),
-];
 let printing = false;
 
 async function connectBrowser(browser, directory, deadline) {
@@ -56,22 +51,27 @@ function protocol(socket) {
 }
 
 async function buildPdf(origin, revision, options) {
-  const browser = browserPaths.find(file => file && existsSync(file));
-  if (!browser) throw new Error('未找到本机 Chrome 或 Edge，请使用页面的「打印谱面」。');
+  const browser = findBrowser();
+  if (!browser) throw new Error('未找到本机 Chrome 或 Edge，请使用页面的「打印预览」。');
   if (printing) throw new Error('另一份 PDF 正在生成，请稍后再试。');
   printing = true;
   let directory;
   let child;
-  let socket;
+  let socket, send;
   try {
     directory = await fs.mkdtemp(path.join(os.tmpdir(), 'drum-score-'));
     const url = new URL('/?print=1', origin);
     url.searchParams.set('revision', String(revision));
+    if (options?.has('digest')) url.searchParams.set('digest', options.get('digest'));
     if (options?.has('song')) url.searchParams.set('song', options.get('song'));
     for (const kind of ['lyrics', 'notes', 'sticking']) {
       if (options?.get(kind) === '0') url.searchParams.set(kind, '0');
     }
     if (options?.get('stems') === 'split') url.searchParams.set('stems', 'split');
+    for (const key of ['printBars', 'printSize']) {
+      const values = options?.getAll(key);
+      if (values?.length === 1 && /^\d{1,3}$/.test(values[0])) url.searchParams.set(key, values[0]);
+    }
     child = spawn(browser, [
       '--headless', '--disable-gpu', '--disable-background-networking', '--disable-extensions',
       '--no-first-run', '--no-default-browser-check', '--remote-debugging-port=0',
@@ -81,7 +81,7 @@ async function buildPdf(origin, revision, options) {
     const deadline = Date.now() + 12000;
     socket = new WebSocket(await connectBrowser(child, directory, deadline));
     await once(socket, 'open', {signal: AbortSignal.timeout(3000)});
-    const send = protocol(socket);
+    send = protocol(socket);
     await send('Page.navigate', {url: url.href});
     let ready = false;
     while (Date.now() < deadline) {
@@ -102,10 +102,17 @@ async function buildPdf(origin, revision, options) {
     const printed = await send('Page.printToPDF', {preferCSSPageSize: true, printBackground: true});
     const result = Buffer.from(printed.data, 'base64');
     if (result.length < 2500 || result.subarray(0, 5).toString() !== '%PDF-') {
-      throw new Error('无法生成有效 PDF，请使用页面的「打印谱面」。');
+      throw new Error('无法生成有效 PDF，请使用页面的「打印预览」。');
     }
     return result;
   } finally {
+    // Let our temporary browser close its profile files before attempting
+    // cleanup. On Windows a killed parent can leave helpers holding locks.
+    if (send && socket.readyState === WebSocket.OPEN && child.exitCode === null) {
+      const closed = once(child, 'exit', {signal: AbortSignal.timeout(3000)}).catch(() => {});
+      send('Browser.close').catch(() => {});
+      await closed;
+    }
     socket?.close();
     if (child && child.exitCode === null && child.pid) {
       const exited = once(child, 'exit', {signal: AbortSignal.timeout(3000)}).catch(() => {});
@@ -117,4 +124,4 @@ async function buildPdf(origin, revision, options) {
   }
 }
 
-module.exports = {buildPdf};
+module.exports = {buildPdf, browserPaths};

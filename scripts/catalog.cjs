@@ -5,6 +5,8 @@ const fsp = require('node:fs/promises');
 const path = require('node:path');
 const {createHash, randomUUID} = require('node:crypto');
 const {readLayout} = require('./practice-waveform.cjs');
+const {inspectAnalysis} = require('./practice-import.cjs');
+const {loadEdits} = require('./practice-edits.cjs');
 
 const projectIdPattern = /^[a-f0-9]{64}$/;
 const tracks = {drums: 'drums.wav', backing: 'drumless.wav'};
@@ -180,24 +182,40 @@ function createCatalog(root, {busy = () => false, sampleId} = {}) {
     }).sort((a, b) => a.title.localeCompare(b.title, 'zh-CN'));
   }
 
+  async function describe(projectId) {
+    try {
+      const {manifest,meta,dir,title} = lookup(projectId);
+      const files = await fsp.readdir(dir,{withFileTypes:true});
+      const [{project,missingAudio,timeline},bytes] = await Promise.all([
+        inspectAnalysis(dir,projectId,sampleId,manifest),bytesUsed(dir,files),
+      ]);
+      const item = {...project,title,demo:manifest.demo === true,favorite:meta.favorite === true,
+        trashedAt:meta.trashedAt || null,bytes,etag:version(meta),missingAudio};
+      if (!timeline) return {...item,state:'invalid',playable:false,reason:'分析不完整，请从备份恢复'};
+      const editRoot = process.env.DRUM_PRACTICE_EDIT_DIR;
+      const edits = editRoot && path.isAbsolute(editRoot) ? path.join(editRoot,projectId) : dir;
+      try { loadEdits(path.join(edits,'edits.json'),timeline); }
+      catch (error) {
+        if (!error.recoveryRequired) throw error;
+        return {...item,state:'recovery',playable:true,reason:'当前谱异常，只读恢复'};
+      }
+      if (missingAudio.length) return {...item,state:'partial',playable:missingAudio.length < 3,
+        reason:missingAudio.length < 3 ? '缺少音轨' : '全部音轨缺失，请从备份恢复'};
+      return {...item,state:'ready',playable:true};
+    } catch {
+      return {projectId,title:'无法读取的项目 #' + projectId.slice(0,8),state:'unreadable',
+        reason:'请保留原目录，从完整备份恢复',playable:false,missingAudio:[]};
+    }
+  }
+
   async function overview() {
     const items = [];
     if (!fs.lstatSync(data, {throwIfNoEntry: false})?.isDirectory()) return {items};
-    for (const entry of await fsp.readdir(data, {withFileTypes: true})) {
-      if (!entry.isDirectory() || !validId(entry.name)) continue;
-      try {
-        const {manifest, meta, dir, title, projectId} = lookup(entry.name);
-        const files = await fsp.readdir(dir, {withFileTypes: true});
-        const names = new Set(files.filter(file => file.isFile()).map(file => file.name));
-        // A failed or still-running analysis might have only published a manifest.
-        if (!meta.trashedAt && !(names.has('timeline.json') && names.has('events.json'))) continue;
-        items.push({
-          projectId, title, demo: manifest.demo === true, favorite: meta.favorite === true,
-          trashedAt: meta.trashedAt || null, bytes: await bytesUsed(dir, files), etag: version(meta),
-          durationSeconds: manifest.durationSeconds, estimatedBpm: manifest.estimatedBpm,
-          missingAudio: ['input.wav', ...Object.values(tracks)].filter(name => !names.has(name)),
-        });
-      } catch { /* Keep a single incomplete or unreadable item from hiding the collection. */ }
+    const entries = (await fsp.readdir(data,{withFileTypes:true})).filter(row=>row.isDirectory() && validId(row.name));
+    // Bound open handles even for large libraries. Recheck every visit so
+    // replacing a broken file does not require a cache reset.
+    for (let i=0; i<entries.length; i+=4) {
+      items.push(...await Promise.all(entries.slice(i,i+4).map(entry=>describe(entry.name))));
     }
     return {items};
   }
@@ -257,8 +275,8 @@ function createCatalog(root, {busy = () => false, sampleId} = {}) {
     } catch (error) {
       req.resume();
       if (res.headersSent) return res.destroy();
-      if (error instanceof CatalogError) return sendJson(res, error.status, {error: error.message});
-      sendJson(res, 500, {error: '曲库操作失败，请检查本机文件或可用空间。'});
+      if (error instanceof CatalogError) return sendJson(res, error.status, {error: error.message,code:'CATALOG_' + error.status});
+      sendJson(res, 500, {error: '曲库操作失败，请检查本机文件或可用空间。',code:'CATALOG_IO'});
     }
   }
 

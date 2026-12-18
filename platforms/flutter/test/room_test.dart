@@ -1,0 +1,328 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+import '../lib/drill_sound.dart';
+import '../lib/drill_transport.dart';
+import '../lib/main.dart' show parseLyrics;
+import 'package:flutter_test/flutter_test.dart';
+import '../lib/room.dart';
+import '../lib/audio.dart';
+import '../lib/service.dart';
+
+class _Deck implements DeckAudio {
+  double position = 0, rate = 1;
+  bool playing = false;
+  double? start, end;
+  void open(String path) {}
+  void pause() {
+    playing = false;
+  }
+
+  void play() {
+    playing = true;
+  }
+
+  void setLoop(double? a, double? b, {bool leadIn = false}) {
+    start = a;
+    end = b;
+    if (a != null && (position < a || position >= b!)) position = a;
+  }
+
+  void setRate(double value) {
+    rate = value;
+  }
+
+  void seek(double value) {
+    position = value;
+  }
+
+  void dispose() {}
+}
+
+class _TestApi extends LocalService {
+  _TestApi(Directory dir) : super(dir, dir);
+  @override
+  Future<Data> project(String id) async => <String, dynamic>{
+    'projectId': id,
+    'durationSeconds': 6.0,
+    'tracks': {'original': true, 'backing': true},
+    'timeline': {'bars': bars(2)},
+  };
+}
+
+List<Data> bars(double t) => [
+  {
+    'number': 1,
+    'start': 0,
+    'end': t,
+    'beats': [0, 1],
+  },
+  {
+    'number': 2,
+    'start': t,
+    'end': 4,
+    'beats': [t, 3],
+  },
+  {
+    'number': 3,
+    'start': 4,
+    'end': 6,
+    'beats': [4, 5],
+  },
+];
+
+void main() {
+  test('bad engine paths are isolated and never overwritten', () async {
+    final root = await Directory.systemTemp.createTemp('beatroom-config-');
+    addTearDown(() => root.delete(recursive: true));
+    final file = File('${root.path}/engine.json');
+    expect(await readEngineConfig(file), isEmpty);
+    for (final raw in [
+      '{',
+      '[]',
+      '{"runtime":42}',
+      '{"engine":"relative"}',
+      '{"tools":[false]}',
+    ]) {
+      await file.writeAsString(raw);
+      expect(await readEngineConfig(file), isNull);
+      expect(await file.readAsString(), raw);
+    }
+    await file.writeAsString(jsonEncode({'runtime': root.absolute.path}));
+    expect((await readEngineConfig(file))?['runtime'], root.absolute.path);
+  });
+
+  test('LRC offset, repeated timestamps and silent boundary', () {
+    final cues = parseLyrics(
+      '[offset:-100]\n[00:01.10][00:04.10]练习\n[00:02.10]\n[00:12]尾部',
+      10,
+    );
+    expect(cues.map((c) => c['start']), [1.0, 4.0]);
+    expect(cues.first['end'], 2.0);
+    expect(cues.last['end'], isNull);
+  });
+  late Directory dir;
+  late Room room;
+  late _Deck deck;
+  setUp(() {
+    dir = Directory.systemTemp.createTempSync('room-test-');
+    deck = _Deck();
+    room = Room(_TestApi(dir), deck);
+  });
+  tearDown(() async {
+    await room.close();
+    dir.deleteSync(recursive: true);
+  });
+  test('two beats across a bar line survive reopening', () async {
+    await room.open('song');
+    room.setSpeed(.75);
+    room.selectBeats(1, 2, 2, 1);
+    expect([deck.start, deck.end, room.barLoop], [1, 3, false]);
+    room.persist();
+    final prefs = ProgressStore(dir)..load();
+    await room.open('song', progress: prefs.getFor('song'));
+    expect([deck.start, deck.end, deck.rate, room.loop], [1, 3, .75, true]);
+  });
+  test(
+    'saved bar loops track calibration, exact bookmarks stay on the recording',
+    () async {
+      await room.open('song');
+      room.setLoop(2, 4, byBar: true);
+      room.bookmarks.add({'start': 2.0, 'end': 4.0, 'name': 'beat'});
+      room.setDraft({'bars': bars(2.08)});
+      expect([room.number, deck.start, deck.end], [2, 2.08, 4]);
+      expect(room.bookmarks.single['start'], 2);
+      room.setDraft(null);
+      expect([deck.start, deck.end], [2, 4]);
+      room.setLoop(2, 4);
+      room.setDraft({'bars': bars(2.08)});
+      expect([deck.start, deck.end], [2, 4]);
+    },
+  );
+  test(
+    'pause and reopen preserves loop, position, speed, track and bookmarks',
+    () async {
+      await room.open('song');
+      room.setLoop(2, 4, byBar: true);
+      room.setSpeed(.75);
+      room.selectTrack('backing');
+      room.bookmarks.add({'name': 'saved', 'start': 2.5, 'end': null});
+      room.toggle();
+      deck.position = 3.13;
+      room.pause();
+      final p = ProgressStore(dir)..load();
+      expect(p.readOnly, false);
+      expect(p.state['last'], 'song');
+      await room.open('song', progress: p.getFor('song'));
+      expect(
+        [
+          deck.position,
+          deck.rate,
+          room.track,
+          room.loop,
+          room.barLoop,
+          room.playing,
+        ],
+        [3.13, .75, 'backing', true, true, false],
+      );
+      expect(room.bookmarks.single['start'], 2.5);
+      room.seek(4);
+      expect(room.loop, false);
+      expect(deck.start, null);
+    },
+  );
+  test(
+    'early attacks shift the audio window only, never anchor timestamps',
+    () async {
+      await room.open('song');
+      room.earlyAttack = true;
+      room.setLoop(2, 4, byBar: true);
+      room.seek(2);
+      expect([deck.start, deck.end, deck.position], [1.96, 3.96, 1.96]);
+      expect([room.number, room.position, room.start, room.end], [2, 2, 2, 4]);
+      room.setLoop(2, 4);
+      expect([deck.start, deck.end], [2, 4]);
+      room.setLoop(0, 2, byBar: true);
+      expect([deck.start, deck.end], [0, 2]);
+    },
+  );
+  test(
+    'final measure loop follows a merged tail without moving time bookmarks',
+    () async {
+      await room.open('song');
+      room.bookmarks.add({'name': 'note', 'start': 4.25, 'end': null});
+      room.setLoop(4, 6, byBar: true);
+      room.setDraft({
+        'bars': [
+          bars(2).first,
+          {
+            'number': 2,
+            'start': 2,
+            'end': 6,
+            'beats': [2, 3, 4, 5],
+          },
+        ],
+      });
+      expect([deck.start, deck.end], [2, 6]);
+      expect(room.bookmarks.single['start'], 4.25);
+      room.setDraft(null);
+      expect([deck.start, deck.end], [2, 6]);
+    },
+  );
+  test('history distinguishes one step from discarding every draft', () async {
+    await room.open('song');
+    room.setLoop(2, 4, byBar: true);
+    room.setDraft({'bars': bars(2.1)});
+    room.setDraft({'bars': bars(2.2)});
+    room.setDraft({'bars': bars(2.3)});
+    room.undo();
+    expect(deck.start, 2.2);
+    room.redo();
+    expect(deck.start, 2.3);
+    room.undo();
+    room.setDraft({'bars': bars(2.4)});
+    expect(room.canRedo, false);
+    room.setDraft(null);
+    expect(room.canUndo || room.dirty, false);
+    expect(deck.start, 2);
+  });
+  test(
+    'grid, count-in and marks round trip independently of transfer metadata',
+    () async {
+      await room.open('song');
+      room.grid = room.countIn = true;
+      room.sections = {2.0: 'section'};
+      room.hidden = {'hihat'};
+      room.setSpeed(.65);
+      final local = (ProgressStore(dir)..load()).getFor('song');
+      expect(local['updatedAt'], isA<int>());
+      expect(room.practice.containsKey('updatedAt'), false);
+      expect(room.practice['gridView'], true);
+      expect(room.practice['countIn'], true);
+      await room.open('song', progress: local);
+      expect(room.countIn && room.grid, true);
+      expect(room.sections[2], 'section');
+      expect(room.speed, .65);
+      expect(room.hidden, {'hihat'});
+    },
+  );
+  test('a pending autosave cannot overwrite pause or song switch', () async {
+    await room.open('song');
+    final store = room.store;
+    final pending = store.checkpoint('song', {...room.practice, 'time': 1});
+    store.save('other', {...room.practice, 'time': 2});
+    expect(await pending, isFalse);
+    expect((ProgressStore(dir)..load()).state['last'], 'other');
+    expect(
+      await store.checkpoint('song', {...room.practice, 'time': 3}),
+      isTrue,
+    );
+    final restored = ProgressStore(dir)..load();
+    expect(restored.getFor('song')['time'], 3);
+    expect(restored.getFor('other')['time'], 2);
+    expect(dir.listSync().where((e) => e.path.endsWith('.tmp')), isEmpty);
+  });
+
+  test(
+    'an interrupted temporary save never displaces the last good record',
+    () async {
+      await room.open('song');
+      room.seek(2.5);
+      room.persist();
+      final file = room.store.file;
+      final committed = file.readAsBytesSync();
+      for (final suffix in ['$pid.tmp', '$pid.1.tmp']) {
+        File('${file.path}.$suffix').writeAsStringSync('{"song":', flush: true);
+      }
+      final restored = ProgressStore(dir)..load();
+      expect(restored.readOnly, false);
+      expect(restored.getFor('song')['time'], 2.5);
+      expect(file.readAsBytesSync(), committed);
+      await restored.checkpoint('song', {...room.practice, 'time': 3});
+      expect((ProgressStore(dir)..load()).getFor('song')['time'], 3);
+    },
+  );
+
+  test('one clock drives count-in, subdivisions, loop and seek', () {
+    final transport = DrillTransport(create: () => deck);
+    final sound = DrillSound(Uint8List(4), 4, 8, .5);
+    transport.prepare(dir, sound, loop: true);
+    deck.play();
+    (int, int, bool) read(double at) {
+      deck.seek(at);
+      return transport.read(cells: 8, beats: 4, subdivisions: 2, lead: true);
+    }
+
+    expect(read(0), (0, 1, true));
+    expect(read(3.75), (0, 4, true));
+    expect(read(4), (0, 0, true));
+    expect(read(7.99), (7, 0, true));
+    expect(read(4.5), (1, 0, true));
+    transport.release();
+    transport.prepare(dir, sound, loop: false, startCell: 5);
+    expect(deck.position, 6.5);
+    transport.release();
+    final broken = DrillTransport(
+      create: () => throw StateError('unavailable'),
+    );
+    expect(() => broken.prepare(dir, sound, loop: false), throwsStateError);
+    expect(dir.listSync().where((e) => e.path.endsWith('.wav')), isEmpty);
+  });
+
+  test('damaged progress is retained, song still opens', () async {
+    final file = room.store.file;
+    for (final src in [
+      '{',
+      '{"last":"song"}',
+      '{"last":"song","song":{"speed":true}}',
+    ]) {
+      file.writeAsStringSync(src);
+      room.store.load();
+      await room.open('song');
+      expect(room.store.readOnly, true);
+      expect(room.issue, isNotNull);
+      room.setSpeed(.75);
+      expect(file.readAsStringSync(), src);
+    }
+  });
+}

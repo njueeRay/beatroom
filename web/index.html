@@ -23,10 +23,15 @@
   <link rel="stylesheet" href="/compare.css">
   <link rel="stylesheet" href="/paper.css">
   <link rel="stylesheet" href="/engrave.css">
+  <link rel="stylesheet" href="/printing.css">
   <link rel="stylesheet" href="/deck.css">
+  <script src="/local-api.js" defer></script>
+  <script src="/progress-key.js" defer></script>
   <script src="/shell.js" defer></script>
   <script src="/coach.js" defer></script>
   <script src="/studio.js" defer></script>
+  <script src="/limits.js" defer></script>
+  <script src="/bar-rules.js" defer></script>
   <script src="/annotations.js" defer></script>
   <script src="/drum-sounds.js" defer></script>
   <script src="/drum-overlay.js" defer></script>
@@ -40,17 +45,34 @@
   <script src="/layers.js" defer></script>
   <script src="/sections.js" defer></script>
   <script src="/memory.js" defer></script>
+  <script src="/return-song.js" defer></script>
   <script src="/workshop.js" defer></script>
   <script src="/revisions.js" defer></script>
+  <link rel="stylesheet" href="/clock-review.css">
+  <script src="/clock-repair.js" defer></script>
+  <script src="/clock-review.js" defer></script>
+  <script src="/listen-checks.js" defer></script>
   <script src="/audition.js" defer></script>
   <script src="/compare.js" defer></script>
+  <script src="/reference.js" defer></script>
+  <link rel="stylesheet" href="/reference.css">
   <script src="/paper.js" defer></script>
+  <script src="/voices.js" defer></script>
   <script src="/engrave.js" defer></script>
+  <script src="/printing.js" defer></script>
   <script src="/deck.js" defer></script>
+  <script src="/short-loop.js" defer></script>
+  <script src="/score-time.js" defer></script>
+  <script src="/exports.js" defer></script>
   <script src="/app.js" defer></script>
 </head>
 <body data-state="loading">
   <header id="studio-nav" data-page="song"></header>
+  <div id="practice-alerts">
+    <span id="track-warning" role="status" hidden></span>
+    <span id="progress-warning" role="status" hidden></span>
+    <button type="button" id="practice-retry" hidden>重试保存进度</button>
+  </div>
   <main class="shell studio">
     <div id="paper-bar" hidden>
       <button id="practice-tools" aria-controls="practice-drawer" aria-expanded="false" data-icon="down">练习</button>
@@ -79,6 +101,10 @@
         </section>
       </div>
     </aside>
+    <div class="print-toolbar" hidden>
+      <span><b>A4 打印预览</b><span id="print-layout"></span></span>
+      <button id="print-now" class="play" type="button" disabled>打印或另存为 PDF</button>
+    </div>
     <header class="project">
       <span id="song-art" class="record-cover" aria-hidden="true"></span>
       <div class="identity">
@@ -96,21 +122,31 @@
         <details id="exports" class="pop">
           <summary data-icon="export">导出</summary>
           <section class="export-panel pop-card" aria-labelledby="export-heading">
-        <h3 id="export-heading">导出完整谱面</h3>
-        <div class="score-actions">
-          <button id="export-midi" aria-label="下载 MIDI" type="button" disabled>MIDI</button>
-          <button id="export-musicxml" aria-label="下载 MusicXML" type="button" disabled>MusicXML</button>
-          <button id="export-pdf" aria-label="下载 PDF" type="button" disabled>PDF</button>
-          <button id="export-print" aria-label="打印谱面" type="button" disabled>打印谱面</button>
-        </div>
-        <div id="export-text-options" class="annotation-visibility" hidden>
-          <label><input id="export-lyrics" type="checkbox" checked> 导出歌词</label>
-          <label><input id="export-notes" type="checkbox" checked> 导出练习提示</label>
-          <label><input id="export-sticking" type="checkbox" checked> 导出左右手</label>
-        </div>
-        <a id="song-backup" href="/transfer.html">备份练习资料与音轨 ↗</a>
-        <p id="export-status" role="status"></p>
-      </section>
+            <button type="button" id="print-close" aria-label="关闭导出" data-icon="close"></button>
+            <h3 id="export-heading">导出完整谱面</h3>
+            <p id="export-status" role="status"></p>
+            <div id="export-text-options" class="annotation-visibility" hidden>
+              <label><input id="export-lyrics" type="checkbox" checked> 歌词</label>
+              <label><input id="export-notes" type="checkbox" checked> 练习提示</label>
+              <label><input id="export-sticking" type="checkbox" checked> 左右手</label>
+            </div>
+            <fieldset id="print-settings">
+              <legend>PDF 与打印 · A4</legend>
+              <button type="button" id="print-reset">恢复默认</button>
+              <label>每行小节<select id="print-bars"></select></label>
+              <label>音符大小<select id="print-size"></select></label>
+              <p id="print-summary" role="status"></p>
+              <div class="score-actions">
+                <button id="export-print" aria-label="打印预览" type="button" disabled>打印预览</button>
+                <button id="export-pdf" aria-label="下载 PDF" class="play" type="button" disabled>下载 PDF</button>
+              </div>
+            </fieldset>
+            <div class="score-actions">
+              <button id="export-midi" aria-label="下载 MIDI" type="button" disabled>MIDI</button>
+              <button id="export-musicxml" aria-label="下载 MusicXML" type="button" disabled>MusicXML</button>
+            </div>
+            <a id="song-backup" href="/transfer.html">备份练习资料与音轨 ↗</a>
+          </section>
         </details>
       </div>
     </header>
@@ -160,6 +196,7 @@
         </div>
       </section>
       <section id="review-panel" class="edit-panel" aria-label="审校鼓谱" hidden>
+        <details id="reference" hidden></details>
         <div id="audition-panel"></div>
         <h3>待核点</h3>
         <form id="review-form" class="edit-fields">
@@ -192,15 +229,16 @@
         <header class="edit-header">
           <div>
             <h3 id="edit-heading">编辑谱面</h3>
-            <p>点格子补上或移除一次鼓击。每拍有四格，可同时编辑不同鼓件。</p>
+            <p>校谱显示全部鼓件。点格子加减鼓击，遇到多击可逐一选择。</p>
           </div>
           <label>小节 <select id="edit-bar"></select></label>
         </header>
         <div class="sticking-tools"><button id="sticking-toggle" type="button" aria-pressed="false">编辑左右手</button></div>
         <div id="matrix-jump" role="group" aria-label="滚动到要编辑的拍位"></div>
-        <div class="edit-matrix-wrap" tabindex="0" role="region" aria-label="鼓击编辑，左右滚动查看每拍">
-          <table id="edit-matrix" aria-label="十六分音符鼓击编辑"></table>
+        <div class="edit-matrix-wrap" tabindex="-1">
+          <table id="edit-matrix" role="grid" aria-label="十六分音符鼓击编辑" aria-describedby="matrix-help"></table>
         </div>
+        <p id="matrix-help">方向键移动，回车编辑，Tab 离开。</p>
         <div class="calibration">
           <div class="edit-fields">
             <label>首拍（秒）<input id="edit-first-beat" type="number" min="0" step="0.001"></label>
@@ -298,8 +336,30 @@
             <button id="view-toggle" aria-pressed="false" data-icon="grid">节奏格</button>
           </div>
           <details id="display" class="pop">
-            <summary data-icon="sliders" title="显示与分声部" aria-label="显示与分声部"></summary>
+            <summary data-icon="sliders" title="显示与分声部" aria-label="显示与分声部" aria-describedby="staff-summary"><span id="staff-summary">谱面 100%</span></summary>
             <div class="pop-card">
+              <section id="staff-controls" aria-labelledby="staff-control-label">
+                <div class="staff-control-title">
+                  <h3 id="staff-control-label">五线谱排版</h3>
+                  <button id="staff-reset" type="button">恢复默认</button>
+                </div>
+                <div class="staff-size">
+                  <label for="staff-zoom">谱面大小</label>
+                  <button id="staff-minus" aria-label="缩小谱面" type="button">−</button>
+                  <select id="staff-zoom"></select>
+                  <button id="staff-plus" aria-label="放大谱面" type="button">＋</button>
+                </div>
+                <label class="staff-line">每行小节
+                  <select id="staff-columns">
+                    <option value="0">自动</option>
+                    <option value="1">1 节</option>
+                    <option value="2">2 节</option>
+                    <option value="3">3 节</option>
+                    <option value="4">4 节</option>
+                  </select>
+                </label>
+                <p id="staff-status" role="status"></p>
+              </section>
               <h3>显示设置</h3>
               <div id="annotation-visibility" class="annotation-visibility" hidden>
         <label><input id="show-lyrics" type="checkbox" checked> 显示歌词</label>
@@ -310,8 +370,9 @@
               <label class="notation-style">符干 <select id="stem-style"><option value="up">统一朝上</option><option value="split">鼓朝下、镲朝上</option></select></label>
               <h3>练习鼓件</h3>
               <div id="kit-list"></div>
+              <button id="kit-basic" type="button" title="仅显示和示范底鼓、军鼓、踩镲">只练三件</button>
               <button id="kit-reset">恢复全部鼓件</button>
-              <p>筛选只影响动态谱和示范鼓声。试听单个鼓件可选去鼓伴奏，开启示范。</p>
+              <p id="kit-notice" role="status">筛选只影响动态谱和示范鼓声。试听单个鼓件可选去鼓伴奏，开启示范。</p>
             </div>
           </details>
           <button id="focus" aria-pressed="false" title="专注跟练" aria-label="专注跟练"><span data-icon="focus"></span><span data-icon="shrink"></span></button>
@@ -353,6 +414,12 @@
             <select id="loop-end" aria-label="循环结束小节"></select>
             <button id="loop-toggle" aria-pressed="false" data-icon="loop" aria-label="循环"><span>循环</span></button>
           </div>
+          <details id="precision">
+            <summary>短循环实验</summary>
+            <label><input id="loop-buffer" type="checkbox"> 用音频时钟反复练</label>
+            <p>选好 8 秒以内的片段，打开循环再播放。支持变速和示范鼓。开启节拍器、计轮或长选段时用常规播放。</p>
+            <output id="buffer-status"></output>
+          </details>
           <div id="rounds-status" hidden></div>
           <div id="lesson" hidden>
             <div id="lesson-steps"><button data-lesson="0">1 底鼓军鼓</button><button data-lesson="1">2 加踩镲</button><button data-lesson="2">3 自己打</button></div>
@@ -382,9 +449,15 @@
         </section>
       </aside>
     </div>
-    <div class="print-toolbar" hidden>
-      <button id="print-now" aria-label="打印或另存为 PDF" type="button" disabled>打印或另存为 PDF</button>
-    </div>
   </main>
+  <dialog id="hit-picker" aria-labelledby="hit-title">
+    <h2 id="hit-title"></h2>
+    <p>选一击移除，其余击打和手别保留。</p>
+    <div id="hit-options"></div>
+    <form method="dialog">
+      <button type="submit" autofocus>取消</button>
+      <button type="button" id="hit-clear">清空该格</button>
+    </form>
+  </dialog>
 </body>
 </html>

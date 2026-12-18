@@ -33,7 +33,7 @@ function bindWaveform() {
     });
     host.classList.add('loaded');
   }
-  fetch('/api/waveform'+songQuery).then(response => {
+  BeatroomAPI.request('/api/waveform'+songQuery).then(response => {
     if (!response.ok) throw new Error();
     return response.json();
   }).then(data => {
@@ -60,7 +60,6 @@ function createStudio() {
   let lastLines = [];
   let lastTime = '';
   let lastPosition = -1;
-  let columns;
   function markTime(time) {
     const ratio = Math.round(10000*time/duration)/100;
     if (lastPosition !== ratio) {
@@ -150,10 +149,7 @@ function createStudio() {
   function init() {
     document.title = (project.title || '歌曲跟练')+' · Beatroom';
 
-    try {
-      localStorage.setItem('studio/last-song', project.projectId);
-      localStorage.setItem('studio/played-at/' + project.projectId, String(Date.now()));
-    } catch {}
+    ProgressKeys.remember(project.projectId);
     bindWaveform();
     get('song-start').onclick = () => seekAnnotation(0);
     entry.onclick = () => { if (entryIndex>=0) seekAnnotation(bars[entryIndex].start); };
@@ -196,17 +192,25 @@ function createStudio() {
       const above = box.top - 16;
       const below = document.querySelector('.transport').getBoundingClientRect().top - box.bottom - 16;
       display.classList.toggle('opens-up', above > below);
-      display.querySelector('.pop-card').style.maxHeight = Math.max(95, above, below) + 'px';
+      const menu = display.querySelector('.pop-card');
+      menu.style.maxHeight = Math.max(95, above, below) + 'px';
+      // The focus button can wrap onto another line. Keep the menu inside
+      // the viewport even when its trigger becomes the rightmost control.
+      menu.style.translate = 'none';
+      const {left, right} = menu.getBoundingClientRect();
+      const dx = Math.max(12 - left, Math.min(0, document.documentElement.clientWidth - 12 - right));
+      if (dx) menu.style.translate = dx + 'px';
     }
     display.addEventListener('toggle', fitSettings);
     window.addEventListener('resize', fitSettings);
-    columns = scoreColumns();
+    // Keep the song, loop, annotations and keyboard focus alive during resize.
+    let resize;
     new ResizeObserver(() => {
-      if (scoreColumns() !== columns) {
-        columns = scoreColumns();
-        if (!gridView) renderScore();
-      }
-      reveal(true);
+      clearTimeout(resize);
+      resize = setTimeout(() => {
+        engraving.redraw();
+        fitSettings();
+      }, 75);
     }).observe(score);
     const tools = [editToggle,get('review-toggle'),get('annotations-toggle')];
     for (const button of tools) button.addEventListener('click',() => {

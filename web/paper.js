@@ -16,28 +16,100 @@ function createPaper() {
   const guide = get('loop-guide');
   const matrix = get('edit-matrix');
 
-  // Buttons scroll the existing grid. They never seek, edit or alter a loop.
+  // One Tab stop for the beat picker and one for the matrix. Remember the
+  // coordinates, not a DOM node, as changing a hit rebuilds the table.
   function bindMatrix() {
     const jump = get('matrix-jump');
     const pane = matrix.parentElement;
-    let measure, mode;
+    let measure, mode, row = 0, column = 0;
+    function aim(y, x) {
+      const rows = matrix.tBodies[0]?.rows;
+      const width = rows?.[0]?.cells.length - 1;
+      if (!width) return;
+      row = Math.max(0, Math.min(rows.length - 1, y));
+      column = Math.max(0, Math.min(width - 1, x));
+      const cell = rows[row].cells[column + 1];
+      const target = cell.querySelector('button') ?? cell;
+      const previous = matrix.querySelector('[tabindex="0"]');
+      if (previous !== target) {
+        if (previous) previous.tabIndex = -1;
+        target.tabIndex = 0;
+      }
+      for (const [i, button] of [...jump.children].entries()) {
+        const selected = i === Math.floor(column / 4);
+        button.tabIndex = selected ? 0 : -1;
+        button.setAttribute('aria-pressed', String(selected));
+      }
+      return target;
+    }
+    function reveal(target) {
+      // Keep the focused cell clear of both sticky headers even with large text.
+      pane.style.scrollPaddingLeft = matrix.tHead.rows[0].cells[0].offsetWidth + 6 + 'px';
+      pane.style.scrollPaddingTop = matrix.tHead.offsetHeight + 4 + 'px';
+      pane.scrollIntoView({block:'nearest', inline:'nearest'});
+      target.scrollIntoView({block:'nearest', inline:'nearest'});
+    }
+    matrix.addEventListener('focusin', event => {
+      const cell = event.target.closest('td');
+      if (!cell) return;
+      aim(cell.parentElement.sectionRowIndex, cell.cellIndex - 1);
+      reveal(event.target);
+    });
+    matrix.addEventListener('keydown', event => {
+      if (event.target.matches('select')) {
+        const neighbor = event.shiftKey ? event.target.previousElementSibling : event.target.nextElementSibling;
+        if (event.key === 'Tab' && neighbor) {
+          event.preventDefault();
+          neighbor.focus();
+        }
+        if (event.key === 'Escape') event.target.closest('td').focus();
+        return;
+      }
+      const end = Number.MAX_SAFE_INTEGER;
+      const moves = {
+        ArrowLeft:[row,column-1], ArrowRight:[row,column+1], ArrowUp:[row-1,column], ArrowDown:[row+1,column],
+        Home:[event.ctrlKey ? 0 : row,0], End:[event.ctrlKey ? end : row,end],
+      };
+      if (Object.hasOwn(moves,event.key)) {
+        event.preventDefault();
+        aim(...moves[event.key])?.focus({preventScroll:true});
+      } else if (event.target.matches('td') && (event.key === 'Enter' || event.key === ' ')) {
+        event.preventDefault();
+        event.target.querySelector('select')?.focus();
+      }
+    });
+    jump.addEventListener('keydown', event => {
+      const current = Math.floor(column / 4);
+      const last = jump.children.length - 1;
+      const moves = {ArrowLeft:Math.max(0,current-1), ArrowRight:Math.min(current+1,last), Home:0, End:last};
+      if (!Object.hasOwn(moves,event.key)) return;
+      event.preventDefault();
+      const target = jump.children[moves[event.key]];
+      target.focus();
+      target.click();
+    });
     function draw() {
       const heads = [...matrix.querySelectorAll('thead th')].slice(1);
       const nextMode = matrix.dataset.editMode;
       if (measure !== editBar.value || mode !== nextMode) {
         mode = nextMode;
         measure = editBar.value;
+        row = column = 0;
         pane.scrollLeft = 0;
       }
       jump.hidden = !heads.length;
       const labels = heads.map(node => node.textContent);
-      if (jump.children.length === heads.length && labels.every((label,i) => jump.children[i].title === label)) return;
+      if (jump.children.length === heads.length && labels.every((label,i) => jump.children[i].title === label)) {
+        aim(row, column);
+        return;
+      }
       jump.replaceChildren(...labels.map((label,i) => {
         const button = document.createElement('button');
         button.title = label;
         button.setAttribute('aria-label','查看' + label);
         button.textContent = label.replace(/第 | 拍/g,'');
         button.onclick = () => {
+          aim(row, i * 4);
           const head = matrix.tHead.rows[0].cells[i+1];
           const space = pane.clientWidth - matrix.tHead.rows[0].cells[0].offsetWidth;
           const shift = head.getBoundingClientRect().right - pane.getBoundingClientRect().right;
@@ -45,6 +117,7 @@ function createPaper() {
         };
         return button;
       }));
+      aim(row, column);
     }
     new MutationObserver(draw).observe(matrix,{childList:true});
   }
@@ -64,6 +137,7 @@ function createPaper() {
 
   function open(mode = '') {
     if (active === mode) return;
+    const refreshScore = active === 'notation' || mode === 'notation';
     if (active === 'notation') {
       audition?.stop();
       // Keep unfinished work available. A clean matrix should reopen at the
@@ -77,6 +151,7 @@ function createPaper() {
       get(key + '-drawer').hidden = mode !== key;
     }
     get('exports').open = get('display').open = false;
+    if (refreshScore && graphics.length) renderScore();
     if (mode === 'practice') {
       workshop.refresh();
       studio.markLyrics();
@@ -124,6 +199,7 @@ function createPaper() {
     }
     document.addEventListener('keydown', event => {
       if (!active || event.key !== 'Escape' || event.defaultPrevented ||
+          event.target.closest('#edit-matrix select') ||
           body.classList.contains('focused') || !get('counter').hidden ||
           find('dialog[open], .pop[open]')) return;
       const button = get(active + '-tools');

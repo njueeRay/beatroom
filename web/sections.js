@@ -106,7 +106,7 @@ if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScop
   self.onmessage = async ({data}) => {
     if (data.sections.length) {
       try {
-        const response = await fetch('/api/waveform' + data.songQuery, {signal:AbortSignal.timeout(8000)});
+        const response = await BeatroomAPI.request('/api/waveform' + data.songQuery, {signal:AbortSignal.timeout(8000)});
         if (response.ok) {
           const {peaks} = await response.json();
           if (Array.isArray(peaks)) data.peaks = peaks;

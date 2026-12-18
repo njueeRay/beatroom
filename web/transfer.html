@@ -9,7 +9,10 @@
   <link rel="stylesheet" href="/workspace.css">
   <link rel="stylesheet" href="/cover.css">
   <link rel="stylesheet" href="/transfer.css">
+  <script src="/local-api.js" defer></script>
+  <script src="/progress-key.js" defer></script>
   <script src="/shell.js" defer></script>
+  <script src="/limits.js" defer></script>
   <script src="/transfer.js" defer></script>
 </head>
 <body>
@@ -37,8 +40,10 @@
           <span><strong>轻量练习资料</strong><small>不含音轨。恢复时需从曲库关联完全相同的三条音轨。</small></span>
         </label>
       </fieldset>
-      <p>两种备份都含已保存的鼓谱、历史修订、歌词、笔记、手法、待核点和收藏状态。</p>
-      <p>未保存的修改、模型和已导出的 PDF 等文件不会随包迁移。</p>
+      <p>两种备份都含已保存的鼓谱、选定的历史修订、歌词、笔记、手法、待核点和收藏状态。</p>
+      <label id="history-controls" hidden>历史修订<select id="history-count" aria-describedby="history-summary"></select></label>
+      <p id="history-summary" role="status"></p>
+      <p>请另存复核单、参考谱和导出的文件。草稿与模型不会打包。恢复为新歌曲后，需重新生成复核单并绑定参考谱。</p>
       <label class="check"><input id="personal" type="checkbox" checked>附上此浏览器的段落、难点、背谱记录、练习进度、书签和偏好</label>
       <p id="current"></p>
       <div class="actions">
@@ -62,6 +67,7 @@
         <p>换电脑时，先在原机「备份歌曲」中下载整曲备份。轻量备份仅适合两台电脑已有完全相同的原曲、鼓轨与伴奏。</p>
         <p>旧版没有备份按钮时，按软件包内 docs/transfer.md 的步骤导出歌曲。在原来的浏览器和地址打开旧版进度导出页，保存 JSON。</p>
         <p>先在此选择 .beatroom 文件，预览时可附加同一首歌的旧版 JSON。确认恢复后会建立独立副本。</p>
+        <p>重新导入原文件时，曲库会列出匹配的独立副本。来源不明的旧档和再次迁移的副本只能匹配字节完全相同的 WAV。遇到转码后的音轨，可直接从曲库打开。</p>
       </details>
       <div id="preview" hidden>
         <h2 id="title"></h2>

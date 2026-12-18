@@ -4,6 +4,15 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      version:
+        description: 'Optional Windows rebuild version (vMAJOR.MINOR.PATCH or pre-release)'
+        required: false
+        type: string
+      commit:
+        description: 'Full 40-character SHA of this ref, required for a rebuild'
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -11,11 +20,14 @@ permissions:
 jobs:
   source:
     runs-on: windows-latest
-    timeout-minutes: 8
+    timeout-minutes: 14
+    env:
+      PYTHONUTF8: '1'
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '22.14.0'
@@ -23,10 +35,73 @@ jobs:
       - name: Check syntax
         shell: bash
         run: |
-          for file in web/*.js scripts/*.cjs tests/service/*.cjs; do
+          git ls-files -z -- web scripts tests/service | while IFS= read -r -d '' file; do
+            case "$file" in *.js|*.cjs) ;; *) continue ;; esac
             node --check "$file"
           done
           python -m compileall -q scripts tests
+      - name: Check onset and benchmark rules without an audio engine
+        shell: bash
+        run: |
+          python tests/first_onset.py
+          python tests/score_metrics.py
+          python tests/package_windows.py
       - name: Run isolated service tests
         shell: bash
-        run: node --test tests/service/*.test.cjs
+        run: node --test --test-concurrency=1 tests/service/*.test.cjs
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22.24.0'
+          package-manager-cache: false
+      - name: Offline first practice and saved score recovery on the portable Node version
+        shell: bash
+        run: |
+          python -m pip install --disable-pip-version-check playwright==1.57.0
+          python tests/first_practice_browser.py
+          python tests/revisions_browser.py
+      - name: Rebuild and compare the Windows ZIP twice
+        if: github.event_name == 'workflow_dispatch' && (inputs.version != '' || inputs.commit != '')
+        shell: pwsh
+        env:
+          BUILD_VERSION: ${{ inputs.version }}
+          BUILD_COMMIT: ${{ inputs.commit }}
+        run: |
+          if ($env:BUILD_VERSION -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+(-([a-z]+)\.[0-9]+)?$' -or
+              $env:BUILD_COMMIT -notmatch '^[0-9a-f]{40}$' -or $env:BUILD_COMMIT -ne $env:GITHUB_SHA) {
+            throw "Set the version and the full SHA of the selected ref"
+          }
+          $archive = Join-Path $env:RUNNER_TEMP 'node-v22.24.0-win-x64.zip'
+          Invoke-WebRequest https://nodejs.org/dist/v22.24.0/node-v22.24.0-win-x64.zip -OutFile $archive
+          python scripts/package-windows.py $env:BUILD_VERSION $archive dist/one --candidate-sha $env:BUILD_COMMIT
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python scripts/package-windows.py $env:BUILD_VERSION $archive dist/two --candidate-sha $env:BUILD_COMMIT --compare dist/one
+
+  macos-arm64:
+    runs-on: macos-15
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          architecture: arm64
+          node-version: '22.24.0'
+          package-manager-cache: false
+      - name: Check the Apple Silicon foreground launcher
+        shell: bash
+        run: |
+          test "$(uname -m)" = arm64
+          test "$(node -p 'process.platform + "/" + process.arch')" = darwin/arm64
+          /bin/zsh -n platforms/macos/Beatroom.command
+          node --check platforms/macos/launch.cjs
+      - name: Isolated read-only program, writable library and three-track playback
+        shell: bash
+        run: |
+          python3 -m venv "$RUNNER_TEMP/desktop"
+          source "$RUNNER_TEMP/desktop/bin/activate"
+          python -m pip install --disable-pip-version-check playwright==1.57.0
+          python -m playwright install chromium
+          python -B tests/desktop_host.py --browser

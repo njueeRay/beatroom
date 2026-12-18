@@ -1,5 +1,22 @@
 'use strict';
 
+function decodeLyrics(bytes, encoding = 'utf-8') {
+  const text = new TextDecoder(encoding, {fatal:true}).decode(bytes);
+  if (/[\0\ufffd]/.test(text)) throw new Error('无法确认歌词编码');
+  return text;
+}
+
+function newLyrics(rows, current) {
+  const key = row => JSON.stringify([row.kind, row.start, row.end ?? null, row.text]);
+  const known = new Set(current.map(key));
+  return rows.filter(row => {
+    const id = key(row);
+    if (known.has(id)) return false;
+    known.add(id);
+    return true;
+  });
+}
+
 function parseLrc(source, duration) {
   const rows = [];
   let skipped = 0;
@@ -28,10 +45,17 @@ function parseLrc(source, duration) {
   }
   const ordered = rows.sort((a, b) => a.start - b.start);
   // Empty timed lines are LRC pauses, not annotations. Preserve their end boundary.
-  for (let i = 0; i + 1 < ordered.length; i++) {
-    if (ordered[i].text && !ordered[i + 1].text && ordered[i + 1].start > ordered[i].start) {
-      ordered[i].end = ordered[i + 1].start;
+  let pause;
+  for (let i = ordered.length; i > 0;) {
+    const start = ordered[i - 1].start;
+    let hasText = false;
+    while (i && ordered[i - 1].start === start) {
+      const row = ordered[--i];
+      if (!row.text) continue;
+      hasText = true;
+      if (pause !== undefined) row.end = pause;
     }
+    pause = hasText ? undefined : start;
   }
   return {rows: ordered.filter(row => row.text), skipped};
 }
@@ -46,6 +70,11 @@ function createAnnotationEditor({read, write, jumpTo, clock, length, save, enabl
   const kind = byId('annotation-kind');
   const list = byId('annotation-list');
   let editing = null;
+  let reading = 0;
+  const preview = document.createElement('div');
+  preview.id = 'lyrics-preview';
+  preview.hidden = true;
+  form.before(preview);
 
   function reset() {
     editing = null;
@@ -60,6 +89,11 @@ function createAnnotationEditor({read, write, jumpTo, clock, length, save, enabl
     node.textContent = label;
     node.addEventListener('click', action);
     return node;
+  }
+  function applyRows(rows) {
+    const issue = write(rows);
+    if (issue) status.textContent = '未应用，原稿保持不变。' + issue;
+    return !issue;
   }
   function render() {
     list.replaceChildren(...read().map(row => {
@@ -80,7 +114,7 @@ function createAnnotationEditor({read, write, jumpTo, clock, length, save, enabl
         text.focus();
       }), button('删除', () => {
         if (!enabled()) return;
-        write(read().filter(item => item.id !== row.id));
+        if (!applyRows(read().filter(item => item.id !== row.id))) return;
         if (editing === row.id) reset();
         status.textContent = '已移除，保存后生效。';
       }));
@@ -93,7 +127,7 @@ function createAnnotationEditor({read, write, jumpTo, clock, length, save, enabl
     const from = start.valueAsNumber;
     const until = end.value === '' ? null : end.valueAsNumber;
     const content = text.value.trim();
-    if (!content || /[\x00-\x1f\x7f\ufffe\uffff]/.test(content) ||
+    if (!content || content.length > 240 || /[\x00-\x1f\x7f\ufffe\uffff]/.test(content) ||
         !Number.isFinite(from) || from < 0 || from >= length() ||
         (until !== null && (!Number.isFinite(until) || until <= from || until > length()))) {
       status.textContent = '请填写有效文字与录音范围内的时间，结束时间须晚于开始。';
@@ -104,7 +138,7 @@ function createAnnotationEditor({read, write, jumpTo, clock, length, save, enabl
       return;
     }
     const row = {id: editing ?? crypto.randomUUID(), kind: kind.value, start: from, end: until, text: content};
-    write([...read().filter(item => item.id !== row.id), row]);
+    if (!applyRows([...read().filter(item => item.id !== row.id), row])) return;
     reset();
     status.textContent = '已应用到谱面，请保存。';
   });
@@ -114,20 +148,58 @@ function createAnnotationEditor({read, write, jumpTo, clock, length, save, enabl
     const ok = await save();
     status.textContent = ok ? '已保存到本地。' : byId('edit-status').textContent || '请先应用待处理的校准。';
   });
+  function importRows({rows, skipped}) {
+    if (!enabled()) return;
+    const current = read();
+    const fresh = newLyrics(rows, current);
+    const duplicates = rows.length - fresh.length;
+    if (current.length + fresh.length > 2000) {
+      status.textContent = `未导入。整谱文字上限为 2000 条，请至少删减 ${current.length + fresh.length - 2000} 条。`;
+      return;
+    }
+    if (fresh.length && !applyRows([...current, ...fresh])) return;
+    preview.hidden = true;
+    status.textContent = '导入 ' + fresh.length + ' 条，跳过 ' + (skipped + duplicates) + ' 条。' +
+      (duplicates ? '其中重复 ' + duplicates + ' 条。' : '') +
+      (fresh.length ? '请保存。' : duplicates ? '没有新增歌词。' : '请检查时间戳和文件编码。');
+  }
   byId('annotations-import').addEventListener('change', async event => {
     const file = event.target.files[0];
     event.target.value = '';
     if (!file || !enabled()) return;
+    const ticket = ++reading;
+    preview.hidden = true;
+    preview.replaceChildren();
     if (file.size > 256 * 1024) { status.textContent = 'LRC 文件不能超过 256 KiB。'; return; }
-    try {
-      const {rows, skipped} = parseLrc(await file.text(), length());
-      if (!enabled()) return;
-      if (read().length + rows.length > 2000) { status.textContent = '导入后会超过 2000 条，请拆分或删减 LRC。'; return; }
-      if (rows.length) write([...read(), ...rows]);
-      status.textContent = `导入 ${rows.length} 条，跳过 ${skipped} 条。${rows.length ? '请保存。' : '请检查时间戳和文件编码。'}`;
-    } catch {
-      status.textContent = '读取 LRC 失败，请重试。';
+    let bytes;
+    try { bytes = await file.arrayBuffer(); }
+    catch { if (ticket === reading) status.textContent = '读取 LRC 失败，请重试。'; return; }
+    if (ticket !== reading || !enabled()) return;
+    let source;
+    try { source = decodeLyrics(bytes); }
+    catch {
+      status.textContent = '未导入。请确认中文预览，或将原文件另存为 UTF-8 后重试。';
+      let alternate;
+      try { alternate = parseLrc(decodeLyrics(bytes, 'gb18030'), length()); }
+      catch { return; }
+      if (!alternate.rows.length) return;
+      const title = document.createElement('strong');
+      title.textContent = '可能是 GBK / GB18030，确认文字无误再导入';
+      const lines = document.createElement('p');
+      lines.textContent = alternate.rows.slice(0, 3).map(row => row.text).join(' ／ ');
+      preview.replaceChildren(title, lines, button('确认导入中文歌词', () => {
+        if (reading === ticket && !preview.hidden) importRows(alternate);
+      }), button('取消导入', () => {
+        preview.hidden = true;
+        status.textContent = '已取消，原有歌词保持不变。';
+      }));
+      preview.hidden = false;
+      preview.querySelector('button').focus();
+      return;
     }
+    importRows(parseLrc(source, length()));
   });
   return {render, reset};
 }
+
+if (typeof module !== 'undefined') module.exports = {parseLrc, decodeLyrics, newLyrics};

@@ -53,4 +53,5 @@
   }
 
   globalThis.DrumRegroup = Object.freeze({ options, apply });
+  if (typeof module !== 'undefined') module.exports = globalThis.DrumRegroup;
 })();

@@ -6,7 +6,7 @@ const path = require('node:path');
 const {createHash, randomUUID} = require('node:crypto');
 const diagnostics = require('./diagnostics.cjs');
 const {validateAnalysis} = require('./practice-edits.cjs');
-const {uuid, run, readJSON, checkSpace, durationOfWave, ImportError} = require('./practice-import.cjs');
+const {uuid, run, readJSON, checkSpace, durationOfWave, ImportError, failureCode, jobState} = require('./practice-import.cjs');
 
 async function digest(file, signal) {
   const hash = createHash('sha256');
@@ -92,17 +92,19 @@ function createReanalysis(root, importer, {diagnose = diagnostics.diagnose, anal
   async function processJob({projectId, projectDir, project}, task) {
     const {signal} = task.controller;
     const {job} = task;
-    const change = phase => { job.phase = phase; };
+    const change = (phase,state = jobState(phase)) => {
+      if (!signal.aborted || phase === 'cancelled') Object.assign(job,{phase,state});
+    };
     let work;
     try {
       const duration = project.durationSeconds;
       const input = path.join(await directory(projectDir), 'input.wav');
       if (project.projectId !== projectId || !Number.isFinite(duration) || duration <= 0 ||
-          Math.abs(await durationOfWave(input) - duration) > 0.1) throw new ImportError('原曲音轨与项目不匹配。');
+          Math.abs(await durationOfWave(input) - duration) > 0.1) throw new ImportError('原曲音轨与项目不匹配。','INVALID_AUDIO');
       await directory(local, true);
       signal.throwIfAborted();
       const report = await diagnose(root);
-      if (!report.ready) throw new ImportError('本机分析环境未就绪，请到曲库检查分析环境。');
+      if (!report.ready) throw new ImportError('本机分析环境未就绪，请到曲库检查分析环境。','ENGINE_UNAVAILABLE');
       checkSpace(duration, report.freeBytes);
       signal.throwIfAborted();
       const base = await history(projectId, true);
@@ -112,6 +114,7 @@ function createReanalysis(root, importer, {diagnose = diagnostics.diagnose, anal
       await fsp.copyFile(input, source, fs.constants.COPYFILE_EXCL);
       const inputHash = await digest(source, signal);
       signal.throwIfAborted();
+      change('preparing','queued');
       await analyze(root, source, result, change, signal, {reanalysis: true});
       signal.throwIfAborted();
       change('finishing');
@@ -134,10 +137,12 @@ function createReanalysis(root, importer, {diagnose = diagnostics.diagnose, anal
       }), {flag: 'wx'});
       // Publish both files together, never replace the song, edits, or another candidate.
       signal.throwIfAborted();
+      change('finishing','committing');
       fs.renameSync(pending, path.join(base, job.id));
       change('done');
     } catch (error) {
       change(signal.aborted ? 'cancelled' : 'failed');
+      if (!signal.aborted) job.code = failureCode(error);
       if (!signal.aborted) job.error = error instanceof ImportError ? error.message :
         '重新分析失败，原曲和修订已保留。请检查音轨、分析环境和磁盘后重试。';
     } finally {
@@ -150,14 +155,15 @@ function createReanalysis(root, importer, {diagnose = diagnostics.diagnose, anal
     req.resume();
     const {projectId} = context;
     const id = query.get('id');
-    const error = (status, message) => sendJson(res, status, {error: message});
+    const error = (status, message, code = 'REANALYSIS_' + status) => sendJson(res, status, {error: message,code});
     if (id !== null && (!uuid.test(id) || query.getAll('id').length !== 1)) return error(400, '无效的候选编号。');
     if (url === '/api/reanalysis/cancel') {
       if (req.method !== 'POST') return error(405, '请用 POST 取消任务。');
       const task = active;
       if (!busy(projectId) || task.job.id !== id || ['done','failed','cancelled'].includes(task.job.phase)) {
-        return error(409, '任务已结束或编号不匹配。');
+        return error(409, '任务已结束或编号不匹配。','JOB_NOT_ACTIVE');
       }
+      task.job.state = 'cancelling';
       task.controller.abort();
       await task.complete;
       return sendJson(res, 200, {job: task.job});
@@ -180,8 +186,8 @@ function createReanalysis(root, importer, {diagnose = diagnostics.diagnose, anal
     if (req.method !== 'POST') return error(405, '这个地址不支持该请求方式。');
     if (id) return error(400, '候选只读，请重新发起分析。');
     const release = importer.reserveAnalysis();
-    if (!release) return error(409, '已有歌曲正在导入或重新分析，请稍后重试。');
-    const job = {id: randomUUID(), phase: 'preparing', startedAt: new Date().toISOString()};
+    if (!release) return error(409, '已有歌曲正在导入或重新分析，请稍后重试。','ANALYSIS_BUSY');
+    const job = {id: randomUUID(), phase: 'preparing', state:'running', startedAt: new Date().toISOString()};
     jobs.set(projectId, job);
     const task = {projectId, job, controller: new AbortController()};
     active = task;

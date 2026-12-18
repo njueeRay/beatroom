@@ -55,11 +55,12 @@ function createAudition({apply}) {
     return clockText(ms / 1000) + '.' + String(ms % 1000).padStart(3, '0');
   };
   const interval = ({start,end}) => stamp(start) + ' – ' + stamp(end);
-  let playing, context, sound, pair, pairs = [];
+  let playing, context, sound, pair, guide, pairs = [];
 
   function stop() {
     const run = playing;
     if (!run) return;
+    const through = run.position?.();
     playing = null;
     clearInterval(run.timer);
     if (run.media) {
@@ -75,7 +76,7 @@ function createAudition({apply}) {
     run.button?.setAttribute('aria-pressed', 'false');
     field('stop').hidden = true;
     field('status').textContent = '';
-    run.onStop?.();
+    run.onStop?.({through});
   }
 
   function fail(run) {
@@ -120,13 +121,22 @@ function createAudition({apply}) {
         if (inside(time)) run.voices.push(schedulePracticeClick(context, level, when(time), !index));
       });
     }
+    // Scheduling is not playback. Report recording seconds only when the
+    // complete excerpt was queued in time and its audio clock is advancing.
+    if (context.currentTime <= origin) {
+      run.position = () => {
+        const now = context.currentTime;
+        if (context.state !== 'running' || now < origin) return;
+        return now >= until ? run.end : run.start + (now - origin) * run.rate;
+      };
+    }
     run.timer = setInterval(() => {
-      if (playing === run && context.currentTime >= until) stop();
+      if (playing === run && (context.state !== 'running' || context.currentTime >= until)) stop();
     }, 24);
   }
 
   async function listen({start, end, events = draft.events, bars = draft.bars, source = 'score',
-    click = false, label, onStop, button}) {
+    click = false, byBeat = false, label, onStop, button}) {
     stop();
     const run = playing = {start, end, rate:Number(speed.value), playhead:timeNow(), onStop, button, voices:[]};
     const names = {drums:'原鼓', original:'原曲', score:'完整谱'};
@@ -140,7 +150,10 @@ function createAudition({apply}) {
     button?.setAttribute('aria-pressed', 'true');
     try {
       if (source === 'score') {
-        await scoreClip(run, events, bars, click);
+        // Only beat windows over the current draft share its displayed hit references.
+        // Arbitrary A/B cuts and the padded meter comparison keep original seconds.
+        const sourceEvents = byBeat && events === draft.events ? coach.beatEvents(events, run) : events;
+        await scoreClip(run, sourceEvents, bars, click);
       } else {
         const clip = run.media = new Audio(project.tracks[source]);
         clip.currentTime = start;
@@ -195,6 +208,7 @@ function createAudition({apply}) {
   }
 
   function refresh() {
+    guide?.refresh();
     const marker = field('marker'), selector = field('pair');
     const previous = marker.value;
     marker.replaceChildren(new Option('当前播放位置', ''),
@@ -261,13 +275,14 @@ function createAudition({apply}) {
         </div>
       </div>
       <p id="audition-no-drums" hidden>缺少原鼓音轨，仍可听谱面合成的鼓声。</p>`;
+    guide = createListeningGuide({listen,stop});
     field('no-drums').hidden = !!project.tracks.drums;
     field('stop').addEventListener('click', stop);
     field('marker').addEventListener('change', () => {stop(); refresh();});
     field('pair').addEventListener('change', () => {stop(); showPair();});
     for (const source of ['drums', 'score']) field(source).addEventListener('click', event => {
       const range = showWindow();
-      if (range) listen({...range, source, button:event.currentTarget});
+      if (range) listen({...range, byBeat:true, source, button:event.currentTarget});
     });
     for (const name of ['split', 'merged', 'pair-drums']) {
       field(name).addEventListener('click', event => playPair(event.currentTarget, name === 'merged'));

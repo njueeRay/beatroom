@@ -5,8 +5,8 @@ const {join} = require('node:path');
 const {test} = require('node:test');
 const {runInNewContext} = require('node:vm');
 
-const source = ['drill-library.js', 'bridge.js'].map(file =>
-  readFileSync(join(__dirname, '../../web', file), 'utf8')).join('\n');
+const source = ['scripts/drill-library.cjs', 'web/bridge.js'].map(file =>
+  readFileSync(join(__dirname, '../..', file), 'utf8')).join('\n');
 const {library, actions, recommend} = runInNewContext(
   source + '\n({library:DRILL_LIBRARY, actions:drillActions, recommend:recommendDrill})',
 );
@@ -60,7 +60,7 @@ test('kick, sixteenth fills and simple beats use distinct drills and local beat 
 });
 
 test('every library step has one limb per hit without assigning a hand to two simultaneous drums', () => {
-  assert.equal(library.length, 63);
+  assert.equal(library.length, 71);
   for (const exercise of library) {
     const steps = (exercise.beats ?? 4) * exercise.subdivisions * exercise.bars;
     for (let i = 0; i < steps; i++) {

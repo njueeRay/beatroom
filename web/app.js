@@ -29,7 +29,7 @@ const GUARD = 0.001;
 const query = new URLSearchParams(location.search);
 const songQuery = query.has('song') ? `?${new URLSearchParams({song: query.get('song')})}` : '';
 const printMode = query.get('print') === '1';
-const stemPreferenceKey = 'local-drum-practice/stem-style';
+const stemPreferenceKey = ProgressKeys.stems;
 let stemStyle = query.get('stems') === 'split' ? 'split' : 'up';
 let project;
 let paper, engraving, deck;
@@ -48,7 +48,6 @@ let transition;
 let frame;
 let duration = 0;
 let autoScroll = true;
-let staffWidth = 0;
 const editToggle = get('edit-toggle');
 const editPanel = get('edit-panel');
 const editBar = get('edit-bar');
@@ -68,6 +67,7 @@ let exportBusy = false;
 let annotationEditor;
 let audition;
 let comparison;
+let referencePanel;
 let revisions;
 let lyricSpans = [];
 let annotationNodes = new Map();
@@ -86,12 +86,15 @@ const coach = printMode ? null : createPracticeCoach();
 const studio = printMode ? null : createStudio();
 const rounds = printMode ? null : createRounds();
 const workshop = printMode ? null : createWorkshop();
+function showingFullScore() {
+  return document.body.dataset.tools === 'notation';
+}
 function visibleKit() {
-  if (!coach) return KIT;
-  if (!coach.customParts && gridView) return GRID_KIT;
+  if (!coach || showingFullScore()) return KIT;
   return KIT.filter(d => coach.parts.has(d.id));
 }
 function practiceBar(source, index) {
+  if (showingFullScore()) return source;
   const bar = workshop?.memory.bar(source, index) ?? source;
   if (!coach || coach.parts.size === KIT.length) return bar;
   const slots = bar.slots.map(beat => beat.map(slot => new Set([...slot].filter(id=>coach.parts.has(id)))));
@@ -104,80 +107,18 @@ function barLabel(number) {
 
 function showMessage(text = '') {
   const node = get('message');
+  delete node.dataset.short;
   node.hidden = !text;
   node.textContent = text;
 }
 
-function startOf(beat) {
-  return Number(typeof beat === 'object' ? beat?.time ?? beat?.timeSec ?? beat?.start : beat);
-}
-
-function normaliseBars(timeline) {
-  return timeline.bars.map((bar, index) => {
-    const start = Number(bar.start);
-    const end = Number(bar.end);
-    const declared = Array.isArray(bar.beats) ? bar.beats : timeline.beats ?? [];
-    const starts = declared.map(startOf)
-      .filter((value) => Number.isFinite(value) && value >= start - GUARD && value < end - GUARD)
-      .sort((a, b) => a - b);
-    const beats = [...new Set(starts)];
-    const leading = !beats.length || beats[0] > start + GUARD;
-    const slotStarts = leading ? [start, ...beats] : beats;
-    return {
-      number: bar.number ?? index + 1, start, end, beats,
-      timeSignature: bar.timeSignature || '4/4',
-      leading, slotStarts,
-      slots: slotStarts.map(() => Array.from({ length: 4 }, () => new Set())),
-      refs: slotStarts.map(() => Array.from({ length: 4 }, () => new Map())),
-    };
-  }).filter((bar) => Number.isFinite(bar.start) && Number.isFinite(bar.end) && bar.end > bar.start);
-}
-
-// Playback can lead a boundary by a millisecond. A saved selection cannot.
+const {startOf,normaliseBars} = ScoreTime;
 function locate(time, tolerance = GUARD) {
-  let lo = 0;
-  let hi = bars.length - 1;
-  while (lo <= hi) {
-    const middle = (lo + hi) >> 1;
-    if (bars[middle].start <= time + tolerance) lo = middle + 1;
-    else hi = middle - 1;
-  }
-  const index = Math.max(0, hi);
-  const bar = bars[index];
-  let beat = -1;
-  while (beat + 1 < bar.beats.length && bar.beats[beat + 1] <= time + tolerance) beat++;
-  return [index, beat];
+  return ScoreTime.locate(bars,time,tolerance);
 }
 
 function assignEvents(events) {
-  for (const { id } of KIT) {
-    const occurrences = new Map();
-    const anchors = [];
-    hitAnchors.set(id, anchors);
-    for (const [eventIndex, event] of (events[id] ?? []).entries()) {
-      const time = startOf(event);
-      if (!Number.isFinite(time) || time < bars[0].start - GUARD || time > bars.at(-1).end) continue;
-      const occurrence = occurrences.get(time) ?? 0;
-      occurrences.set(time, occurrence + 1);
-      anchors[eventIndex] = {instrument: id, time, occurrence};
-      let [barIndex, beat] = locate(time);
-      const bar = bars[barIndex];
-      beat = Math.max(0, beat + Number(bar.leading));
-      const beatStart = bar.slotStarts[beat];
-      const beatLength = (bar.slotStarts[beat + 1] ?? bar.end) - beatStart;
-      let subdivision = Math.max(0, Math.round(4 * (time - beatStart) / beatLength));
-      if (subdivision >= 4) {
-        if (beat + 1 < bar.slotStarts.length) { beat++; subdivision = 0; }
-        else if (barIndex + 1 < bars.length) { barIndex++; beat = 0; subdivision = 0; }
-        else subdivision = 3;
-      }
-      const target = bars[barIndex];
-      target.slots[beat][subdivision].add(id);
-      const references = target.refs[beat][subdivision];
-      if (!references.has(id)) references.set(id, []);
-      references.get(id).push(eventIndex);
-    }
-  }
+  ScoreTime.assignEvents(bars,events,KIT,hitAnchors);
 }
 
 function stickingKey({instrument, time, occurrence}) {
@@ -199,7 +140,9 @@ function svg(tag, attrs = {}) {
 }
 
 function line(parent, x1, y1, x2, y2, kind) {
-  parent.append(svg('line', { x1, y1, x2, y2, class: kind }));
+  const mark = svg('line', { x1, y1, x2, y2, class: kind });
+  parent.append(mark);
+  return mark;
 }
 
 function signature(parent, x, text) {
@@ -222,13 +165,12 @@ function drawRest(parent, x, slots) {
   parent.append(rest);
 }
 
-function drawChord(parent, x, instruments, slots, beams) {
+function drawChord(parent, center, instruments, slots, stem, beams, slot) {
   const notes = KIT.filter(({ id }) => instruments.has(id));
-  if (stemStyle === 'split') {
-    drawStem(parent, x, notes.filter(note => note.cross), slots, 'up', beams);
-    drawStem(parent, x, notes.filter(note => !note.cross), slots, 'down', beams);
-  } else drawStem(parent, x, notes, slots, 'up', beams);
-  for (const { y, cross } of notes) {
+  drawStem(parent, center, notes, slots, stem, beams, slot);
+  for (const { id, y, cross } of notes) {
+    // Adjacent cymbals share a stem, on opposite sides of it.
+    const x = center + (id === 'cymbal' && instruments.has('hihat') ? 8.5 : 0);
     if (y <= 41) line(parent, x - 7, 42, x + 7, 42, 'ledger');
     if (cross) {
       line(parent, x - 3.8, y - 3.8, x + 3.8, y + 3.8, 'xmark');
@@ -239,10 +181,10 @@ function drawChord(parent, x, instruments, slots, beams) {
   }
 }
 
-function drawStem(parent, x, notes, slots, direction, beams) {
+function drawStem(parent, x, notes, slots, direction, beams, slot) {
   if (!notes.length) return;
   const down = direction === 'down';
-  const group = svg('g', { 'data-stem-direction': direction });
+  const group = svg('g', { 'data-stem-direction': direction, 'data-duration': slots });
   const stem = x + (down ? -4 : 4);
   const tip = down ? notes.at(-1).y + 25 : Math.min(33, notes[0].y - 17);
   const root = down ? notes[0].y : notes.at(-1).y;
@@ -255,28 +197,36 @@ function drawStem(parent, x, notes, slots, direction, beams) {
     group.append(flag);
   }
   parent.append(group);
-  if (beams && flags) beams[direction].push({stem,tip,flags,group,slots});
+  if (beams && flags) beams[direction].push({slot,tip,flags,group,slots});
 }
 
-// Join adjacent short notes within a beat and voice. Keep isolated flags.
-function beamBeat(notes, voices, slotWidth) {
+// Beams span the changing space between stems. Hooks retain their size.
+function beamBeat(notes, voices, place) {
   for (const [direction,stems] of Object.entries(voices)) {
     const down = direction==='down';
+    const offset = down ? -4 : 4;
+    function beam(first, last, y, hook = 0) {
+      const bar = line(notes, 0, y, 0, y, 'beam');
+      place.push(point => {
+        bar.setAttribute('x1', point(first) + offset);
+        bar.setAttribute('x2', point(last) + offset + hook);
+      });
+    }
     for (let start=0; start<stems.length;) {
       let end=start+1;
-      while (end<stems.length && Math.abs(stems[end].stem-stems[end-1].stem-stems[end-1].slots*slotWidth)<.01) end++;
+      while (end<stems.length && stems[end].slot === stems[end-1].slot + stems[end-1].slots) end++;
       if (end>start+1) {
         const run = stems.slice(start,end);
         const tip = (down ? Math.max : Math.min)(...run.map(item=>item.tip));
-        line(notes,run[0].stem,tip,run.at(-1).stem,tip,'beam');
-        for (const [i,{stem,group,flags}] of run.entries()) {
+        beam(run[0].slot,run.at(-1).slot,tip);
+        for (const [i,{slot,group,flags}] of run.entries()) {
           group.firstChild.setAttribute('y1',tip);
           while (group.childElementCount>1) group.lastChild.remove();
           if (flags<2) continue;
           const second = tip + (down?-4.5:4.5);
           const next = run[i+1];
-          if (next?.flags===2) line(notes,stem,second,next.stem,second,'beam');
-          else if (run[i-1]?.flags!==2) line(notes,stem,second,stem+(next?6:-6),second,'beam');
+          if (next?.flags===2) beam(slot,next.slot,second);
+          else if (run[i-1]?.flags!==2) beam(slot,slot,second,next?6:-6);
         }
       }
       start = end;
@@ -284,15 +234,17 @@ function beamBeat(notes, voices, slotWidth) {
   }
 }
 
-function drawSticking(parent, x, refs, byHit) {
+function drawSticking(parent, x, instruments, refs, byHit) {
   if (!byHit.size) return;
-  for (const {id, y} of KIT) {
-    if (coach && !coach.parts.has(id)) continue;
+  const levels = {above:0, below:0};
+  for (const {id, cross} of KIT) {
+    if (!instruments.has(id)) continue;
     const markers = stickingMarks(id, refs.get(id) ?? [], byHit);
     if (!markers.length) continue;
-    const label = svg('text', {x: x - 5.6, y: y + (id === 'cymbal' ? -1 : 2.5), class: 'sticking-mark'});
+    const y = cross ? 14 - 10 * levels.above++ : (stemStyle === 'split' ? 119 : 100) + 10 * levels.below++;
+    const label = svg('text', {x, y, class:'sticking-mark'});
     for (const {time, occurrence, hand} of markers) {
-      const glyph = svg('tspan', {'data-drum': id, 'data-hit-time': time, 'data-occurrence': occurrence, 'data-hand': hand, class: 'sticking-mark'});
+      const glyph = svg('tspan', {'data-drum': id, 'data-hit-time': time, 'data-occurrence': occurrence, 'data-hand': hand});
       glyph.textContent = hand;
       label.append(glyph);
     }
@@ -300,60 +252,85 @@ function drawSticking(parent, x, refs, byHit) {
   }
 }
 
-function renderStaff(container, bar, index, byHit) {
-  const barsPerRow = paperColumns;
-  const marker = index === 0 || (index - (printMode ? 0 : paperOffset(index))) % barsPerRow === 0 || bars[index - 1].timeSignature !== bar.timeSignature;
-  const start = marker ? 37 : 7;
-  const lead = bar.leading ? 29 : 0;
-  const width = Math.max(printMode ? 257 : 320, start + lead + bar.beats.length * 53 + 8);
-  const beatWidth = (width-start-lead-8)/Math.max(bar.beats.length,1);
-  const height = stemStyle === 'split' ? 115 : 106;
-  const node = svg('svg', { viewBox: `0 0 ${printMode ? staffWidth : Math.max(width,257)} ${height}`, class: 'notation', 'aria-hidden': 'true' });
-  const notes = svg('g', { 'pointer-events': 'none' });
+// A resize changes the spaces between hits, never the shapes themselves.
+// Keep the existing SVG, event targets and focus until the voices change.
+const staffLayouts = new WeakMap();
+function renderStaff(container, bar, index, byHit, printLine) {
+  const first = printLine ? index === printLine.start : (index - paperOffset(index)) % paperColumns === 0;
+  const marker = first || index === 0 || bars[index - 1].timeSignature !== bar.timeSignature;
+  const split = stemStyle === 'split';
+  const height = split ? 96 : 77;
+  const top = byHit.size ? -5 : 17;
+  const bottom = byHit.size ? height + 38 : height + 17;
+  const node = svg('svg', {class:'notation', role:'group', 'aria-label':'拍位'});
+  const notes = svg('g', { 'pointer-events': 'none', 'aria-hidden':'true' });
+  const guides = [];
   const beats = bar.beats.map((_, beat) => {
-    const x = start + lead + beat * beatWidth;
-    const hitbox = svg('rect', { x, y: 21, width: beatWidth, height: height - 30, class: 'beat', 'data-beat': beat + 1 });
+    const hitbox = svg('rect', { y: top+1, height: bottom-top-2, class: 'beat', 'data-beat': beat + 1 });
     node.append(hitbox);
-    if (beat > 0) line(notes, x, 46, x, 86, 'guide');
+    if (beat > 0) guides[beat] = line(notes, 0, 46, 0, 86, 'guide');
     return hitbox;
   });
-  [50, 59, 68, 77, 86].forEach((y) => line(notes, 4, y, width - 3, y, 'staff'));
-  line(notes, width - 3, 50, width - 3, 86, 'staff');
-  if (marker) {
-    for (const x of [10, 15]) notes.append(svg('rect', { x, y: 61, width: 2.3, height: 13, class: 'mark' }));
-    signature(notes, 26, bar.timeSignature);
-  }
-  if (bar.slots.every((beat) => beat.every((slot) => !slot.size))) {
-    notes.append(svg('rect', { x: (width + start) / 2 - 5, y: 59.5, width: 10, height: 3.5, class: 'mark' }));
+  const staves = [50,59,68,77,86].map(y => line(notes, 4, y, 0, y, 'staff'));
+  const end = line(notes, 0, 50, 0, 86, 'staff');
+  const clef = svg('g');
+  for (const x of [10, 15]) clef.append(svg('rect', { x, y: 61, width: 2.3, height: 13, class: 'mark' }));
+  signature(clef, 26, bar.timeSignature);
+  const placements = bar.slots.map(() => []);
+  let rest;
+  if (bar.slots.every(beat => beat.every(slot => !slot.size))) {
+    rest = svg('rect', { y: 59.5, width: 10, height: 3.5, class: 'mark' });
+    notes.append(rest);
   } else {
-    bar.slots.forEach((slots, beat) => {
-      if (bar.leading && beat === 0) {
-        const instruments = new Set(slots.flatMap((slot) => [...slot]));
-        if (instruments.size) {
-          drawChord(notes, start + 9, instruments, 1);
-          const allRefs = new Map([...instruments].map(id => [id, bar.refs[beat].flatMap(refs => refs.get(id) ?? [])]));
-          drawSticking(notes, start + 9, allRefs, byHit);
+    const voices = planVoices(bar.slots, split);
+    for (const {stem, beats:plan} of voices) {
+      plan.forEach((cells, beat) => {
+        const beams = {up:[], down:[]};
+        for (const {start:slot, duration, instruments} of cells) {
+          const group = svg('g');
+          let shift = 0;
+          if (instruments.size) {
+            drawChord(group, 0, instruments, duration, stem, beams, slot);
+            drawSticking(group, 0, instruments, bar.refs[beat][slot], byHit);
+          } else {
+            shift = voices.length === 1 ? 0 : stem === 'up' ? -35 : 8;
+            group.dataset.rest = stem;
+            group.dataset.duration = duration;
+            drawRest(group, 0, duration);
+          }
+          notes.append(group);
+          placements[beat].push(point => group.setAttribute('transform', `translate(${point(slot)} ${shift})`));
         }
-        return;
+        beamBeat(notes, beams, placements[beat]);
+      });
+    }
+  }
+  function arrange(width, first) {
+    const start = first ? 37 : 7;
+    const beatWidth = (width - start - 8) / bar.slots.length;
+    node.setAttribute('viewBox', `4 ${top} ${width - 7} ${bottom - top}`);
+    if (first && !clef.parentNode) notes.append(clef);
+    else if (!first && clef.parentNode) clef.remove();
+    for (const line of staves) line.setAttribute('x2', width - 3);
+    end.setAttribute('x1', width - 3);
+    end.setAttribute('x2', width - 3);
+    if (rest) rest.setAttribute('x', (width + start) / 2 - 5);
+    beats.forEach((box, i) => {
+      const x = start + (Number(bar.leading) + i) * beatWidth;
+      box.setAttribute('x', x);
+      box.setAttribute('width', beatWidth);
+      if (guides[i]) {
+        guides[i].setAttribute('x1', x);
+        guides[i].setAttribute('x2', x);
       }
-      let slot = 0;
-      const beams = {up:[], down:[]};
-      const slotWidth = (beatWidth-5)/4;
-      while (slot < 4) {
-        let next = slot + 1;
-        while (next < 4 && !slots[next].size) next++;
-        let widthInSlots = next - slot >= 4 ? 4 : next - slot >= 2 && slot % 2 === 0 ? 2 : 1;
-        const x = start + lead + (beat - Number(bar.leading)) * beatWidth + 8 + slot * slotWidth;
-        if (slots[slot].size) {
-          drawChord(notes, x, slots[slot], widthInSlots, beams);
-          drawSticking(notes, x, bar.refs[beat][slot], byHit);
-        }
-        else drawRest(notes, x, widthInSlots);
-        slot += widthInSlots;
-      }
-      beamBeat(notes,beams,slotWidth);
+    });
+    placements.forEach((items, i) => {
+      const point = slot => start + i * beatWidth + 8 + slot * (beatWidth - 5) / 4;
+      for (const place of items) place(point);
     });
   }
+  arrange(printLine ? printLine.width : engraving.width(), marker);
+  if (!printMode) staffLayouts.set(node, arrange);
   node.append(notes);
   container.append(node);
   return beats;
@@ -422,7 +399,9 @@ function renderGrid(container, bar, byHit) {
 
 let paperColumns;
 function renderScore() {
-  paperColumns = scoreColumns();
+  const plan = printMode ? printPlan(bars, query) : null;
+  if (printMode) get('print-layout').textContent = plan.summary;
+  else engraving.layout();
   autoScroll = false;
   const fragment = document.createDocumentFragment();
   const textByBar = new Map();
@@ -458,15 +437,26 @@ function renderScore() {
     if (!reviewByBar.has(index)) reviewByBar.set(index, []);
     reviewByBar.get(index).push(item);
   }
-  let printRow;
+  let printRow, printLine, lineIndex = 0;
   graphics = bars.map((bar, index) => {
+    if (plan?.rows[lineIndex]?.start === index) {
+      printLine = plan.rows[lineIndex++];
+      printRow = document.createElement('div');
+      printRow.className = 'print-system';
+      printRow.style.setProperty('--print-bars', printLine.columns);
+      fragment.append(printRow);
+    }
     const node = document.createElement('div');
     node.className = 'measure';
     node.dataset.measure = bar.number;
-    node.setAttribute('role', 'button');
+    node.setAttribute('role', 'group');
     node.setAttribute('aria-label', `跳至${barLabel(bar.number)}`);
-    node.tabIndex = 0;
-    const label = document.createElement('span');
+    if (!printMode) node.tabIndex = -1;
+    const label = document.createElement(printMode ? 'span' : 'button');
+    if (!printMode) {
+      label.type = 'button';
+      label.setAttribute('aria-label', `跳至${barLabel(bar.number)}，按左右方向键选择拍位`);
+    }
     label.className = 'bar-name';
     label.textContent = barLabel(bar.number);
     if (printMode) {
@@ -478,9 +468,18 @@ function renderScore() {
         : `· 首拍 ${first.toFixed(3)} 秒 · ${bar.timeSignature}`;
       label.append(info);
     }
-    node.append(label);
+    let content = node;
+    if (!printMode && !gridView) {
+      const frame = document.createElement('div');
+      frame.className = 'staff-window';
+      content = document.createElement('div');
+      content.className = 'staff-content';
+      frame.append(content);
+      node.append(frame);
+    }
+    node.prepend(label);
     const shown = practiceBar(bar, index);
-    const beats = gridView ? renderGrid(node, shown, byHit) : renderStaff(node, shown, index, byHit);
+    const beats = gridView ? renderGrid(node, shown, byHit) : renderStaff(content, shown, index, byHit, printLine);
     const texts = textByBar.get(index);
     if (texts) {
       const annotations = document.createElement('div');
@@ -518,21 +517,10 @@ function renderScore() {
       const selected = event.target.closest('[data-beat]');
       seekAnnotation(selected ? bar.beats[Number(selected.dataset.beat) - 1] : bar.start);
     });
-    node.addEventListener('keydown', (event) => {
-      if (event.target !== node) return;
-      if (event.key !== 'Enter' && event.key !== ' ') return;
-      event.preventDefault();
-      seekAnnotation(bar.start);
-    });
-    if (printMode) {
-      if (index % 3 === 0) {
-        printRow = document.createElement('div');
-        printRow.className = 'print-system';
-        fragment.append(printRow);
-      }
-      printRow.append(node);
-    } else fragment.append(node);
-    return { node, beats };
+    if (!printMode) node.addEventListener('keydown', (event) => navigateMeasure(event, index));
+    if (printMode) printRow.append(node);
+    else fragment.append(node);
+    return { node, beats, content };
   });
   score.replaceChildren(fragment);
   engraving?.render();
@@ -551,7 +539,6 @@ function renderScore() {
   if (!printMode) {
     studio.cues();
     coach.syncParts();
-    drumOverlay.setEvents(coach.demoEvents(), bars);
     updateLoopUI();
     refresh();
     studio.markLyrics();
@@ -569,11 +556,36 @@ function clampTime(time) {
   return Math.min(Math.max(0, time), Math.max(0, duration - GUARD));
 }
 
+const shortLoop = !printMode && typeof createShortLoop === 'function' ? createShortLoop({
+  current: () => ({volume:audio.muted ? 0 : audio.volume,
+    drums:get('overlay-toggle').checked ? .45*Number(get('overlay-volume').value) : 0}),
+  status:get('buffer-status'), onFrame:()=>refresh(false), onLap:()=>coach.wrapped(),
+  onStop(time) {
+    if (!transition && audio.readyState) audio.currentTime=clampTime(time);
+    updatePlay();
+    persistPractice();
+  },
+}) : null;
+function bindShortLoop() {
+  if (!shortLoop) return;
+  window.addEventListener('pagehide', () => shortLoop.stop());
+  audio.addEventListener('volumechange', shortLoop.gains);
+  for (const id of ['overlay-toggle','overlay-volume','rounds-demo-volume']) {
+    get(id).addEventListener('input',shortLoop.gains);
+  }
+  for (const id of ['loop-buffer','rounds-click']) get(id).addEventListener('change', () => {
+    shortLoop.stop();
+    if (id === 'loop-buffer') coach.stopAudio();
+  });
+}
+
 function timeNow() {
-  return transition?.time ?? audio.currentTime;
+  return transition?.time ?? shortLoop?.position() ?? audio.currentTime;
 }
 
 function jump(time) {
+  shortLoop?.stop();
+  drumOverlay?.resetPosition();
   rounds?.seek(time);
   coach?.count.cancel();
   const target = clampTime(time);
@@ -581,6 +593,14 @@ function jump(time) {
   else audio.currentTime = target;
   refresh(false);
   studio?.reveal();
+}
+
+function isLiteralCut(range, side) {
+  return range?.cuts === 'both' || range?.cuts === side;
+}
+
+function loopBounds({start,end,cuts}) {
+  return ['start','end','both'].includes(cuts) ? {start,end,cuts} : {start,end};
 }
 
 function selectedLoop() {
@@ -597,12 +617,15 @@ function selectedLoop() {
 }
 
 function updateLoopUI() {
+  shortLoop?.stop();
   loopButton.setAttribute('aria-pressed', String(loop));
   const label = loop ? '关闭循环' : '开启循环';
   loopButton.title = label;
   loopButton.setAttribute('aria-label',label);
   loopButton.querySelector('span').textContent = loop ? '循环中' : '循环';
   const range = selectedLoop();
+  if (loop && !playableRange(range)) allowLoop(range);
+  else if (get('message').dataset.short === 'true') showMessage();
   studio?.markLoop(range);
   score.classList.toggle('lesson-score',!!coach?.lessonActive);
   graphics.forEach(({ node, beats }, index) => {
@@ -616,7 +639,7 @@ function updateLoopUI() {
     });
     node.hidden = coach?.lessonActive && (index < range.first || index > range.last);
   });
-  drumOverlay?.resync();
+  drumOverlay?.setEvents(coach.demoEvents(), bars);
   rounds?.sync();
   workshop?.refresh();
   engraving?.loop();
@@ -624,8 +647,14 @@ function updateLoopUI() {
   paper?.sync();
 }
 
-function persistPractice(force = true, phrases, nextBookmarks, memory) {
-  if (!practiceKey || !bars.length || (!force && Date.now() - lastPracticeWrite < 1800)) return;
+function progressWarning(text = '') {
+  const warning = get('progress-warning');
+  if (warning.textContent !== text) warning.textContent = text;
+  warning.hidden = get('practice-retry').hidden = !text;
+}
+
+function persistPractice(force = true, phrases, nextBookmarks, memory, phraseCuts) {
+  if (project?.recoveryRequired || !practiceKey || !bars.length || (!force && Date.now() - lastPracticeWrite < 1800)) return;
   lastPracticeWrite = Date.now();
   const bounds = selectedLoop();
   try {
@@ -638,15 +667,21 @@ function persistPractice(force = true, phrases, nextBookmarks, memory) {
       return false;
     }
     localStorage.setItem(practiceKey, JSON.stringify({
-      ...(library ? {phrases:library} : {}),
+      ...(library ? {phrases:library, phraseCuts:phrases ? phraseCuts : stored.phraseCuts} : {}),
       memory: memory ?? stored.memory,
       time: timeNow(), track, speed: speed.value, loop,
-      range: {start: bounds.start, end: bounds.end},
+      range: loopBounds(bounds),
       bookmarks: nextBookmarks ?? stored.bookmarks ?? [], ...coach.practiceState(),
     }));
+    if (!get('progress-warning').hidden) {
+      progressWarning();
+      get('practice-status').textContent = '练习进度已保存。';
+    }
     return true;
   } catch {
-    get('practice-status').textContent = '浏览器无法保存本地练习状态。';
+    progressWarning('本机练习进度未保存。请检查浏览器存储空间或权限。');
+    get('practice-status').textContent = nextBookmarks ? '书签变更未保存，请重试。' : '浏览器无法保存本地练习状态。';
+    return false;
   }
 }
 
@@ -657,6 +692,54 @@ function validPoint(time) {
 function validRange(range) {
   return range && validPoint(range.start) && Number.isFinite(range.end) &&
     range.end > range.start && range.end <= duration;
+}
+
+// The audio scheduler looks ahead 75 ms. Reserve another 25 ms for a seek
+// and animation tick even at the highest practice speed (125%). Bookmarks
+// and text are recording timestamps and keep their millisecond precision.
+function playableRange(range) {
+  return validRange(range) && range.end - range.start >= .125;
+}
+
+function enclosingBeats(range) {
+  const points = [...new Set([...bars.flatMap(bar => bar.slotStarts), duration])];
+  let i = Math.max(0, points.findLastIndex(t => t <= range.start));
+  let j = points.findIndex(t => t >= range.end);
+  if (j < 0) return null;
+  while (points[j] - points[i] < .125) {
+    if (j + 1 < points.length) j++;
+    else if (i > 0) i--;
+    else return null;
+  }
+  return {start:points[i],end:points[j]};
+}
+
+function allowLoop(range = selectedLoop()) {
+  if (playableRange(range)) {
+    if (get('message').dataset.short === 'true') showMessage();
+    return true;
+  }
+  coach.stopAudio();
+  showMessage('选段过短，至少需要 0.125 秒。');
+  const message = get('message');
+  message.dataset.short = 'true';
+  const next = enclosingBeats(range);
+  if (next) {
+    const extend = document.createElement('button');
+    extend.type = 'button';
+    extend.textContent = '扩到相邻拍 ' + next.start.toFixed(3) + ' – ' + next.end.toFixed(3) + ' 秒';
+    extend.onclick = () => {
+      exactLoop = next;
+      alignLoopSelectors(next);
+      loop = true;
+      jump(next.start);
+      updateLoopUI();
+      workshop.fromBookmark();
+      persistPractice();
+    };
+    message.append(extend);
+  }
+  return false;
 }
 
 function alignLoopSelectors(range) {
@@ -683,8 +766,9 @@ function renderBookmarks() {
     open.textContent = `${item.name} · ${barLabel(bars[locate(item.start)[0]].number)} · ${clockText(item.start)}${item.end === null ? '' : '–' + clockText(item.end)}`;
     open.addEventListener('click', () => {
       coach.exitLesson(false);
-      exactLoop = item.end === null ? null : {start: item.start, end: item.end};
+      exactLoop = item.end === null ? null : loopBounds(item);
       loop = Boolean(exactLoop);
+      if (!loop) coach.setCount(false);
       if (exactLoop) alignLoopSelectors(exactLoop);
       updateLoopUI();
       jump(item.start);
@@ -711,7 +795,7 @@ function restorePractice() {
     saved = JSON.parse(raw);
     if (!saved || typeof saved !== 'object' || Array.isArray(saved)) throw new Error();
   } catch {
-    get('practice-status').textContent = '本机练习进度暂不可读，已按默认设置打开。';
+    progressWarning('本机练习进度暂不可读，已按默认设置打开。');
     return;
   }
   bookmarks = Array.isArray(saved.bookmarks) ? saved.bookmarks.filter(item =>
@@ -719,7 +803,6 @@ function restorePractice() {
     validPoint(item.start) && (item.end === null || validRange(item))
   ).slice(0, 100) : [];
   renderBookmarks();
-  coach.setCount(saved.countIn===true);
   if (saved.gridView === true) {
     gridView = true;
     viewButton.setAttribute('aria-pressed','true');
@@ -729,22 +812,40 @@ function restorePractice() {
   setPracticeSpeed(Number(saved.speed));
   if (validRange(saved.range)) {
     alignLoopSelectors(saved.range);
-    exactLoop = saved.range;
+    exactLoop = loopBounds(saved.range);
     loop = saved.loop === true;
+    coach.setCount(loop && saved.countIn === true);
     updateLoopUI();
   }
   return {time: validPoint(saved.time) || saved.time === duration ? saved.time : 0,
     track: Object.hasOwn(project.tracks, saved.track) ? saved.track : 'original'};
 }
 
+function bindDrillReturn() {
+  const key = ProgressKeys.monitor(project.projectId);
+  get('drills-link').addEventListener('click', event => {
+    if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    try { sessionStorage.setItem(key, JSON.stringify(rounds.monitor())); } catch {}
+  });
+  try {
+    const snapshot = sessionStorage.getItem(key);
+    sessionStorage.removeItem(key);
+    if (location.hash !== '#resume-practice') return;
+    history.replaceState(null, '', location.pathname + location.search);
+    if (snapshot) rounds.applyMonitor(JSON.parse(snapshot), true);
+  } catch { /* A missing session cannot block normal playback. */ }
+}
+
 function bindBookmarks() {
+  get('practice-retry').onclick = () => persistPractice();
   const add = range => {
     const field = get('bookmark-name');
     const name = field.value.trim();
     const status = get('practice-status');
     if (!name) { status.textContent = '请输入书签名称。'; field.focus(); return; }
     if (bookmarks.length >= 100) { status.textContent = '最多可保存 100 条书签。'; return; }
-    if (!commitBookmarks([...bookmarks, {name, start: range?.start ?? clampTime(timeNow()), end: range?.end ?? null}])) return;
+    const bounds = range ? loopBounds(range) : {start:clampTime(timeNow()), end:null};
+    if (!commitBookmarks([...bookmarks, {name, ...bounds}])) return;
     field.value = '';
     status.textContent = '已保存书签。';
   };
@@ -762,7 +863,9 @@ function keepLoop(time) {
 function refresh(enforce = true) {
   if (!bars.length) return;
   let time = timeNow();
-  if (enforce && loop && !audio.paused && time >= selectedLoop().end - GUARD) {
+  const running = enforce && loop && !audio.paused && !audio.seeking && !transition;
+  if (running) rounds?.progress(time);
+  if (running && time >= selectedLoop().end - GUARD && allowLoop()) {
     if (!rounds?.wrap()) {
       coach.wrapped();
       keepLoop(time + GUARD);
@@ -770,7 +873,7 @@ function refresh(enforce = true) {
     time = timeNow();
   }
   seek.value = time;
-  if (!audio.paused) persistPractice(false);
+  if (!audio.paused || shortLoop?.active) persistPractice(false);
   studio?.markTime(time);
   refreshLyrics(time);
   const [index, beat] = locate(time);
@@ -785,7 +888,7 @@ function refresh(enforce = true) {
     node.querySelectorAll(`.beat-slots[data-beat="${beat + 1}"]`).forEach((cell) => cell.classList.add('is-current'));
     const moved = currentBar !== index;
     currentBar = index;
-    if (moved && autoScroll && !audio.paused) studio?.reveal(false, true);
+    if (moved && autoScroll && (!audio.paused || shortLoop?.active)) studio?.reveal(false, true);
     if (moved) {
       studio?.positionChanged();
       if (!loop && !get('bridge-panel').hidden) workshop?.refresh();
@@ -831,12 +934,26 @@ function refreshLyrics(time) {
 }
 
 function updatePlay() {
-  const playing = coach.count.active || (transition?.resume ?? !audio.paused);
+  const playing = coach.count.active || (transition?.resume ?? (shortLoop?.active || !audio.paused));
   play.dataset.playing = playing;
   play.setAttribute('aria-label', coach.count.active ? '取消预备拍' : playing ? '暂停' : '播放');
 }
 
 function requestPlay() {
+  if (loop && !allowLoop()) return;
+  rounds?.activateClick();
+  if (loop && shortLoop && get('loop-buffer').checked && !rounds.ownsLoop) {
+    const {start,end} = selectedLoop();
+    if (end-start <= 8) {
+      shortLoop.play({start,end,speed:Number(speed.value),url:audio.src,events:coach.demoEvents()})
+        .catch(() => {
+          get('loop-buffer').checked=false;
+          if (!transition) requestPlay();
+        });
+      updatePlay();
+      return;
+    }
+  }
   audio.play().catch((error) => {
     if (error.name === 'NotAllowedError') {
       showMessage('浏览器阻止了声音。请允许本站播放声音，然后');
@@ -851,7 +968,9 @@ function requestPlay() {
 function togglePlay() {
   audition?.stop();
   if (!project || play.disabled) return;
+  if (shortLoop?.active) { shortLoop.stop(); return; }
   if (coach.count.cancel()) return;
+  if (loop && audio.paused && !allowLoop()) return;
   coach.activateDemo();
   if (transition) { transition.resume = !transition.resume; transition.withCount=transition.resume; updatePlay(); return; }
   if (audio.paused) {
@@ -861,16 +980,41 @@ function togglePlay() {
   } else audio.pause();
 }
 
+function trackLabel(name) {
+  return tracks.find(button => button.dataset.track === name)?.textContent || '未知音轨';
+}
+
+function syncTracks() {
+  const missing = [];
+  for (const button of tracks) {
+    const name = button.dataset.track;
+    button.disabled = !project.tracks[name];
+    button.setAttribute('aria-pressed', String(!button.disabled && name === track));
+    if (button.disabled) missing.push(trackLabel(name));
+  }
+  const status = get('track-warning');
+  status.hidden = !missing.length;
+  if (missing.length) status.textContent = play.disabled ? '没有可用音轨，仍可查看谱面。'
+    : `缺少${missing.join('、')}。当前音轨为${trackLabel(track)}。`;
+}
+
 function selectTrack(name) {
-  if (!project.tracks[name] || name === track && audio.getAttribute('src')) return;
+  if (!project.tracks[name]) {
+    if (name) showMessage(`缺少${trackLabel(name)}，无法切换。`);
+    return;
+  }
+  if (name === track && audio.getAttribute('src')) return;
+  audition?.stop();
   rounds?.trackChanged();
-  transition = { time: timeNow(), resume: transition?.resume ?? !audio.paused };
+  drumOverlay?.switchTrack();
+  transition = { time: timeNow(), resume: transition?.resume ?? (shortLoop?.active || !audio.paused) };
+  shortLoop?.stop();
   track = name;
   audio.pause();
   audio.src = project.tracks[name];
   setSpeed();
   showMessage();
-  tracks.forEach((button) => button.setAttribute('aria-pressed', String(button.dataset.track === name)));
+  syncTracks();
 }
 
 function setPracticeSpeed(rate) {
@@ -889,8 +1033,11 @@ function setSpeed() {
   audio.preservesPitch = true;
   if ('webkitPreservesPitch' in audio) audio.webkitPreservesPitch = true;
   const value = Number(speed.value);
+  const restart = shortLoop?.active && value !== audio.playbackRate;
+  if (restart) shortLoop.stop();
   audio.defaultPlaybackRate = value;
   audio.playbackRate = value;
+  if (restart) requestPlay();
   deck?.sync();
   paper?.sync();
 }
@@ -909,7 +1056,7 @@ function chosenBarIndex() {
 function refreshEditControls() {
   get('edit-summary').textContent = saving ? '保存中' : dirty || calibrationPending ? '未保存' : savedEdits ? '已保存' : '';
   get('edit-summary').dataset.dirty = String(dirty || calibrationPending);
-  editSave.disabled = saving || !dirty || calibrationPending;
+  editSave.disabled = project.recoveryRequired || saving || !dirty || calibrationPending;
   get('annotations-save').disabled = editSave.disabled;
   get('review-save').disabled = editSave.disabled;
   editDiscard.disabled = saving || !(dirty || calibrationPending);
@@ -929,98 +1076,13 @@ function revision() {
   return Number(savedEdits?.revision ?? 0);
 }
 
-function revisionLabel() {
-  return revision() ? `修订 ${revision()}` : '转录原稿';
+function revisionLabel(value = revision()) {
+  return value ? `修订 ${value}` : '转录原稿';
 }
 
-function exportNotice(text, kind = '') {
-  const status = get('export-status');
-  status.textContent = text;
-  status.dataset.kind = kind;
-}
-
-function syncExport() {
-  const disabled = !project || printMode || !Object.hasOwn(project, 'edits') || saving || dirty || calibrationPending || exportBusy;
-  for (const [, button] of exportButtons) button.disabled = disabled;
-  exportPrint.disabled = disabled;
-  if (!project || printMode || !Object.hasOwn(project, 'edits')) return;
-  if (dirty || calibrationPending) exportNotice('保存谱面后即可导出当前修改。');
-  else if (!exportBusy) exportNotice(`导出版本：${revisionLabel()}。`);
-}
-
-function savedFilename(response, type) {
-  const header = response.headers.get('Content-Disposition') ?? '';
-  const encoded = /filename\*=UTF-8''([^;]+)/i.exec(header);
-  if (encoded) {
-    try { return decodeURIComponent(encoded[1]); } catch { /* fallback below */ }
-  }
-  const quoted = /filename="([^"]+)"/i.exec(header);
-  if (quoted) return quoted[1];
-  const suffix = type === 'midi' ? 'mid' : type;
-  return `${project.title || '鼓谱'}-r${revision()}.${suffix}`;
-}
-
-function exportQuery() {
-  return new URLSearchParams({
-    ...(query.has('song') && {song: project.projectId}),
-    revision: revision(),
-    lyrics: get('export-lyrics').checked ? '1' : '0',
-    notes: get('export-notes').checked ? '1' : '0',
-    stems: stemStyle,
-    ...(project.stickingSchemaVersion === 1 && {sticking: get('export-sticking').checked ? '1' : '0'}),
-  });
-}
-
-async function downloadScore(type) {
-  if (dirty || calibrationPending || exportBusy) return;
-  exportBusy = true;
-  syncExport();
-  exportNotice('正在生成导出…');
-  let notice;
-  let kind = '';
-  try {
-    const response = await fetch(`/api/export/${type}?${exportQuery()}`, { cache: 'no-store' });
-    if (response.status === 409) throw new Error('谱面已在另一个页面更新。请重新加载后再导出。');
-    if (!response.ok) {
-      if (type === 'pdf') throw new Error('无法生成 PDF。请用「打印谱面」另存为 PDF。');
-      const message = await response.json().catch(() => null);
-      throw new Error(message?.error ?? `无法导出（HTTP ${response.status}）`);
-    }
-    const blob = await response.blob();
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = savedFilename(response, type);
-    document.body.append(link);
-    link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1500);
-    notice = `已下载 ${type === 'musicxml' ? 'MusicXML' : type.toUpperCase()}（${revisionLabel()}）。`;
-  } catch (error) {
-    notice = error.message;
-    kind = 'error';
-  } finally {
-    exportBusy = false;
-    syncExport();
-    if (!dirty && !calibrationPending) exportNotice(notice, kind);
-  }
-}
-
-function bindExport() {
-  exportButtons.forEach(([type, button]) => button.addEventListener('click', () => downloadScore(type)));
-  exportPrint.addEventListener('click', () => {
-    const printer = document.createElement('a');
-    printer.href = `/?print=1&${exportQuery()}`;
-    printer.target = '_blank';
-    printer.rel = 'noopener';
-    printer.click();
-  });
-  syncExport();
-}
 
 function reloadNotation() {
   bars = normaliseBars({ ...project.timeline, bars: draft.bars });
-  staffWidth = Math.max(257, ...bars.map((bar) => 45 + Number(bar.leading) * 29 + bar.beats.length * 53));
   assignEvents(draft.events);
 
   renderScore();
@@ -1030,14 +1092,20 @@ function reloadNotation() {
 }
 
 function baseDraft() {
-  return structuredClone({
-    revision: savedEdits?.revision ?? 0,
-    events: savedEdits?.events ?? project.events,
-    bars: savedEdits?.bars ?? project.timeline.bars,
-    annotations: savedEdits?.annotations ?? [],
-    reviewMarkers: savedEdits?.reviewMarkers ?? [],
-    sticking: savedEdits?.sticking ?? [],
-  });
+  return ScoreTime.draft(project,savedEdits);
+}
+
+function savePayload(score) {
+  return {...score, projectId: project.projectId};
+}
+
+function canWriteScore(score) {
+  const issue = BarRules.validateBars(score.bars, project.timeline) ||
+    (score.annotations.length > 2000 && '最多可保存 2000 条文字提示。') ||
+    (score.reviewMarkers.length > 1000 && '最多可保存 1000 个待核点。') ||
+    ScoreLimits.writeIssue(savePayload(score));
+  if (issue) editNotice(issue, 'error');
+  return !issue;
 }
 
 function markDirty(text = '修改尚未保存。') {
@@ -1051,14 +1119,18 @@ function markDirty(text = '修改尚未保存。') {
 function refreshComparison() {
   if (!reviewPanel.hidden) {
     audition?.refresh();
+    referencePanel?.refresh();
     if (!get('compare-panel').hidden) comparison?.refresh();
   }
 }
 
 function stageScore(next, focusTime = timeNow(), replay = false) {
   if (saving || calibrationPending) return false;
+  const candidate = {...next, revision: revision()};
+  // Undo must still be able to return to a legacy score above today's write limits.
+  if (!replay && !canWriteScore(candidate)) return false;
   audition?.stop();
-  draft = structuredClone({...next, revision: revision()});
+  draft = structuredClone(candidate);
   if (!replay) markDirty('已放入草稿，可撤销。保存后才会生成新修订。');
   else {
     dirty = revisions.changed();
@@ -1074,23 +1146,56 @@ function stageScore(next, focusTime = timeNow(), replay = false) {
   return true;
 }
 
-function toggleHit(barIndex, slotIndex, id) {
+function chooseHit(barIndex, slotIndex, id, indexes) {
+  const dialog = get('hit-picker');
+  const current = draft;
+  const name = KIT.find(drum => drum.id === id).name;
+  get('hit-title').textContent = `${name} · 第 ${Math.floor(slotIndex / 4) + 1} 拍第 ${slotIndex % 4 + 1} 格`;
+  const marks = new Map(draft.sticking.map(marker => [stickingKey(marker), marker.hand]));
+  const remove = selected => {
+    dialog.close();
+    if (current === draft) toggleHit(barIndex, slotIndex, id, selected);
+  };
+  get('hit-options').replaceChildren(...indexes.map((index, i) => {
+    const hit = hitAnchors.get(id)[index];
+    const hand = marks.get(stickingKey(hit));
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = `移除第 ${i + 1} 击 · ${hit.time.toFixed(3)} 秒` + (hand ? ' · ' + hand : '');
+    button.onclick = () => remove([index]);
+    return button;
+  }));
+  get('hit-clear').onclick = () => remove(indexes);
+  dialog.showModal();
+}
+
+function toggleHit(barIndex, slotIndex, id, selection) {
   if (saving) return;
   const bar = bars[barIndex];
   const beatIndex = Math.floor(slotIndex / 4);
   const subdivision = slotIndex % 4;
   const offset = beatIndex + Number(bar.leading);
-  const indexes = bar.refs[offset][subdivision].get(id) ?? [];
+  const indexes = selection ?? bar.refs[offset][subdivision].get(id) ?? [];
+  if (indexes.length > 1 && !selection) return chooseHit(barIndex, slotIndex, id, indexes);
   if (indexes.length) {
-    const removed = new Set(indexes.map(index => stickingKey(hitAnchors.get(id)[index])));
-    draft.sticking = draft.sticking.filter(marker => !removed.has(stickingKey(marker)));
-    draft.events[id] = draft.events[id].filter((_, index) => !indexes.includes(index));
+    const removed = new Set(indexes);
+    const anchors = hitAnchors.get(id);
+    const dropped = new Set(indexes.map(index => stickingKey(anchors[index])));
+    // Equal-time hits are distinguished by their ordinal in the event array.
+    // Deleting just one shifts the following ordinals, but never their hands.
+    const single = indexes.length === 1 && anchors[indexes[0]];
+    draft.sticking = draft.sticking.filter(mark => !dropped.has(stickingKey(mark))).map(mark =>
+      single && mark.instrument === id && mark.time === single.time && mark.occurrence > single.occurrence
+        ? {...mark, occurrence: mark.occurrence - 1} : mark);
+    draft.events[id] = draft.events[id].filter((_, index) => !removed.has(index));
     markDirty(`移除 ${indexes.length} 个原始击打。修改尚未保存。`);
   } else {
     const start = bar.beats[beatIndex];
     const end = bar.beats[beatIndex + 1] ?? bar.end;
     const time = Math.round((start + (end - start) * subdivision / 4) * 1e6) / 1e6;
-    draft.events[id] = [...(draft.events[id] ?? []), time].sort((a, b) => startOf(a) - startOf(b));
+    const events = {...draft.events, [id]: [...draft.events[id], time].sort((a, b) => startOf(a) - startOf(b))};
+    if (!canWriteScore({...draft, events})) return;
+    draft.events = events;
     markDirty('补上 1 个击打。修改尚未保存。');
   }
   reloadNotation();
@@ -1108,6 +1213,7 @@ function appendStickingControls(cell, indexes, instrument, name, slot, subdivisi
     const anchor = hitAnchors.get(instrument)[index];
     const key = stickingKey(anchor);
     const input = document.createElement('select');
+    input.tabIndex = -1;
     input.dataset.stickingDrum = instrument;
     input.dataset.stickingSlot = slot;
     input.dataset.hitTime = anchor.time;
@@ -1119,8 +1225,15 @@ function appendStickingControls(cell, indexes, instrument, name, slot, subdivisi
     input.disabled = saving;
     input.addEventListener('change', () => {
       if (saving) return;
-      draft.sticking = draft.sticking.filter(item => stickingKey(item) !== key);
-      if (input.value) draft.sticking.push({...anchor, hand: input.value});
+      const sticking = draft.sticking.filter(item => stickingKey(item) !== key);
+      if (input.value) {
+        sticking.push({...anchor, hand: input.value});
+        if (!canWriteScore({...draft, sticking})) {
+          input.value = draft.sticking.find(item => stickingKey(item) === key)?.hand ?? '';
+          return;
+        }
+      }
+      draft.sticking = sticking;
       markDirty('已更新左右手。修改尚未保存。');
       renderScore();
     });
@@ -1140,6 +1253,7 @@ function renderEditMatrix() {
   const hasEditableLead = stickingEdit && bar.leading;
   const beatCount = bar.beats.length + Number(hasEditableLead);
   const beatNumbers = Array.from({length: beatCount}, (_, index) => index - Number(hasEditableLead));
+  const byHit = new Map(draft.sticking.map(item => [stickingKey(item), item]));
   for (const beat of beatNumbers) {
     const title = document.createElement('th');
     title.scope = 'colgroup';
@@ -1164,17 +1278,24 @@ function renderEditMatrix() {
         const slot = beat * 4 + subdivision;
         const cell = document.createElement('td');
         cell.classList.toggle('beat-edge', subdivision === 3);
+        const hands = stickingMarks(id, indexes, byHit).map(marker => marker.hand);
+        const when = beat < 0 ? '拍前' : `第 ${beat + 1} 拍`;
+        const summary = `${name} ${when}第 ${subdivision + 1} 格，${count} 个击打` +
+          (hands.length ? '，手别 ' + hands.join('、') : '');
         if (stickingEdit) {
+          cell.tabIndex = -1;
+          cell.setAttribute('aria-label', summary + (count && id !== 'kick' ? '，按回车编辑手别' : ''));
           appendStickingControls(cell, indexes, id, name, slot, subdivision);
           line.append(cell);
           return;
         }
         const button = document.createElement('button');
         button.type = 'button';
+        button.tabIndex = -1;
         button.dataset.drum = id;
         button.dataset.slot = slot;
         button.setAttribute('aria-pressed', String(count > 0));
-        button.setAttribute('aria-label', `${name} 第 ${beat + 1} 拍第 ${subdivision + 1} 格，${count ? `移除 ${count} 个击打` : '添加击打'}`);
+        button.setAttribute('aria-label', summary + (count > 1 ? '，选择要移除的击打' : count ? '，移除' : '，添加击打'));
         button.textContent = count > 1 ? count : count ? '●' : '·';
         button.disabled = saving;
         button.addEventListener('click', () => toggleHit(index, slot, id));
@@ -1194,6 +1315,12 @@ function renderEditMatrix() {
 function showCalibration() {
   const bar = bars[chosenBarIndex()];
   firstBeat.value = (bar.beats[0] ?? bar.start).toFixed(3);
+  meter.querySelector('[data-original]')?.remove();
+  if (!/^[2-7]\/4$/.test(bar.timeSignature)) {
+    const original = new Option(bar.timeSignature + '（原谱）', bar.timeSignature);
+    original.dataset.original = '';
+    meter.add(original);
+  }
   meter.value = bar.timeSignature;
   renderEditMatrix();
   refreshEditControls();
@@ -1212,38 +1339,43 @@ function remakeBeats(bar, start, end, count, keepObserved, alignFirst = true) {
 function applyCalibration() {
   if (saving || !calibrationPending) return;
   const index = chosenBarIndex();
-  const bar = bars[index];
-  const previous = bars[index - 1];
+  // Use the stored beats, including pickups and partial bars. The display
+  // clock can omit beats very close to an edge.
+  const bar = draft.bars[index];
+  const previous = draft.bars[index - 1];
   const move = index > 0 && Math.abs(firstBeat.valueAsNumber - (bar.beats[0] ?? bar.start)) > 0.0005;
   if (index > 0 && !Number.isFinite(firstBeat.valueAsNumber)) {
-    editNotice('请输入有效的首拍秒数。', 'error');
+    editNotice(`${barLabel(bar.number)}请输入有效的首拍秒数。`, 'error');
     return;
   }
   const start = move ? firstBeat.valueAsNumber : bar.start;
   const count = Number(meter.value.split('/')[0]);
-  if (!Number.isInteger(count) || count < 2 || count > 7) {
-    editNotice('请选择 2/4 至 7/4 范围内的拍号。', 'error');
+  const meterChanged = meter.value !== bar.timeSignature;
+  if (meterChanged && !/^[2-7]\/4$/.test(meter.value)) {
+    editNotice(`${barLabel(bar.number)}请选择 2/4 至 7/4 范围内的拍号。`, 'error');
     return;
   }
   if (move && (start <= previous.start + 0.08 || start >= bar.end - 0.08)) {
-    editNotice('首拍必须落在上一小节起点和本小节终点之间，并保留至少 0.08 秒的间隔。', 'error');
+    editNotice(`${barLabel(bar.number)}的首拍必须落在上一小节起点和本小节终点之间，间隔须大于 0.08 秒。`, 'error');
     return;
   }
-  const meterChanged = meter.value !== bar.timeSignature;
   if (meterChanged || move) {
+    const candidate = draft.bars.slice();
     if (move) {
-      const pickup = Number(previous.number) === 0;
-      const previousCount = pickup ? previous.beats.length : Number(previous.timeSignature.split('/')[0]);
-      draft.bars[index - 1].end = start;
-      draft.bars[index - 1].beats = remakeBeats(previous, previous.start, start, previousCount, true, !pickup);
+      const pickup = previous.number === 0;
+      const regular = /^[2-7]\/4$/.test(previous.timeSignature) &&
+        (pickup || previous.timeSignature === previous.beats.length + '/4');
+      candidate[index - 1] = {...previous, end: start, beats: regular
+        ? remakeBeats(previous, previous.start, start, previous.beats.length, true, !pickup)
+        : previous.beats};
     }
-    const terminal = Number(bar.number) === 0 || index === bars.length - 1;
-    const targetCount = !meterChanged && terminal ? Math.max(1, Math.min(bar.beats.length, count)) : count;
-    draft.bars[index] = {
+    candidate[index] = {
       number: bar.number, start, end: bar.end,
-      beats: remakeBeats(bar, start, bar.end, targetCount, !meterChanged),
+      beats: remakeBeats(bar, start, bar.end, meterChanged ? count : bar.beats.length, !meterChanged),
       timeSignature: meter.value,
     };
+    if (!canWriteScore({...draft, bars: candidate})) return;
+    draft.bars = candidate;
     markDirty('已应用校准。修改尚未保存。');
     reloadNotation();
     keepLoop(timeNow());
@@ -1254,18 +1386,20 @@ function applyCalibration() {
 }
 
 async function saveEdits() {
-  if (!dirty || saving || calibrationPending) return;
+  if (project.recoveryRequired || !dirty || saving || calibrationPending) return;
+  if (!canWriteScore(draft)) return false;
   saving = true;
   refreshEditControls();
   renderEditMatrix();
   editNotice('正在保存…');
   try {
-    const response = await fetch(`/api/edits${songQuery}`, {
-      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(draft),
-    });
+    const response = await BeatroomAPI.request(`/api/edits${songQuery}`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(savePayload(draft)),
+    }, project.baseDigest);
     const result = await response.json();
-    if (response.status === 409) await revisions?.conflict();
+    if (response.status === 409 && Number.isSafeInteger(result.revision)) await revisions?.conflict();
     if (!response.ok) throw new Error(result.error ?? `HTTP ${response.status}`);
+    project.baseDigest = response.headers?.get('X-Score-Digest');
     savedEdits = result;
     project.previousRevision = result.revision > 1 ? result.revision - 1 : null;
     draft = baseDraft();
@@ -1333,7 +1467,7 @@ function renderReviewMarkers() {
   const revisionToDownload = project.previousRevision;
   backup.hidden = !revisionToDownload;
   if (revisionToDownload) {
-    backup.href = `/api/revisions/${revisionToDownload}.json${songQuery}`;
+    backup.href = BeatroomAPI.link(`/api/revisions/${revisionToDownload}.json${songQuery}`);
     backup.download = `edits-r${revisionToDownload}.json`;
   }
 }
@@ -1377,7 +1511,7 @@ function refreshRegroup(preferred = Math.max(0, currentBar)) {
 
 function replaceNotation(newBars, focusTime) {
   const range = selectedLoop();
-  if (loop) exactLoop = {start: range.start, end: range.end};
+  if (loop) exactLoop = loopBounds(range);
   draft.bars = newBars;
   bars = normaliseBars({ ...project.timeline, bars: newBars });
   resetMeasureSelectors();
@@ -1407,8 +1541,10 @@ function bindReview() {
     if (saving) return;
     if (!validPoint(time.valueAsNumber)) { editNotice('待核点必须落在录音范围内。', 'error'); return; }
     if (draft.reviewMarkers.length >= 1000) { editNotice('最多可保存 1000 个待核点。', 'error'); return; }
-    draft.reviewMarkers.push({id: crypto.randomUUID(), time: time.valueAsNumber, text: note.value.trim()});
-    draft.reviewMarkers.sort((a, b) => a.time - b.time);
+    const marker = {id: crypto.randomUUID(), time: time.valueAsNumber, text: note.value.trim()};
+    const reviewMarkers = [...draft.reviewMarkers, marker].sort((a, b) => a.time - b.time);
+    if (!canWriteScore({...draft, reviewMarkers})) return;
+    draft.reviewMarkers = reviewMarkers;
     note.value = '';
     markDirty('已添加待核点。修改尚未保存。');
     renderReviewMarkers();
@@ -1420,6 +1556,7 @@ function bindReview() {
     const index = bars.findIndex(bar => String(bar.number) === regroupLeft.value);
     try {
       const newBars = DrumRegroup.apply(draft.bars, index, regroupMode.value === 'merge' ? null : Number(regroupMode.value));
+      if (!canWriteScore({...draft, bars: newBars})) return;
       draft.bars = newBars;
       markDirty('已应用小节分组。修改尚未保存。');
       replaceNotation(newBars, bars[index].start);
@@ -1465,7 +1602,7 @@ function bindStemStyle() {
     stemStyle = select.value;
     try { localStorage.setItem(stemPreferenceKey, stemStyle); }
     catch { /* The current page retains the selection. */ }
-    renderScore();
+    engraving.redraw();
   });
 }
 
@@ -1609,7 +1746,11 @@ audio.addEventListener('pause', () => {
 audio.addEventListener('timeupdate', () => refresh());
 audio.addEventListener('seeked', () => { refresh(false); persistPractice(); });
 audio.addEventListener('ended', () => {
-  if (loop && !rounds?.wrap()) { coach.wrapped(); jump(selectedLoop().start); requestPlay(); }
+  if (loop && audio.ended && !audio.seeking && !transition && allowLoop() && !rounds?.wrap()) {
+    coach.wrapped();
+    jump(selectedLoop().start);
+    requestPlay();
+  }
   updatePlay();
 });
 audio.addEventListener('error', () => {
@@ -1622,27 +1763,45 @@ audio.addEventListener('error', () => {
 async function init() {
   if (printMode) document.body.dataset.mode = 'print';
   try {
-    const response = await fetch(`/api/project${songQuery}`, { cache: 'no-store' });
-    if (!printMode && [400,404].includes(response.status)) {
-      location.replace('/library.html?missing=1');
+    if (!BeatroomAPI.belongsHere(query)) {
+      location.replace('/?home=1');
       return;
     }
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    // A navigation pin is consumed here. Keep saved song URLs portable, while
+    // the current document keeps using its original library for API requests.
+    if (!printMode && query.has('storage')) {
+      const address = new URL(location.href);
+      address.searchParams.delete('storage');
+      history.replaceState(history.state, '', address);
+    }
+    const response = await BeatroomAPI.request(`/api/project${songQuery}`, { cache: 'no-store' });
+    if (!response.ok) {
+      const reason = await response.json().catch(() => null);
+      if (!printMode && response.status === 404 && !reason?.code) {
+        location.replace('/library.html?missing=1');
+        return;
+      }
+      throw new Error(reason?.error || `服务返回 HTTP ${response.status}，请检查本机服务后重试。`);
+    }
     project = await response.json();
-    if (songQuery) get('drills-link').href = `/drills.html${songQuery}`;
-    practiceKey = `local-drum-practice/v1/${project.projectId}`;
+    if (!songQuery || query.getAll('song').length !== 1 || query.get('song') !== project.projectId) {
+      throw new Error('歌曲地址与曲库不一致，请从曲库重新选择歌曲。');
+    }
+    get('drills-link').href = BeatroomAPI.link(`/drills.html${songQuery}`);
+    practiceKey = ProgressKeys.song(project.projectId, !printMode);
+    globalThis.BeatroomMobile?.onProject(project, practiceKey, stemPreferenceKey);
     duration = Number(project.durationSeconds);
     savedEdits = project.edits ?? null;
     if (printMode) {
       const requested = query.get('revision');
-      if (requested === null || !/^\d+$/.test(requested) || Number(requested) !== revision()) {
+      if ((query.has('digest') && query.get('digest') !== project.baseDigest) ||
+          project.recoveryRequired || requested === null || !/^\d+$/.test(requested) || Number(requested) !== revision()) {
         throw new Error('谱面保存版本已变化。请从练习页重新打开打印。');
       }
     }
     draft = baseDraft();
     bars = normaliseBars({ ...project.timeline, bars: draft.bars });
     if (!(duration > 0) || !bars.length) throw new Error('没有可播放的音频或小节时间轴');
-    staffWidth = Math.max(37 + 4 * 53 + 8, ...bars.map((bar) => 37 + Number(bar.leading) * 29 + bar.beats.length * 53 + 8));
     assignEvents(draft.events);
 
     get('project-title').textContent = project.title || '本地鼓谱';
@@ -1658,6 +1817,7 @@ async function init() {
     if (printMode) {
       document.title = `${project.title || '鼓谱'} · ${revisionLabel()}`;
       renderScore();
+      document.querySelector('.project').append(get('legend'));
       const printNow = get('print-now');
       printNow.closest('.print-toolbar').hidden = false;
       printNow.disabled = false;
@@ -1676,8 +1836,8 @@ async function init() {
     for (const select of [loopStart, loopEnd]) {
       select.replaceChildren(...bars.map(({ number }) => new Option(barLabel(number), number)));
     }
-    tracks.forEach((button) => { button.disabled = !project.tracks[button.dataset.track]; });
     play.disabled = seek.disabled = !Object.keys(project.tracks).length;
+    if (play.disabled) syncTracks();
     document.body.classList.add('paper');
     paper = createPaper();
     paper.init();
@@ -1687,9 +1847,14 @@ async function init() {
     bindOverlay();
     bindStemStyle();
     renderScore();
-    if (Object.hasOwn(project, 'edits')) {
+    const permissions = project.capabilities ?? {};
+    const editable = Object.hasOwn(project,'edits') && !project.recoveryRequired && permissions.edit !== false;
+    const canExport = !project.recoveryRequired && Object.hasOwn(project,'edits') &&
+      (editable || permissions.exportMidi || permissions.exportMusicXml || permissions.print);
+    if (canExport) bindExport();
+    else document.querySelector('.export-panel').hidden = true;
+    if (editable) {
       bindEditing();
-      bindExport();
       if (Object.hasOwn(project, 'reviewSchemaVersion')) bindReview();
       if (Object.hasOwn(project, 'annotationSchemaVersion')) {
         get('annotations-toggle').hidden = false;
@@ -1698,6 +1863,10 @@ async function init() {
         annotationEditor = createAnnotationEditor({
           read: () => draft.annotations,
           write: rows => {
+            // Removing a row is always available to shrink an oversized legacy score.
+            if (rows.length >= draft.annotations.length && !canWriteScore({...draft, annotations: rows})) {
+              return editStatus.textContent;
+            }
             draft.annotations = rows.sort((a, b) => a.start - b.start);
             markDirty();
             renderScore();
@@ -1717,7 +1886,7 @@ async function init() {
       }
     } else {
       editToggle.hidden = true;
-      document.querySelector('.export-panel').hidden = true;
+      get('notation-help').hidden = true;
     }
     const resume = restorePractice();
     bindBookmarks();
@@ -1727,7 +1896,20 @@ async function init() {
     jump(resume?.time ?? studio.firstTime());
     if (!resume) {coach.selectPair(); updateLoopUI();}
     rounds.init();
-    if (project.reviewSchemaVersion) {
+    bindShortLoop();
+    bindDrillReturn();
+    if (project.recoveryRequired) {
+      // Preview only. A missing working copy must not masquerade as an editable r0.
+      get('notation-help').hidden = true;
+      get('practice-tools').hidden = true;
+      get('notation-tools').textContent = '只读恢复';
+      get('edit-summary').textContent = '只读';
+      revisions = createRevisionTools({apply: snapshot => {
+        draft = structuredClone(snapshot);
+        replaceNotation(draft.bars, timeNow());
+      }});
+      revisions.init();
+    } else if (editable && project.reviewSchemaVersion) {
       revisions = createRevisionTools({apply: stageScore});
       revisions.init();
       audition = createAudition({apply: (nextBars, time) => stageScore({...draft, bars: nextBars}, time)});
@@ -1740,7 +1922,17 @@ async function init() {
     deck.init();
     paper.ready();
     studio.reveal(true);
-    if (/^\d+$/.test(query.get('practice') ?? '')) {
+    if (!editable && !project.recoveryRequired) {
+      get('notation-tools').hidden = !canExport;
+      get('notation-tools').textContent = '导出';
+      if (permissions.reasons?.edit) showMessage(permissions.reasons.edit);
+    }
+    if (permissions.backup === false) get('song-backup').hidden = true;
+    if (audition && permissions.reference !== false && get('reference')) {
+      referencePanel = createReferencePanel(audition);
+      referencePanel.load(query.get('review')==='1');
+    }
+    if (!project.recoveryRequired && /^\d+$/.test(query.get('practice') ?? '')) {
       paper.open('practice');
       coach.openAt(query.get('practice'));
     }
@@ -1748,7 +1940,7 @@ async function init() {
   } catch (error) {
     document.body.dataset.state = 'error';
     get('project-title').textContent = '项目无法打开';
-    showMessage(`读取失败（${error.message}）。请检查歌曲是否已移入回收区。`);
+    showMessage(`读取失败。${error.message}`);
     const back = document.createElement('a');
     back.href = '/library.html';
     back.textContent = '返回曲库';

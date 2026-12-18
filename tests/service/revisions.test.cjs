@@ -49,7 +49,7 @@ test('never auto-resolve a deleted hit with new sticking or two competing calibr
 
 function temporary(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'revision-'));
-  t.after(() => fs.rmSync(root, {recursive:true, force:true}));
+  t.after(() => fs.promises.rm(root, {recursive:true, force:true, maxRetries:5, retryDelay:150}));
   return root;
 }
 

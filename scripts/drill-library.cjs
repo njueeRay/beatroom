@@ -116,7 +116,15 @@ const DRILL_LIBRARY = (() => {
   const kit = (id, name, english, subdivisions, drums, read, goal, extra = {}) =>
     ({id, name, english, group: 'groove', subdivisions, bars: 1, drums, read, goal, ...extra});
   const grooves = [
-    kit('pop-eighth', '流行 / 摇滚八分', 'Pop Rock', 2, {hihat: every(8), snare: [2, 6], kick: [0, 4]}, '踩镲数「一和二和三和四和」，底鼓在 1、3，军鼓在 2、4。', '连续四轮稳住底鼓和军鼓。'),
+    kit('pop-eighth', '流行 / 摇滚八分 · 基础节奏型 01', 'Pop Rock', 2, {hihat: every(8), snare: [2, 6], kick: [0, 4]}, '踩镲数「一和二和三和四和」，底鼓在 1、3，军鼓在 2、4。', '连续四轮稳住底鼓和军鼓。'),
+    kit('basic-02', '基础节奏型 02 · 提前半拍接底鼓', 'Basic 02', 2, {hihat: every(8), snare: [2, 6], kick: [0, 3, 4]}, '第 2 拍的和接第 3 拍，右脚连踩两下。', '先慢练四轮，再尝试 80 BPM，回到第一拍时不要抢拍。'),
+    kit('basic-03', '基础节奏型 03 · 第一、三拍连踩', 'Basic 03', 2, {hihat: every(8), snare: [2, 6], kick: [0, 1, 4, 5]}, '数「一和二和三和四和」，一和、三和各踩两下，二、四打军鼓。', '慢练到 80 BPM，第二脚别挤到军鼓上。'),
+    kit('basic-04', '基础节奏型 04 · 提前一格接底鼓', 'Basic 04', 4, {hihat: every(8).map(i => i * 2), snare: [4, 12], kick: [0, 7, 8]}, '把第二拍分四格，在最后一格和下一拍连踩。', '先慢练四轮，再尝试 80 BPM，回到第一拍时不要抢拍。'),
+    kit('basic-05', '基础节奏型 05 · 第三拍后半拍', 'Basic 05', 2, {hihat: every(8), snare: [2, 6], kick: [0, 5]}, '第三拍正拍只打镲，等到和再踩底鼓。', '先慢练四轮，再尝试 80 BPM，回到第一拍时不要抢拍。'),
+    kit('basic-06', '基础节奏型 06 · 末尾接回第一拍', 'Basic 06', 2, {hihat: every(8), snare: [2, 6], kick: [0, 7]}, '第四拍军鼓后加底鼓，再踩下一轮第一拍。', '先慢练四轮，再尝试 80 BPM，回到第一拍时不要抢拍。'),
+    kit('basic-07', '基础节奏型 07 · 反拍踩镲', 'Basic 07', 2, {hihat: [1, 3, 5, 7], snare: [2, 6], kick: [0, 4]}, '数字打鼓，和打镲，手脚轮流。', '先慢练四轮，再尝试 80 BPM，回到第一拍时不要抢拍。'),
+    kit('basic-08', '基础节奏型 08 · 军鼓正拍，底鼓反拍', 'Basic 08', 2, {hihat: every(8), snare: [0, 2, 4, 6], kick: [1, 3, 5, 7]}, '每个数字打军鼓，每个「和」踩底鼓。踩镲八下不停。', '先练军鼓和底鼓交替，再加踩镲，目标 80 BPM。'),
+    kit('basic-09', '基础节奏型 09 · 军鼓放在反拍', 'Basic 09', 2, {hihat: [0, 2, 4, 6], snare: [1, 5], kick: [0, 2, 4, 6]}, '每拍镲和底鼓一起，第一和第三拍的和打军鼓。', '先慢练四轮，再尝试 80 BPM，回到第一拍时不要抢拍。'),
     kit('pop-sync', '流行切分底鼓', 'Syncopated Pop', 2, {hihat: every(8), snare: [2, 6], kick: [0, 3, 4, 7]}, '把第 2、4 拍的「和」也踩上底鼓。', '脚加密时，军鼓仍在 2、4 拍。'),
     kit('four-floor', '四踩底鼓', 'Four on the Floor / Disco', 2, {hihat: [1, 3, 5, 7], snare: [2, 6], kick: [0, 2, 4, 6]}, '底鼓每拍一下，踩镲只打每拍的「和」。', '脚四下和拍，手的反拍均匀。'),
     kit('half-time', '半拍感摇滚', 'Half-Time Rock', 2, {hihat: every(8), snare: [4], kick: [0, 3, 6]}, '军鼓改落第 3 拍，数拍速度照旧。', '以同样的速度做出更宽松的律动。'),

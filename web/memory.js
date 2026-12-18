@@ -103,6 +103,7 @@ function createSongMemory({phrases, manual}) {
     rounds.exit();
     coach.stopAudio();
     loop = !!range;
+    if (!loop) coach.setCount(false);
     exactLoop = range || null;
     if (range) alignLoopSelectors(range);
     jump(range ? range.start : start);

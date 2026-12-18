@@ -192,6 +192,11 @@ body.paper .song-playback #play:hover:enabled {background: var(--rust);color: wh
 body.paper #play .ui-icon {width: calc(var(--key) * .51);height: calc(var(--key) * .51)}
 body.paper #play [data-icon=play] {margin-left: 3%}
 body.paper .transport .speed {font-size: 15px}
+body.paper .transport .speed::before {
+  content:"速度";position:absolute;left:0;right:0;top:4px;
+  font-size:11px;line-height:14px;text-align:center;color:var(--soft);pointer-events:none;
+}
+body.paper .transport .speed #speed {padding-top:12px}
 body.paper .transport .speed .ui-icon {display: none}
 body.paper .transport #speed,
 body.paper .transport .sources {

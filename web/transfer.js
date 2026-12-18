@@ -3,15 +3,18 @@
 (() => {
   const $ = id => document.getElementById(id);
   const chosen = new URLSearchParams(location.search).get('song');
-  const practiceKey = song => 'local-drum-practice/v1/' + song;
-  const stemKey = 'local-drum-practice/stem-style';
+  const practiceKey = ProgressKeys.song;
+  const stemKey = ProgressKeys.stems;
   let projects = [];
+  let historyPlan;
   let backupFile, preview, external, busy = false;
+  let canRestore = false;
   function shown() {
     const practice = external?.practice ?? preview?.practice;
     const phrases = practice?.phrases ?? preview?.practice?.phrases;
     const memory = practice?.memory ?? preview?.practice?.memory;
-    return {practice:practice ? {...practice, phrases, memory} : practice, stems:external?.stems ?? preview?.stems};
+    const phraseCuts = (external?.practice?.phrases ? external : preview)?.practice?.phraseCuts;
+    return {practice:practice ? {...practice, phrases, phraseCuts, memory} : practice, stems:external?.stems ?? preview?.stems};
   }
   const bytes = n => n < 1024 ** 2 ? Math.ceil(n / 1024) + ' KiB' :
     n < 1024 ** 3 ? (n / 1024 ** 2).toFixed(1) + ' MiB' : (n / 1024 ** 3).toFixed(1) + ' GiB';
@@ -30,10 +33,11 @@
   }
 
   function update() {
-    $('save').disabled = busy || !$('song').value;
-    $('confirm').disabled = busy || !preview || preview.free < preview.required ||
+    $('save').disabled = busy || !$('song').value || !historyPlan ||
+      +$('history-count').value > historyPlan.maxRecent;
+    $('confirm').disabled = !canRestore || busy || !preview || preview.free < preview.required ||
       (!preview.media && !$('match').value) || ($('legacy').files.length && !external);
-    $('legacy').disabled = busy;
+    $('legacy').disabled = busy || !canRestore;
     $('remove').disabled = busy;
     $('cancel').disabled = busy;
     $('file').disabled = busy;
@@ -61,11 +65,12 @@
     const binary = body instanceof File;
     let response;
     try {
-      response = await fetch(url, body ? {
+      response = await BeatroomAPI.request(url, body ? {
         method: 'POST', body: binary ? body : JSON.stringify(body),
         headers: {'Content-Type': binary ? 'application/octet-stream' : 'application/json'},
       } : {});
     } catch { throw new Error('无法连接本地服务，请确认已启动。'); }
+    if (response.status === 404 && url.startsWith('/api/capabilities')) return {};
     const result = await response.json();
     if (!response.ok) throw new Error(result.error || '读取数据失败。');
     return result;
@@ -93,6 +98,47 @@
     }
     $('song').value = previous || chosen || '';
     localDetails();
+    if (!$('backup').hidden) await refreshHistory();
+  }
+
+  function ranges(rows) {
+    const names = [];
+    for (let i = 0; i < rows.length; i++) {
+      const start = rows[i];
+      while (rows[i + 1] === rows[i] + 1) i++;
+      names.push('r' + start + (rows[i] > start ? '–r' + rows[i] : ''));
+    }
+    return names.join('、') || '无';
+  }
+
+  function describeHistory() {
+    const {revision, revisions, maxRecent} = historyPlan;
+    const count = +$('history-count').value;
+    const split = revisions.length - count;
+    const warning = count > maxRecent ? '超出容量或历史文件异常，最多可选最近 ' + maxRecent + ' 份。请缩小范围。' : '';
+    const summary = $('history-summary');
+    summary.classList.toggle('error', Boolean(warning));
+    summary.textContent = warning || (!revision ? '仅有初始谱面。' :
+      '保留当前 r' + revision + '。包含历史 ' + ranges(revisions.slice(split)) +
+      '。排除历史 ' + ranges(revisions.slice(0, split)) + '。原工程不变。');
+    update();
+  }
+
+  async function refreshHistory() {
+    const song = $('song').value;
+    historyPlan = null;
+    $('history-controls').hidden = true;
+    $('history-summary').textContent = '';
+    if (!song) return;
+    const plan = await request('/api/transfer/history', {song});
+    const total = plan.revisions.length;
+    const options = [new Option('全部历史 · ' + total + ' 份', total)];
+    for (let n = Math.min(total - 1, plan.maxRecent); n > 0; n--) options.push(new Option('最近 ' + n + ' 份', n));
+    if (total) options.push(new Option('仅当前谱面', 0));
+    $('history-count').replaceChildren(...options);
+    $('history-controls').hidden = !total;
+    historyPlan = plan;
+    describeHistory();
   }
 
   function describe({practice: p, stems}) {
@@ -111,7 +157,7 @@
   function personal() {
     if (!$('personal').checked) return {};
     try {
-      const saved = localStorage.getItem(practiceKey($('song').value));
+      const saved = localStorage.getItem(practiceKey($('song').value, false));
       return {practice: saved ? JSON.parse(saved) : null, stems: localStorage.getItem(stemKey)};
     } catch { throw new Error('无法读取进度。请检查浏览器存储，或取消附带进度。'); }
   }
@@ -132,9 +178,10 @@
     work('正在核对谱面和三条音轨…', async () => {
       const song = $('song').value;
       const title = projects.find(item => item.projectId === song).title;
-      const result = await request('/api/transfer/export', {song, title, media: $('full').checked, ...personal()});
+      const historySelection = {token: historyPlan.token, count: +$('history-count').value};
+      const result = await request('/api/transfer/export', {song, title, historySelection, media: $('full').checked, ...personal()});
       const a = document.createElement('a');
-      a.href = '/api/transfer/download?ticket=' + result.ticket;
+      a.href = BeatroomAPI.link('/api/transfer/download?ticket=' + result.ticket);
       a.download = '';
       a.click();
       notify('已请求下载 ' + bytes(result.size) + '，含 ' + result.history + ' 份历史修订。请在浏览器下载列表中确认。');
@@ -157,7 +204,8 @@
     const p = preview;
     $('title').textContent = p.title + (p.favorite ? ' ★' : '');
     $('summary').textContent = [p.media ? '含原曲、鼓轨和伴奏' : '轻量练习资料，不含音轨', clock(p.duration),
-      p.demo ? '合成示范' : '', '备份格式 v' + p.version, '已通过校验'].filter(Boolean).join(' · ');
+      p.demo ? '合成示范' : '', '备份格式 v' + p.version, '已通过校验',
+      '新副本不含草稿、复核单与参考谱，请重新检查并绑定参考资料。'].filter(Boolean).join(' · ');
     $('stats').replaceChildren();
     for (const [label, value] of Object.entries({
       当前修订: 'r' + p.revision, 历史修订: p.history, 歌词: p.lyrics, 笔记: p.notes,
@@ -172,7 +220,7 @@
     }
     const prior = p.prior ? '曲库已有源曲「' + p.prior.title + '」r' + p.prior.revision + '。' :
       p.conflict ? '曲库已有同名歌曲。' : '';
-    $('difference').textContent = prior + '将新建「' + p.targetTitle + '」，保留全部原件。';
+    $('difference').textContent = prior + '将新建「' + p.targetTitle + '」，保留全部原件。历史修订 ' + ranges(p.revisions) + '。';
     $('associate').hidden = p.media;
     $('space').textContent = '需预留 ' + bytes(p.required) + '，本机可用 ' + bytes(p.free) +
       (p.required > p.free ? '，空间不足。' : '。');
@@ -199,7 +247,8 @@
     }
     reset();
     work('正在逐项校验，请保持页面打开…', async () => {
-      if (file.size > 3073 * 1024 ** 2) throw new Error('备份超过 3 GiB 限制。');
+      const issue = ScoreLimits.fileIssue(file.size);
+      if (issue) throw new Error(issue);
       await library();
       const result = await request('/api/transfer/inspect', file);
       backupFile = file;
@@ -231,6 +280,7 @@
   }
 
   function restore() {
+    if (!canRestore || $('confirm').disabled) return;
     work('正在重新核对文件并写入独立副本…', async () => {
       const params = new URLSearchParams({token: preview.token, match: $('match').value});
       const result = await request('/api/transfer/restore?' + params, backupFile);
@@ -241,6 +291,8 @@
         notify('');
       } catch { notify('歌曲已恢复，浏览器未能保存全部进度或偏好。请保留备份文件。', true); }
       $('restored').textContent = '已恢复「' + result.targetTitle + '」';
+      $('done').querySelector('p').textContent = '当前 r' + result.revision + '，历史 ' + result.history +
+        ' 份（' + ranges(result.revisions) + '）。原工程不变，可打开副本核对进度。';
       $('open').href = '/?song=' + result.projectId;
       $('done').hidden = false;
       $('picker').hidden = true;
@@ -253,10 +305,16 @@
 
   $('backup-tab').onclick = () => {
     tab(true);
-    if (!projects.length) work('正在读取曲库…', async () => { await library(); notify(''); });
+    work('正在读取曲库…', async () => { await library(); notify(''); });
   };
   $('restore-tab').onclick = () => tab(false);
-  $('song').onchange = $('personal').onchange = localDetails;
+  $('song').onchange = () => work('正在检查备份容量…', async () => {
+    localDetails();
+    await refreshHistory();
+    notify('');
+  });
+  $('history-count').onchange = describeHistory;
+  $('personal').onchange = localDetails;
   $('save').onclick = save;
   $('file').onchange = e => inspect(e.target.files[0]);
   for (const type of ['dragover', 'drop']) document.addEventListener(type, event => {
@@ -276,6 +334,24 @@
   $('match').onchange = update;
   $('cancel').onclick = $('again').onclick = () => { reset(); $('file').focus(); };
   tab(Boolean(chosen));
+  // Older services omit capabilities. Keep backup downloads and inspection
+  // available even when the current library cannot accept a new copy.
+  async function checkStorage() {
+    const message = document.createElement('p');
+    message.setAttribute('role', 'status');
+    $('restore').prepend(message);
+    try {
+      const {capabilities} = await request('/api/capabilities?scope=storage');
+      canRestore = capabilities?.restore !== false;
+      if (!canRestore) message.textContent = (capabilities.reasons?.restore || capabilities.reasons?.edit || '曲库只读。') +
+        '可查看备份内容。恢复副本和附加旧版进度需要可写目录。';
+      else message.remove();
+    } catch {
+      message.textContent = '无法确认曲库写入权限，可预览备份。请刷新后再恢复。';
+    }
+    update();
+  }
+  void checkStorage();
   // Loading the selector must never swallow a file dropped on the restore page.
   // inspect() loads a fresh list before checking the archive.
   if (chosen) {

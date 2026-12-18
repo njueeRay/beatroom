@@ -53,7 +53,7 @@ a {color:var(--accent)}
   border-bottom:2px solid var(--ink); margin-inline:auto;
   gap:clamp(18px,3vw,46px); color:var(--ink)
 }
-.room-brand img {filter:grayscale(1) sepia(.9) saturate(7) hue-rotate(332deg) brightness(1.29)}
+.room-brand img {display:block}
 #studio-nav:not([data-page=song]) .room-brand {
   font-size:clamp(24px,2.55vw,39px);letter-spacing:-.052em;min-height:44px
 }

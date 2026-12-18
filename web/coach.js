@@ -128,19 +128,55 @@ function createPracticeCoach() {
   }
   function syncParts() {
     lastCell = '';
+    const full = showingFullScore();
     const active = new Set(visibleKit().map(d=>d.id));
     for (const check of get('kit-list').querySelectorAll('input')) {
       check.checked = active.has(check.value);
-      check.disabled = check.checked && active.size === 1;
+      check.disabled = full || (check.checked && active.size === 1);
     }
     get('display').classList.toggle('filtered',active.size < KIT.length);
     get('kit-reset').disabled = active.size === KIT.length;
+    get('kit-basic').disabled = full || (active.size === GRID_KIT.length && GRID_KIT.every(d => active.has(d.id)));
+    const muted = KIT.filter(d => !active.has(d.id)).map(d => d.name);
+    const summary = get('display').querySelector('summary');
+    const label = '显示与分声部' + (muted.length ? ' · 已隐藏并静音示范中的' + muted.join('、') : '');
+    summary.title = label;
+    summary.setAttribute('aria-label', label);
+    get('kit-notice').textContent = full ? '校谱显示全部鼓件。返回练习后恢复原筛选。' :
+      muted.length ? '谱面和示范已略去' + muted.join('、') + '。原音轨不变。' :
+      '筛选只影响动态谱和示范鼓声。试听单个鼓件可选去鼓伴奏，开启示范。';
+  }
+  // Reuse the same original event references as the displayed first subdivision.
+  // Only an early start is clamped. Hits on inner beats keep the drummer's timing.
+  function earlyAt(boundary, literal) {
+    if (literal) return null;
+    const bar = bars[locate(boundary, 0)[0]];
+    const beat = bar.slotStarts.indexOf(boundary);
+    if (beat < 0) return null;
+    const early = new Map();
+    for (const [id, refs] of bar.refs[beat][0]) {
+      const times = refs.map(i => startOf(draft.events[id][i])).filter(time => time < boundary);
+      if (times.length) early.set(id, new Set(times));
+    }
+    return early;
+  }
+  function beatEvents(events, range, ids = Object.keys(events)) {
+    const start = range && earlyAt(range.start, isLiteralCut(range, 'start'));
+    const end = range && earlyAt(range.end, isLiteralCut(range, 'end'));
+    return Object.fromEntries(ids.map(id => {
+      const source = events[id] ?? [];
+      const first = start && start.get(id);
+      const next = end && end.get(id);
+      if (!first && !next) return [id, source];
+      const kept = next ? source.filter(event => !next.has(startOf(event))) : source;
+      return [id, first ? kept.map(event => first.has(startOf(event)) ? range.start : event) : kept];
+    }));
   }
   function demoEvents() {
     const ids = visibleKit().map(d=>d.id);
     if (!previous) {
-      const events = workshop?.memory.events(draft.events) ?? draft.events;
-      return Object.fromEntries(ids.map(id=>[id,events[id] ?? []]));
+      const events = showingFullScore() ? draft.events : workshop?.memory.events(draft.events) ?? draft.events;
+      return beatEvents(events, loop && selectedLoop(), ids);
     }
     // During a lesson, follow the visible sixteenth-note grid. Some real hits
     // precede the barline slightly, so filtering raw times can lose beat one.
@@ -156,6 +192,8 @@ function createPracticeCoach() {
   }
   function playStart() {
     if (count.cancel()) return;
+    if (loop && !allowLoop()) return;
+    rounds?.activateClick();
     if (!loop || !isPrepared()) return requestPlay();
     if (innerWidth < 880) document.querySelector('.music').scrollIntoView({block:'start'});
     const {first,start} = selectedLoop();
@@ -200,6 +238,7 @@ function createPracticeCoach() {
   function stopAudio() {
     count.cancel();
     if (transition) transition.resume = false;
+    shortLoop?.stop();
     audio.pause();
     updatePlay();
   }
@@ -208,7 +247,7 @@ function createPracticeCoach() {
     step = index;
     setLap(1);
     const selected = [ ['kick','snare'], ['kick','snare','hihat'], KIT.map(d => d.id) ][step];
-    selectTrack('backing');
+    if (project.tracks.backing) selectTrack('backing');
     setView(step < 2);
     score.classList.add('lesson-score');
     setParts(selected);
@@ -225,14 +264,14 @@ function createPracticeCoach() {
     get('lesson-hint').textContent = empty ? '这段没有识别到所选鼓件。换一段，或跳到进鼓处。' : [
       '按播放，听完预备拍再进。底鼓用脚踩，军鼓用手敲。同一列一起打。',
       '加上踩镲，右手保持均匀。卡住时回到上一步。',
-      '示范已关。跟伴奏打三轮，试着只在换段时看谱。'
+      '示范已关。跟' + (track === 'backing' ? '伴奏' : trackLabel(track)) + '打三轮，试着只在换段时看谱。'
     ][step];
     document.querySelectorAll('[data-lesson]').forEach(btn => btn.setAttribute('aria-pressed',String(+btn.dataset.lesson===step)));
     get('lesson-next').querySelector('span').textContent = step===2 ? '完成慢练' : '下一步';
     persistPractice();
   }
   function startLesson(at = currentBar, fromLink = false) {
-    if (previous) return;
+    if (previous || play.disabled) return;
     rounds?.exit();
     const first = Math.max(0,at);
     const last = Math.min(bars.length-1,first+1);
@@ -265,12 +304,12 @@ function createPracticeCoach() {
     get('start-lesson').hidden = false;
     speed.value = before.speed;
     setSpeed();
-    setCount(before.count);
+    setCount(restore && before.loop && before.count);
     setVolume(before.volume);
     setDemo(before.demo);
     selectTrack(before.track);
     alignLoopSelectors(before.range);
-    exactLoop = before.exact ? {start:before.range.start,end:before.range.end} : null;
+    exactLoop = before.exact ? loopBounds(before.range) : null;
     loop = restore && before.loop;
     score.classList.remove('lesson-score');
     setView(before.gridView);
@@ -292,6 +331,7 @@ function createPracticeCoach() {
       label.append(check,name);
       get('kit-list').append(label);
     }
+    get('kit-basic').onclick = () => { exitLesson(); setParts(GRID_KIT.map(d => d.id)); };
     get('kit-reset').disabled = true;
     get('kit-reset').onclick = () => {exitLesson();setParts(KIT.map(d => d.id));};
     prepare.onclick = () => {
@@ -305,6 +345,7 @@ function createPracticeCoach() {
     };
     get('counter').setAttribute('aria-live', 'off');
     get('cancel-count').onclick = count.cancel;
+    get('start-lesson').disabled = play.disabled;
     get('start-lesson').onclick = () => startLesson();
     get('lesson-stop').onclick = () => exitLesson();
     get('lesson-next').onclick = () => step===2 ? exitLesson() : chooseStep(step+1);
@@ -322,7 +363,7 @@ function createPracticeCoach() {
     loopStart.selectedIndex = Math.max(0,currentBar);
     loopEnd.selectedIndex = Math.min(bars.length-1, loopStart.selectedIndex+1);
   }
-  return {init, count, highlight, activateDemo, playStart, setCount, isPrepared, parts, syncParts, demoEvents, exitLesson, selectPair,
+  return {init, count, highlight, activateDemo, playStart, setCount, isPrepared, parts, syncParts, beatEvents, demoEvents, exitLesson, selectPair,
     snapshot, applySnapshot, setDemo, stopAudio,
     openAt(number) {
       const index = bars.findIndex(bar=>String(bar.number)===number);
@@ -343,7 +384,7 @@ function createPracticeCoach() {
       if (!previous) return rounds?.practiceState() ?? {countIn:isPrepared(),gridView};
       // Lesson filters and demo settings are temporary, even if the tab is closed.
       return {time:previous.time,countIn:previous.count,gridView:previous.gridView,track:previous.track,speed:previous.speed,
-        loop:previous.loop,range:{start:previous.range.start,end:previous.range.end}};
+        loop:previous.loop,range:loopBounds(previous.range)};
     }
   };
 }

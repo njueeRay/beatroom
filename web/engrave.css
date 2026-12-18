@@ -1,7 +1,6 @@
 body.paper:not([data-mode=print]) #score {
   --columns:2;
   --head:clamp(44px,13cqh,92px);
-  --stave:clamp(73px,min(12.3cqw,25cqh),190px);
   --size:clamp(16px,min(2cqw,4cqh),29px);
   --small:clamp(13px,min(1.4cqw,3.6cqh),19px);
   grid-auto-rows:max-content;
@@ -12,11 +11,23 @@ body.paper:not([data-mode=print]) #score {
 body.paper #score .measure {
   background:none;
   border:0;
-  padding:var(--head) 0 0;
+  padding:0;
   min-height:50cqh;
   border-radius:0;
 }
 body.paper #score .pair-start {grid-column-start:1}
+body.paper #score .staff-content {
+  position:relative;
+  min-width:var(--staff-min);
+  padding-top:var(--head);
+}
+body.paper #score.scroll-staff .staff-window {
+  overflow-x:auto;
+  overscroll-behavior-inline:contain;
+  scrollbar-width:thin;
+}
+body.paper #score .beat:focus-visible {outline:2px solid var(--rust);outline-offset:-2px}
+body.paper #score .measure:has(.bar-name:focus-visible) {outline:2px solid var(--rust);outline-offset:-2px}
 body.paper #score .notation {
   position:relative;
   color:var(--ink);
@@ -28,6 +39,12 @@ body.paper #score .staff {stroke:var(--ink);stroke-width:.8}
 body.paper #score .guide {stroke:none}
 body.paper #score .bar-name {
   position:absolute;
+  padding:0;
+  margin:0;
+  border:none;
+  min-width:1.5em;
+  justify-content:flex-start;
+  background:none;
   color:var(--orange);
   font-weight:800;
   font-size:clamp(20px,min(2.85cqw,6.2cqh),42px);
@@ -54,6 +71,7 @@ body.paper #score .measure-annotation:hover {background:var(--accent-light)}
 body.paper #score .measure-review::before {content:'⚑';color:var(--rust)}
 body.paper #score .measure:focus-visible {outline-offset:-3px}
 body.paper #score .measure-annotations {grid-template-columns:minmax(0,1fr);padding:0 3px}
+svg.notation text.sticking-mark {text-anchor:middle}
 body.paper #score text.sticking-mark {
   fill:var(--rust);
   font-size:8px;
@@ -68,7 +86,7 @@ body.paper #score .beat.in-phrase {stroke:none;fill:none}
 body.paper #score .beat.is-current {fill:#f96b0d24;rx:3}
 body.paper #score .beat:hover:not(.is-current) {fill:#4239230f}
 body.paper #score .phrase-shade {fill:#ff942732}
-body.paper #score .measure.is-current:has(.notation)::before {
+body.paper #score .measure.is-current .staff-content::before {
   content:'';
   position:absolute;
   top:var(--head);
@@ -154,24 +172,48 @@ body.paper #score .measure.is-loop:has(.grid) .bar-name::after {
   color:var(--rust);
   font-size:var(--small)
 }
-@media(max-width:680px) {
-  body.paper:not([data-mode=print]) #score {--columns:1;--stave:clamp(73px,min(30cqw,25cqh),160px)}
-  body.paper #score .phrase-bracket strong {left:auto;right:0;transform:none}
-}
+body.paper #score.one-column .phrase-bracket strong {left:auto;right:0;transform:none}
 @container (max-height:380px) {
-  body.paper:not([data-mode=print]) #score {--head:44px;--stave:clamp(65px,21cqh,92px)}
+  body.paper:not([data-mode=print]) #score {--head:44px}
 }
 @container (max-height:303px) {
-  body.paper:not([data-mode=print]) #score {--stave:clamp(68px,min(45cqh,26cqw),150px)}
   body.paper #score .measure {min-height:100cqh}
 }
 @container (min-height:270px) and (max-height:303px) and (max-width:640px) {
-  body.paper:not([data-mode=print]) #score {--head:38px;--stave:21cqh;--size:14px}
+  body.paper:not([data-mode=print]) #score {--head:38px;--size:14px}
   body.paper #score .measure {min-height:50cqh}
   body.paper #score .phrase-bracket strong {bottom:calc(100% + 4px)}
 }
 /* On a wide but shallow score, keep one complete system at a readable height. */
 @container (min-width:641px) and (max-height:380px) {
-  body.paper:not([data-mode=print]) #score {--head:clamp(44px,19cqh,76px);--stave:min(12cqw,48cqh)}
+  body.paper:not([data-mode=print]) #score {--head:clamp(44px,19cqh,76px)}
   body.paper #score .measure {min-height:100cqh}
 }
+.paper .sheet-tools {container-type:inline-size}
+.paper #staff-summary {display:none}
+@container (min-width:800px) {
+  .paper .sheet-tools #display summary {width:auto;gap:7px;padding:0 10px}
+  .paper #staff-summary {display:inline;font-size:14px;font-weight:600;white-space:nowrap}
+}
+.paper .sheet-tools #display[open] summary {color:var(--rust);background:var(--accent-light)}
+.paper #staff-controls {font-size:14px}
+.paper #staff-controls .staff-control-title {display:flex;align-items:center;justify-content:space-between}
+.paper #staff-controls h3 {margin:0}
+.paper .sheet-tools #staff-controls button {font-weight:600;color:var(--rust);padding:0}
+.paper #staff-controls button:disabled {color:var(--soft);opacity:.45}
+.paper #staff-controls #staff-reset {font-size:13px;font-weight:500}
+.paper #staff-controls select {margin:0;background:transparent;border:1px solid var(--line);font-weight:600;padding:6px;color:var(--ink)}
+.paper #staff-controls .staff-size {display:grid;grid-template-columns:1fr 44px minmax(72px,auto) 44px;align-items:center}
+.paper #staff-controls .staff-size button {font-size:20px}
+.paper #staff-controls .staff-size button:not(:disabled):hover {background:var(--accent-light)}
+.paper #staff-controls .staff-line {display:grid;grid-template-columns:1fr minmax(0,160px);margin-top:6px}
+.paper #staff-controls #staff-status {font-size:12px;margin:7px 0 0;color:var(--soft)}
+.paper #display .pop-card {width:min(306px,calc(100vw - 32px));padding:12px 17px}
+@media (max-width:390px) {
+  .paper #display .pop-card {padding:9px 12px;right:-44px}
+}
+body[data-mode=print] {background:white}
+body[data-mode=print] .bar-name {position:static;display:block;margin:5px 3px 2px}
+body[data-mode=print] .measure .guide {stroke:none}
+body[data-mode=print] .measure .beam {stroke-width:3.3;stroke-linecap:square}
+body[data-mode=print] .measure .notation {height:auto;max-height:none}

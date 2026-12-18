@@ -1,0 +1,74 @@
+name: Flutter Windows
+on:
+  pull_request:
+  push:
+    branches: [main, refactor/flutter-desktop]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  flutter-windows:
+    runs-on: windows-2025
+    timeout-minutes: 35
+    env:
+      PYTHONUTF8: '1'
+      FLUTTER_SUPPRESS_ANALYTICS: 'true'
+      DART_SUPPRESS_ANALYTICS: 'true'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12.10'
+      - name: Install verified Windows toolchains
+        shell: pwsh
+        run: |
+          $tools = Join-Path $env:RUNNER_TEMP 'beatroom-tools'
+          New-Item -ItemType Directory -Path $tools | Out-Null
+          function Expand-VerifiedArchive($url, $expected) {
+            $file = Join-Path $tools ([IO.Path]::GetFileName($url))
+            curl.exe --fail --location --silent --show-error --retry 2 --max-time 720 --output $file $url
+            if ($LASTEXITCODE) { throw "Download failed for $url" }
+            $digest = [Convert]::FromHexString((Get-FileHash -Algorithm SHA256 -LiteralPath $file).Hash)
+            if ([Convert]::ToBase64String($digest) -cne $expected) { throw "Checksum mismatch for $file" }
+            7z x -y -bso0 "-o$tools" $file
+            if ($LASTEXITCODE) { throw "Cannot extract $file" }
+            Remove-Item -LiteralPath $file
+          }
+          Expand-VerifiedArchive 'https://storage.googleapis.com/flutter_infra_release/releases/stable/windows/flutter_windows_3.47.7-stable.zip' 'wsh12iWhoUSNGO5OjzmLL2/OiItHddj5EwU44W2CbLQ='
+          Expand-VerifiedArchive 'https://github.com/skeeto/w64devkit/releases/download/v2.12.1/w64devkit-x64-2.12.1.7z.exe' 'S4Oi2ZCEzUemPXhFz89sshQjorlB71n3sX0VLYLjMzo='
+          Expand-VerifiedArchive 'https://nodejs.org/dist/v22.24.0/node-v22.24.0-win-x64.zip' 'QmO29xmykc7sZj1EFhAOdFQp85geduuX02JAnmNeM2Y='
+          "FLUTTER_ROOT=$tools/flutter" >> $env:GITHUB_ENV
+          "NODE_RUNTIME=$tools/node-v22.24.0-win-x64" >> $env:GITHUB_ENV
+          "MINGW_BIN=$tools/w64devkit/bin" >> $env:GITHUB_ENV
+          "$tools/flutter/bin" >> $env:GITHUB_PATH
+          "$tools/node-v22.24.0-win-x64" >> $env:GITHUB_PATH
+          python -m pip install --disable-pip-version-check pillow==11.3.0 playwright==1.57.0 pywin32==311
+      - name: Generate assets and check locked dependencies
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          flutter --no-version-check precache --windows
+          python platforms/brand/brand-icons.py output/brand
+          node platforms/flutter/prepare.cjs
+          Copy-Item output/brand/browser/mark-192.png platforms/flutter/assets/mark.png
+          Copy-Item web/snare.png platforms/flutter/assets/snare.png
+          Set-Location platforms/flutter
+          flutter --no-version-check pub get --enforce-lockfile
+          git diff --exit-code -- pubspec.lock
+          flutter --no-version-check analyze --no-pub
+          flutter --no-version-check test --no-pub --concurrency=1
+      - name: Build and run the packaged desktop app with synthetic audio
+        shell: pwsh
+        timeout-minutes: 12
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $originalPath = $env:PATH
+          $env:PATH = "$env:MINGW_BIN;$env:PATH"
+          python platforms/flutter/build.py --brand output/brand --runtime "$env:NODE_RUNTIME" --out output/preview/App
+          $env:PATH = $originalPath
+          dart platforms/flutter/test/service_smoke.dart output/preview/App output/check-library
+          python platforms/flutter/test/cold_start.py output/preview/App output/check-library

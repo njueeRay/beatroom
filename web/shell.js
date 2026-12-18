@@ -34,11 +34,10 @@
   const icon = name => `<svg aria-hidden="true" class="ui-icon" width="18" height="18" viewBox="0 0 24 24" fill="${['play','pause','next','prev'].includes(name)?'currentColor':'none'}" stroke="currentColor" stroke-width="${name==='more'?4:1.8}" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[name] || ''}"/></svg>`;
   const nav = document.getElementById('studio-nav');
   const page = nav.dataset.page;
-  let song = new URLSearchParams(location.search).get('song');
-  if (!song && page !== 'song') {
-    try { song = localStorage.getItem('studio/last-song'); } catch {}
-  }
-  const suffix = song && /^[a-f0-9]{64}$/.test(song) ? '?song='+song : '';
+  const query = new URLSearchParams(location.search);
+  const song = BeatroomAPI.belongsHere(query) &&
+    (query.get('song') || (page !== 'song' && ProgressKeys.lastSong()));
+  const suffix = song && /^[a-f0-9]{64}$/.test(song) ? BeatroomAPI.link('?song='+song) : '';
   const main = document.querySelector('main');
   if (main) {
     if (!main.id) main.id = 'content';

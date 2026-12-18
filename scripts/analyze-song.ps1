@@ -4,12 +4,14 @@ param(
     [ValidateRange(0,65535)][int]$Port = 0,
     [switch]$ReportStages,
     [switch]$Reanalysis,
+    [string]$DataRoot,
     [string]$OutputDirectory,
     [int]$OwnerPid
 )
 
 $ErrorActionPreference = 'Stop'
-$root = Split-Path -Parent $PSScriptRoot
+if ($DataRoot -and ![IO.Path]::IsPathFullyQualified($DataRoot)) { throw '请输入曲库根目录的绝对路径。' }
+$root = if ($DataRoot) { [IO.Path]::GetFullPath($DataRoot) } else { Split-Path -Parent $PSScriptRoot }
 $runtime = if ($env:BEATROOM_RUNTIME) { $env:BEATROOM_RUNTIME } else { Join-Path $root '.local/runtime' }
 $engine = if ($env:BEATROOM_ENGINE) { $env:BEATROOM_ENGINE } else { Join-Path $root '.local/lab' }
 $python = Join-Path $runtime 'venv/Scripts/python.exe'
@@ -28,7 +30,7 @@ $target = Join-Path $projects $hash
 $standalone = !$OutputDirectory
 if ($Reanalysis -and $standalone) { throw '重分析必须指定独立的输出目录。' }
 if ($standalone) {
-    $null = & node (Join-Path $PSScriptRoot 'diagnostics.cjs')
+    $null = & node (Join-Path $PSScriptRoot 'diagnostics.cjs') --home $root
     if ($LASTEXITCODE -ne 0) { throw '分析环境未就绪，请先运行 node scripts/diagnostics.cjs 检查。' }
     $work = Join-Path $root ('.local/imports/' + [guid]::NewGuid())
     $OutputDirectory = Join-Path $work 'result'
@@ -68,12 +70,14 @@ $lockPath = Join-Path $projects '.analysis.lock'
 try {
     $lock = [IO.File]::Open($lockPath, 'OpenOrCreate', 'ReadWrite', 'None')
 } catch {
+    if ($ReportStages) { 'CODE:ANALYSIS_BUSY' }
     throw '另一项本地分析正在运行，请等它完成后重试。'
 }
 
 $server = $timing = $null
 try {
     Assert-Running
+    if ($ReportStages) { 'STAGE:preparing' }
     if (!$Reanalysis -and (Test-Path -LiteralPath $target)) { throw '已有同一内容的项目，未做覆盖。' }
     if (Test-Path -LiteralPath $destination) { throw '临时输出目录必须为新目录。' }
     $null = New-Item -Path $destination -ItemType Directory
@@ -118,6 +122,31 @@ try {
     $null = Invoke-RestMethod "$base/api/adtof/run" -NoProxy -Method Post -ContentType 'application/json' -Body '{"source":"stem","device":"cpu","fps":100}'
     Wait-AnalysisJob 'adtof'
 
+    # Check frame zero while the disposable engine still has its activation
+    # cache. Submit one complete pick before requesting any of the exports.
+    $pickState = Invoke-RestMethod "$base/api/state" -NoProxy -TimeoutSec 10
+    $added = @()
+    if ($pickState.acts.fps -eq 100 -and $pickState.acts.key -match '^[0-9a-f]{16,40}_fps100$') {
+        $cache = Join-Path $sandbox "workdir/acts/$($pickState.acts.key)/activations.npy"
+        $thresholds = $pickState.pick.thresholds | ConvertTo-Json -Compress
+        $check = $thresholds | & $python (Join-Path $PSScriptRoot 'first-onset.py') $cache
+        if ($LASTEXITCODE -ne 0) { throw '首帧分析失败。' }
+        $channels = $check | ConvertFrom-Json -NoEnumerate
+        if ($channels.Count) {
+            $pick = Invoke-RestMethod "$base/api/events" -NoProxy -TimeoutSec 10
+            foreach ($name in $channels) {
+                if (!$pick.events.$name.Count -or $pick.events.$name[0] -gt 0.05) {
+                    $pick.events.$name = @(0.0) + $pick.events.$name
+                    $added += $name
+                }
+            }
+            if ($added.Count) {
+                $body = @{events = $pick.events} | ConvertTo-Json -Depth 4 -Compress
+                $null = Invoke-RestMethod "$base/api/events/update" -NoProxy -Method Post -ContentType 'application/json' -Body $body -TimeoutSec 15
+            }
+        }
+    }
+
     $outputs = [ordered]@{
         'input.wav' = 'api/audio/input'
         'drums.wav' = 'api/audio/drums'
@@ -150,6 +179,7 @@ try {
         projectId = $hash
         sourceName = $source.Name
         engine = @{ name = 'DrumLab'; version = $state.version; separator = 'htdemucs'; transcriber = 'ADTOF'; device = 'cpu' }
+        firstFrameRecovered = $added
         durationSeconds = $state.input.duration
         estimatedBpm = $state.acts.tempo
         files = @($outputs.Keys) + 'timeline.json'
@@ -157,7 +187,8 @@ try {
     Assert-Running
     [IO.File]::WriteAllText((Join-Path $destination 'project.json'), $manifest)
     if ($standalone) {
-        [IO.Directory]::Move($destination, $target)
+        & node (Join-Path $PSScriptRoot 'practice-import.cjs') --publish $root $destination $hash
+        if ($LASTEXITCODE -ne 0) { throw '分析结果未能入库，请检查暂存目录或曲库。' }
         $manifest
     }
 } finally {

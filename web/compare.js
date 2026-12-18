@@ -138,7 +138,7 @@ const DrumComparison = (() => {
       : hit.signature + (hit.first ? ' 首拍' : ' 拍点');
     return name + ' · ' + hit.time.toFixed(3) + ' 秒';
   }
-  return {kinds, differences, stage, describe};
+  return {kinds, differences, stage, describe, protection};
 })();
 
 if (typeof module !== 'undefined') module.exports = DrumComparison;
@@ -166,7 +166,7 @@ function createComparison({apply, listen, stop}) {
     const params = new URLSearchParams(songQuery);
     if (id) params.set('id',id);
     const path = '/api/reanalysis' + (action === 'cancel' ? '/cancel' : '');
-    const response = await fetch(path + '?' + params, action
+    const response = await BeatroomAPI.request(path + '?' + params, action
       ? {method:'POST', headers:{'Content-Type':'application/json'}, body:'{}'}
       : {cache:'no-store'});
     const result = await response.json();
@@ -175,11 +175,12 @@ function createComparison({apply, listen, stop}) {
   }
 
   function showJob() {
-    const active = phases[job?.phase];
+    const active = {queued:'等待分析引擎',validating:'核对候选谱',committing:'保存候选谱',
+      cancelling:'正在取消'}[job?.state] || phases[job?.phase];
     field('start').hidden = !!active;
     field('start').disabled = pending || listing;
     field('cancel').hidden = !active;
-    field('cancel').disabled = pending || listing;
+    field('cancel').disabled = pending || listing || ['committing','cancelling'].includes(job?.state);
     field('refresh').disabled = pending || listing;
     if (!field('select').value) field('hint').hidden = !!active || pending;
     field('status').textContent = pending ? (active ? '正在取消…' : '正在提交…')
@@ -428,5 +429,5 @@ function createComparison({apply, listen, stop}) {
         : summary + '。已放入草稿，点「保存谱面」后生效。';
     };
   }
-  return {init, refresh};
+  return {init, refresh, locks};
 }

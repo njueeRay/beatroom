@@ -1,5 +1,7 @@
 'use strict';
 
+const {planVoices} = require('../web/voices.js');
+
 const kit = [
   {id: 'cymbal', name: 'Crash Cymbal', midi: 49, step: 'A', octave: 5, cross: true},
   {id: 'hihat', name: 'Closed Hi-Hat', midi: 42, step: 'G', octave: 5, cross: true},
@@ -7,13 +9,11 @@ const kit = [
   {id: 'snare', name: 'Acoustic Snare', midi: 38, step: 'C', octave: 5},
   {id: 'kick', name: 'Bass Drum', midi: 36, step: 'F', octave: 4},
 ];
-const timingGuard = 0.001;
+const ScoreTime = require('../web/score-time.js');
 const ppq = 960;
 const maxTempo = 0xffffff;
 
-function seconds(value) {
-  return Number(typeof value === 'object' ? value?.time ?? value?.timeSec ?? value?.start : value);
-}
+const seconds = ScoreTime.startOf;
 
 function meter(value) {
   const [top, bottom] = String(value || '4/4').split('/').map(Number);
@@ -23,21 +23,9 @@ function meter(value) {
 }
 
 function normaliseBars(sourceBars) {
-  return sourceBars.map(bar => {
-    const start = Number(bar.start);
-    const end = Number(bar.end);
-    const beats = [...new Set((bar.beats ?? []).map(seconds)
-      .filter(value => Number.isFinite(value) && value >= start - timingGuard && value < end - timingGuard))];
-    beats.sort((left, right) => left - right);
-    const leading = !beats.length || beats[0] > start + timingGuard;
-    const starts = leading ? [start, ...beats] : beats;
-    return {
-      number: bar.number,
-      start, end, leading, beats, starts, meter: meter(bar.timeSignature),
-      slots: starts.map(() => Array.from({length: 4}, () => new Set())),
-      sticking: new Map(),
-    };
-  });
+  return ScoreTime.normaliseBars({bars:sourceBars}).map(bar=>({
+    ...bar, starts:bar.slotStarts, meter:meter(bar.timeSignature), sticking:new Map(),
+  }));
 }
 
 function precedingIndex(values, time, guard = 0) {
@@ -53,39 +41,19 @@ function precedingIndex(values, time, guard = 0) {
 
 function quantizeBars(score) {
   const bars = normaliseBars(score.bars);
-  const starts = bars.map(bar => bar.start);
-  const labels = new Map((score.sticking ?? []).map(({instrument, time, occurrence, hand}) =>
-    [`${instrument}:${time}:${occurrence}`, hand]));
-  for (const {id} of kit) {
-    const occurrences = new Map();
-    for (const event of score.events[id] ?? []) {
-      const time = seconds(event);
-      if (!Number.isFinite(time) || time < starts[0] - timingGuard || time > bars.at(-1).end) continue;
-      let barIndex = Math.max(0, precedingIndex(starts, time, timingGuard));
-      const bar = bars[barIndex];
-      let beat = Math.max(0, precedingIndex(bar.beats, time, timingGuard) + Number(bar.leading));
-      const start = bar.starts[beat];
-      const length = (bar.starts[beat + 1] ?? bar.end) - start;
-      let subdivision = Math.max(0, Math.round(4 * (time - start) / length));
-      if (subdivision >= 4) {
-        if (beat + 1 < bar.starts.length) { beat++; subdivision = 0; }
-        else if (barIndex + 1 < bars.length) { barIndex++; beat = 0; subdivision = 0; }
-        else subdivision = 3;
+  const anchors = ScoreTime.assignEvents(bars,score.events,kit);
+  const labels = new Map((score.sticking ?? []).map(({instrument,time,occurrence,hand}) =>
+    [`${instrument}:${time}:${occurrence}`,hand]));
+  if (labels.size) for (const bar of bars) {
+    bar.refs.forEach((row,beat) => row.forEach((cell,subdivision) => {
+      for (const [id,indices] of cell) {
+        const hands = indices.map(index => {
+          const {time,occurrence} = anchors.get(id)[index];
+          return labels.get(`${id}:${time}:${occurrence}`);
+        }).filter(Boolean);
+        if (hands.length) bar.sticking.set(`${beat*4+subdivision}:${id}`,hands);
       }
-      const target = bars[barIndex];
-      target.slots[beat][subdivision].add(id);
-      if (labels.size) {
-        const occurrence = occurrences.get(time) ?? 0;
-        occurrences.set(time, occurrence + 1);
-        const hand = labels.get(`${id}:${time}:${occurrence}`);
-        if (hand) {
-          const position = `${beat * 4 + subdivision}:${id}`;
-          const current = target.sticking.get(position) ?? [];
-          current.push(hand);
-          target.sticking.set(position, current);
-        }
-      }
-    }
+    }));
   }
   return bars;
 }
@@ -227,26 +195,16 @@ function writeNotes(instruments, duration, voice, stem, handsByInstrument) {
   }).join('');
 }
 
-function writeBeat(lines, bar, beat, voice, stem, filter) {
-  const slots = bar.slots[beat];
-  let position = 0;
-  while (position < 4) {
-    let next = position + 1;
-    while (next < 4 && !slots[next].size) next++;
-    const amount = next - position >= 4 ? 4 : next - position >= 2 && position % 2 === 0 ? 2 : 1;
-    const instruments = slots[position];
-    const notes = filter ? new Set([...instruments].filter(filter)) : instruments;
-    const slot = beat * 4 + position;
-    lines.push(writeNotes(notes, amount, voice, stem, id => bar.sticking.get(`${slot}:${id}`)));
-    position += amount;
+function writeBeat(lines, bar, beat, {voice, stem, beats}) {
+  for (const {start, duration, instruments} of beats[beat]) {
+    const slot = beat * 4 + start;
+    lines.push(writeNotes(instruments, duration, voice, stem, id => bar.sticking.get(`${slot}:${id}`)));
   }
 }
 
 function buildMusicXml(score) {
   const bars = quantizeBars(score);
   const split = score.stemStyle === 'split';
-  const isCymbal = id => id === 'hihat' || id === 'cymbal';
-  const isDrum = id => !isCymbal(id);
   const lines = [
     '<?xml version="1.0" encoding="UTF-8"?>',
     '<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">',
@@ -280,9 +238,7 @@ function buildMusicXml(score) {
       const placement = annotation.kind === 'lyric' ? 'below' : 'above';
       lines.push(`<direction placement="${placement}"><direction-type><words>${xmlText(annotation.text)}</words></direction-type><offset>${offset}</offset></direction>`);
     }
-    const hits = split ? bar.slots.flat().flatMap(slot => [...slot]) : [];
-    const cymbals = !split || !hits.length || hits.some(isCymbal);
-    const drums = split && hits.some(isDrum);
+    const voices = planVoices(bar.slots, split);
     for (let beat = 0; beat < bar.starts.length; beat++) {
       const start = bar.starts[beat];
       const length = (bar.starts[beat + 1] ?? bar.end) - start;
@@ -291,12 +247,11 @@ function buildMusicXml(score) {
         lines.push(`<sound tempo="${tempo}"/>`);
         previousTempo = tempo;
       }
-      if (cymbals) writeBeat(lines, bar, beat, 1, 'up', split ? isCymbal : null);
-      else writeBeat(lines, bar, beat, 2, 'down', isDrum);
+      writeBeat(lines, bar, beat, voices[0]);
     }
-    if (cymbals && drums) {
+    if (voices.length === 2) {
       lines.push(`<backup><duration>${bar.starts.length * 4}</duration></backup>`);
-      bar.slots.forEach((_, beat) => writeBeat(lines, bar, beat, 2, 'down', isDrum));
+      bar.slots.forEach((_, beat) => writeBeat(lines, bar, beat, voices[1]));
     }
     lines.push('</measure>');
   });

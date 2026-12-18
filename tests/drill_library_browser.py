@@ -28,7 +28,7 @@ def check_library(page):
     listing = page.locator('#drill-list [data-drill]')
     expect(listing).to_have_count(5)
     category = page.locator('#drill-filter')
-    counts = {'intro': 5, 'roll': 15, 'diddle': 4, 'flam': 11, 'drag': 10, 'groove': 14, 'fill': 4, 'all': 63}
+    counts = {'intro': 5, 'roll': 15, 'diddle': 4, 'flam': 11, 'drag': 10, 'groove': 22, 'fill': 4, 'all': 71}
     for group, count in counts.items():
         category.select_option(group)
         expect(listing).to_have_count(count)

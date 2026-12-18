@@ -77,7 +77,8 @@ def download_revision(page, saved, work, evidence):
     print_page.close()
 
     for kind in EXPORTS:
-        stale = page.request.get(f"/api/export/{kind}?revision={revision - 1}")
+        song = page.evaluate("project.projectId")
+        stale = page.request.get(f"/api/export/{kind}?song={song}&revision={revision - 1}")
         assert stale.status == 409, (kind, stale.status)
     evidence["stale_export_status"] = 409
     return files

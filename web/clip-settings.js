@@ -26,6 +26,19 @@ function validClipSettings(value) {
     coach.parts.every(part => ['cymbal','hihat','tom','snare','kick'].includes(part));
 }
 
+function validCutMode(value) {
+  return ['start','end','both'].includes(value);
+}
+
+// Keep edge intent separate from the fixed v1 clip schema, so older clients
+// can open the same archive and keep all original selection times.
+function validPhraseCuts(cuts, data) {
+  if (cuts === undefined) return true;
+  if (!cuts || Array.isArray(cuts) || typeof cuts !== 'object' || !data) return false;
+  const ids = new Set([...data.clips, ...data.sections].map(item => item.id));
+  return Object.entries(cuts).every(([id,mode]) => ids.has(id) && validCutMode(mode));
+}
+
 function validPhraseLibrary(value, validRange) {
   const base = ['id','name','start','end'];
   if (!exact(value,['sections','clips']) || !Array.isArray(value.sections) || !Array.isArray(value.clips) ||
@@ -84,4 +97,4 @@ function validMemory(data, duration) {
     }
   });
 }
-if (typeof module !== 'undefined') module.exports = {validPhraseLibrary, validSpeed, validMemory};
+if (typeof module !== 'undefined') module.exports = {validPhraseLibrary, validSpeed, validMemory, validCutMode, validPhraseCuts};

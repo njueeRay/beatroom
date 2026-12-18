@@ -74,7 +74,7 @@ def ready_page(browser, url, evidence):
 
 
 def get_project(page):
-    response = page.request.get("/api/project")
+    response = page.request.get("/api/project" + page.evaluate("songQuery"))
     assert response.ok, response.status
     return response.json()
 
@@ -156,7 +156,7 @@ def write_and_save(page, work, evidence):
     page.evaluate("() => document.fonts.ready")
     page.screenshot(path=str(work / "editing-before-save.png"), full_page=True)
 
-    with page.expect_response(lambda response: response.url.endswith("/api/edits")
+    with page.expect_response(lambda response: "/api/edits?song=" in response.url
                               and response.request.method == "PUT") as pending:
         page.locator("#edit-save").click()
     result = pending.value
@@ -233,7 +233,7 @@ def reopen_and_practice(page, saved, work, evidence):
 def reject_stale_save(stale, saved, evidence):
     select_edit_bar(stale, 4)
     stale.locator('#edit-matrix button[data-drum="snare"][aria-pressed=false]').first.click()
-    with stale.expect_response(lambda response: response.url.endswith("/api/edits")
+    with stale.expect_response(lambda response: "/api/edits?song=" in response.url
                                and response.request.method == "PUT") as pending:
         stale.locator("#edit-save").click()
     response = pending.value
