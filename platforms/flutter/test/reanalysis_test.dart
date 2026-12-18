@@ -10,6 +10,7 @@ Map<String, dynamic> score(List<double> hits) => {
   'timeline': {
     'bars': [
       {
+        'number': 0,
         'timeSignature': '4/4',
         'beats': [0, 1, 2, 3],
       },
@@ -60,6 +61,46 @@ class _Service extends LocalService {
 }
 
 void main() {
+  test(
+    'invalid protection records block staging without hiding differences',
+    () {
+      final a = score([1]), b = score([1, 2]);
+      final accepted = compareScores(a, b, {}).single;
+      for (final layers in <Data>[
+        {'locks': null},
+        {
+          'locks': [false],
+        },
+        {
+          'locks': [
+            {'time': 2},
+          ],
+        },
+        {
+          'locks': [
+            {'instrument': 'snare', 'time': '2'},
+          ],
+        },
+        {'keep': {}},
+        {
+          'keep': [
+            {'start': 4, 'end': 2},
+          ],
+        },
+      ]) {
+        expect(compareScores(a, b, layers).single.reason, contains('无法核对'));
+        expect(stageChange(a, b, layers, accepted), isNull);
+      }
+      expect(
+        compareScores(a, b, {
+          'locks': [
+            {'instrument': 'snare', 'time': 2},
+          ],
+        }).single.reason,
+        '锁定鼓点',
+      );
+    },
+  );
   testWidgets(
     'protected bars stay read-only, explicit acceptance creates an undoable draft',
     (tester) async {
@@ -89,6 +130,16 @@ void main() {
       await tester.tap(find.text('open'));
       await tester.pumpAndSettle();
       expect(find.textContaining('整节保留'), findsOneWidget);
+      expect(find.text('仅将此处加入草稿'), findsNothing);
+      await tester.tap(find.text('关闭'));
+      await tester.pumpAndSettle();
+      room.prefs = {
+        'memory': {'layers': false},
+      };
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('第 0 小节'), findsOneWidget);
+      expect(find.textContaining('无法核对'), findsOneWidget);
       expect(find.text('仅将此处加入草稿'), findsNothing);
       await tester.tap(find.text('关闭'));
       await tester.pumpAndSettle();

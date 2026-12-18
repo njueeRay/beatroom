@@ -13,6 +13,10 @@ String clock(num s) =>
     '${s ~/ 60}:${(s.toInt() % 60).toString().padLeft(2, '0')}';
 double seconds(dynamic v) => (v as num).toDouble();
 
+Future<void> _writeCheckpoint((String, Data) snapshot) async {
+  await File(snapshot.$1).writeAsString(jsonEncode(snapshot.$2), flush: true);
+}
+
 class ProgressStore {
   ProgressStore(this.directory);
   final Directory directory;
@@ -66,8 +70,36 @@ class ProgressStore {
   }
 
   Data getFor(String id) => state[id] ?? <String, dynamic>{};
+  int _generation = 0;
+
+  // Only the UI isolate can publish. A pause, song change or later checkpoint
+  // supersedes any background write, even if that write finishes last.
+  Future<bool> checkpoint(String id, Data practice) async {
+    if (readOnly) throw const RoomError('进度文件异常，已保留原件。');
+    final revision = ++_generation;
+    final next = {...state, id: practice, 'last': id};
+    final part = File('${file.path}.$pid.$revision.tmp');
+    try {
+      await compute(_writeCheckpoint, (part.path, next));
+      if (_generation != revision) return false;
+      part.renameSync(file.path);
+      state = next;
+      return true;
+    } catch (_) {
+      if (_generation == revision) rethrow;
+      return false;
+    } finally {
+      try {
+        if (part.existsSync()) part.deleteSync();
+      } on FileSystemException {
+        // A locked temporary file must not hide the outcome of the save.
+      }
+    }
+  }
+
   void save(String id, Data practice, {bool latest = true}) {
     if (readOnly) throw const RoomError('进度文件异常，已保留原件。');
+    _generation++;
     final next = {...state, id: practice, if (latest) 'last': id};
     final part = File('${file.path}.$pid.tmp');
     part.writeAsStringSync(jsonEncode(next), flush: true);
@@ -177,7 +209,9 @@ class Room extends ChangeNotifier {
           persist();
           notifyListeners();
         }
-        if (DateTime.now().difference(_last).inSeconds >= 5) persist();
+        if (DateTime.now().difference(_last).inSeconds >= 5) {
+          unawaited(_persist(background: true));
+        }
       } catch (e) {
         playing = false;
         _stopPrep();
@@ -558,12 +592,14 @@ class Room extends ChangeNotifier {
     'speed': speed == 1 ? '1' : speed.toString(),
     'range': {'start': start, 'end': end},
   };
-  void persist() {
+  void persist() => unawaited(_persist(background: false));
+
+  Future<void> _persist({required bool background}) async {
     if (project == null) return;
     _last = DateTime.now();
     try {
       final original = beforeExercise;
-      store.save(id, {
+      final snapshot = <String, dynamic>{
         ...practice,
         'barLoop': barLoop,
         'earlyAttack': earlyAttack,
@@ -590,7 +626,12 @@ class Room extends ChangeNotifier {
           'gridView': original['grid'],
           'countIn': original['count'],
         },
-      });
+      };
+      if (background) {
+        if (!await store.checkpoint(id, snapshot)) return;
+      } else {
+        store.save(id, snapshot);
+      }
       if (issue != null) {
         issue = null;
         notifyListeners();

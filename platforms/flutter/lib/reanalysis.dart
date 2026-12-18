@@ -54,6 +54,39 @@ List<Strike> _beats(ScoreDraft score) => [
       ),
 ];
 
+// Missing preferences are normal on first use. Unreadable protection data
+// must never be interpreted as permission to replace notes.
+Data? _layers(Data prefs) {
+  if (!prefs.containsKey('memory')) return {};
+  final memory = prefs['memory'];
+  if (memory is! Data) return null;
+  if (!memory.containsKey('layers')) return {};
+  final layers = memory['layers'];
+  return layers is Data ? layers : null;
+}
+
+bool _validProtection(Data? layers) {
+  if (layers == null) return false;
+  bool time(dynamic value) => value is num && value.isFinite && value >= 0;
+  for (final key in ['locks', 'keep']) {
+    if (!layers.containsKey(key)) continue;
+    final entries = layers[key];
+    if (entries is! List) return false;
+    for (final entry in entries) {
+      if (entry is! Data) return false;
+      if (key == 'locks') {
+        if (!kitLabels.containsKey(entry['instrument']) || !time(entry['time']))
+          return false;
+      } else if (!time(entry['start']) ||
+          !time(entry['end']) ||
+          entry['end'] <= entry['start']) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
 // As in the Web comparison, settle exact unisons before pairing near misses.
 // Never use display grids or measure numbers as recording coordinates.
 List<Change> compareScores(Data source, Data candidate, Data? memory) {
@@ -61,10 +94,11 @@ List<Change> compareScores(Data source, Data candidate, Data? memory) {
       original = ScoreDraft({...source, 'edits': null}),
       next = ScoreDraft(candidate);
   final manual = <String, List<double>>{};
+  final valid = _validProtection(memory);
   final rows = <Change>[];
   String protect(Strike? hit) {
     if (hit == null) return '';
-    if (memory == null) return '无法核对本机保护记录';
+    if (!valid || memory == null) return '无法核对本机保护记录';
     if (current.hands.keys.any((x) => x.drum == hit.drum && x.time == hit.time))
       return '左右手标记';
     if (manual[hit.drum]!.any((x) => (x - hit.time).abs() <= .05))
@@ -176,9 +210,7 @@ class _Review extends StatefulWidget {
 class _ReviewState extends State<_Review> {
   Room get room => widget.room;
   Data get source => {...room.song, if (room.dirty) 'edits': room.draft};
-  Data? get memory => room.store.readOnly
-      ? null
-      : (room.prefs['memory']?['layers'] ?? <String, dynamic>{});
+  Data? get memory => room.store.readOnly ? null : _layers(room.prefs);
   String get path => '/api/reanalysis?song=${room.id}';
   bool get editable => room.song['capabilities']?['edit'] == true;
   Data? job, candidate;
@@ -440,7 +472,7 @@ class _ReviewState extends State<_Review> {
                       icon: const Icon(Icons.chevron_left),
                     ),
                     Text(
-                      '${index + 1} / ${visible.length}   第 ${room.locate(_at(row)) + 1} 小节 · ${row.kind}',
+                      '${index + 1} / ${visible.length}   第 ${room.bars[room.locate(_at(row))]['number'] ?? room.locate(_at(row)) + 1} 小节 · ${row.kind}',
                     ),
                     IconButton(
                       tooltip: '下一处',

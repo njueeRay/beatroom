@@ -233,6 +233,23 @@ void main() {
       expect(room.hidden, {'hihat'});
     },
   );
+  test('a pending autosave cannot overwrite pause or song switch', () async {
+    await room.open('song');
+    final store = room.store;
+    final pending = store.checkpoint('song', {...room.practice, 'time': 1});
+    store.save('other', {...room.practice, 'time': 2});
+    expect(await pending, isFalse);
+    expect((ProgressStore(dir)..load()).state['last'], 'other');
+    expect(
+      await store.checkpoint('song', {...room.practice, 'time': 3}),
+      isTrue,
+    );
+    final restored = ProgressStore(dir)..load();
+    expect(restored.getFor('song')['time'], 3);
+    expect(restored.getFor('other')['time'], 2);
+    expect(dir.listSync().where((e) => e.path.endsWith('.tmp')), isEmpty);
+  });
+
   test('damaged progress is retained, song still opens', () async {
     final file = room.store.file;
     for (final src in [
