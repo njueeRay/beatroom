@@ -41,6 +41,17 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      final beat = find.byKey(const ValueKey('staff-step-5'));
+      expect(tester.getSemantics(beat).label, contains('第 3 拍，第 2 格'));
+      expect(tester.getSemantics(beat).label, contains('底鼓'));
+      await tester.tap(beat);
+      await tester.pumpAndSettle();
+      expect(jsonDecode(state.readAsStringSync())['position'], 5);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      await tester.pumpAndSettle();
+      expect(jsonDecode(state.readAsStringSync())['position'], 4);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pumpAndSettle();
       for (final label in ['节奏格', '五线谱']) {
         await tester.ensureVisible(find.text(label));
         await tester.tap(find.text(label));

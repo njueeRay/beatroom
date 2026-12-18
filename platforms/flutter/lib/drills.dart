@@ -8,6 +8,7 @@ import 'audio.dart';
 import 'score_model.dart' show isMetal;
 import 'score_painter.dart' show StaffInk;
 import 'drill_sound.dart';
+import 'drill_transport.dart';
 
 import 'style.dart'
     show RoomNav, DrumArt, paper, ink, muted, accent, rust, line, pale;
@@ -48,9 +49,7 @@ class _DrillsPageState extends State<DrillsPage> {
   bool _staff = false;
   bool _lead = true, _loop = true, _click = true, _left = false;
   bool _running = false, _finished = false, _located = false;
-  File? _sample;
-  DeckAudio? _audio;
-  DrillSound? _sound;
+  final _player = DrillTransport();
   Timer? _timer;
   int get _sub => _current['subdivisions'];
   int get _beats => _current['beats'] ?? 4;
@@ -94,19 +93,11 @@ class _DrillsPageState extends State<DrillsPage> {
 
   void _release() {
     _timer?.cancel();
-    _audio?.dispose();
-    _audio = null;
-    _sound = null;
+    _player.release();
     _running = false;
     _finished = false;
     _prep = _cursor = 0;
     _located = false;
-    try {
-      if (_sample?.existsSync() == true) _sample!.deleteSync();
-    } on FileSystemException {
-      // A locked transient WAV stays in the application's scratch directory.
-    }
-    _sample = null;
   }
 
   @override
@@ -122,7 +113,7 @@ class _DrillsPageState extends State<DrillsPage> {
   }
 
   void _prepare() {
-    if (_audio != null) return;
+    if (_player.deck != null) return;
     final clip = synthesizeDrill(
       _current,
       _bpm,
@@ -131,23 +122,12 @@ class _DrillsPageState extends State<DrillsPage> {
       _click,
       _demo ? _muted : _parts.toSet(),
     );
-    final dir = widget.scratch.absolute..createSync(recursive: true);
-    final file = File(
-      dir.path +
-          Platform.pathSeparator +
-          'practice-$pid-' +
-          DateTime.now().microsecondsSinceEpoch.toString() +
-          '.wav',
+    _player.prepare(
+      widget.scratch,
+      clip,
+      loop: _loop,
+      startCell: _located || _cursor > 0 ? _cursor : null,
     );
-    file.createSync(exclusive: true);
-    _sample = file;
-    file.writeAsBytesSync(clip.bytes, flush: true);
-    _audio = DeckAudio();
-    _sound = clip;
-    final deck = _audio!;
-    deck.open(file.path);
-    if (_loop) deck.setLoop(clip.lead, clip.end, leadIn: true);
-    if (_located || _cursor > 0) deck.seek(clip.lead + _cursor * clip.step);
   }
 
   void _transport(VoidCallback action) {
@@ -166,15 +146,13 @@ class _DrillsPageState extends State<DrillsPage> {
 
   void _poll() {
     if (!_running) return;
-    final clip = _sound!;
-    final deck = _audio!;
-    final t = deck.position;
-    final now = ((t - clip.lead) / clip.step + .0001).floor();
-    final i = now.clamp(0, _cells.length - 1).toInt();
-    final prep = now < 0 && _lead
-        ? (_beats + 1 - ((-now) / _sub).ceil()).clamp(1, _beats).toInt()
-        : 0;
-    if (!deck.playing) {
+    final (i, prep, playing) = _player.read(
+      cells: _cells.length,
+      beats: _beats,
+      subdivisions: _sub,
+      lead: _lead,
+    );
+    if (!playing) {
       _timer?.cancel();
       _running = false;
       _finished = true;
@@ -195,7 +173,7 @@ class _DrillsPageState extends State<DrillsPage> {
     if (_finished) _release();
     _stopPreview();
     _prepare();
-    _audio!.play();
+    _player.deck!.play();
     _running = true;
     _timer?.cancel();
     _timer = Timer.periodic(const Duration(milliseconds: 20), (_) {
@@ -212,7 +190,7 @@ class _DrillsPageState extends State<DrillsPage> {
     _focus.requestFocus();
     _transport(() {
       if (_running) {
-        _audio!.pause();
+        _player.deck!.pause();
         _timer?.cancel();
         _running = false;
       } else {
@@ -234,8 +212,8 @@ class _DrillsPageState extends State<DrillsPage> {
 
   void _seek(int cell) {
     _transport(() {
-      final clip = _sound;
-      if (clip != null) _audio!.seek(clip.lead + cell * clip.step);
+      final clip = _player.clip;
+      if (clip != null) _player.deck!.seek(clip.lead + cell * clip.step);
       _located = true;
       _prep = 0;
       _finished = false;
@@ -248,22 +226,22 @@ class _DrillsPageState extends State<DrillsPage> {
   void _configure(VoidCallback change) {
     final resume = _running;
     _transport(() {
-      final position = _audio?.position;
+      final position = _player.deck?.position;
       final phase = position == null
           ? _cursor.toDouble()
-          : (position - _sound!.lead) / _sound!.step;
+          : (position - _player.clip!.lead) / _player.clip!.step;
       final old = _cursor;
       final located = _located;
       final finished = _finished;
-      final prepared = _audio != null;
+      final prepared = _player.deck != null;
       _release();
       change();
       _cursor = old;
       _located = located;
       if (prepared && !finished) {
         _prepare();
-        final clip = _sound!;
-        _audio!.seek(
+        final clip = _player.clip!;
+        _player.deck!.seek(
           (clip.lead + phase * clip.step)
               .clamp(0.0, clip.end - .0001)
               .toDouble(),
@@ -367,6 +345,7 @@ class _DrillsPageState extends State<DrillsPage> {
           'query': _search.text,
           'mute': _muted.toList(),
         }),
+        flush: true,
       );
       tmp.renameSync(f.path);
     } on FileSystemException {
@@ -570,10 +549,28 @@ class _DrillsPageState extends State<DrillsPage> {
                               focusNode: _focus,
                               autofocus: true,
                               onKeyEvent: (_, e) {
-                                if (e.logicalKey != LogicalKeyboardKey.space ||
-                                    !_focus.hasPrimaryFocus)
+                                if (!_focus.hasPrimaryFocus)
                                   return KeyEventResult.ignored;
-                                if (e is KeyDownEvent) _playPause();
+                                final key = e.logicalKey;
+                                if (key == LogicalKeyboardKey.space) {
+                                  if (e is KeyDownEvent) _playPause();
+                                } else if (key ==
+                                        LogicalKeyboardKey.arrowLeft ||
+                                    key == LogicalKeyboardKey.arrowRight) {
+                                  if (_prep > 0) return KeyEventResult.ignored;
+                                  final index =
+                                      (_cursor +
+                                              (key ==
+                                                      LogicalKeyboardKey
+                                                          .arrowLeft
+                                                  ? -1
+                                                  : 1))
+                                          .clamp(0, _cells.length - 1);
+                                  if (e is! KeyUpEvent && index != _cursor)
+                                    _seek(index);
+                                } else {
+                                  return KeyEventResult.ignored;
+                                }
                                 return KeyEventResult.handled;
                               },
                               child: _workspace(narrow),
@@ -1008,7 +1005,7 @@ class _DrillsPageState extends State<DrillsPage> {
         ? '第 $_round 轮 · 第 ${_cursor ~/ _steps + 1} 小节'
         : _finished
         ? '完成'
-        : _cursor > 0 || _audio != null || _located
+        : _cursor > 0 || _player.deck != null || _located
         ? '已暂停'
         : _lead
         ? '预备 $_beats 拍后开始'
@@ -1050,6 +1047,7 @@ class _DrillsPageState extends State<DrillsPage> {
                 min: 0,
                 max: (_cells.length - 1).toDouble(),
                 value: _cursor.toDouble(),
+                semanticFormatterCallback: (value) => _describe(value.round()),
                 activeColor: accent,
                 inactiveColor: const Color(0xffbcb19f),
                 onChanged: _prep > 0
@@ -1136,15 +1134,49 @@ class _DrillsPageState extends State<DrillsPage> {
       _mirror,
       scale,
     );
-    return Semantics(
-      label: '鼓谱，第 ${_cells[start]['count']} 拍起',
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTapUp: (event) =>
-            _seek(painter.indexAt(width, event.localPosition.dx)),
-        child: CustomPaint(size: Size(width, 138 * scale), painter: painter),
+    final lead = DrillStaff.lead * scale;
+    final step = painter.spacing(width) * scale;
+    return GestureDetector(
+      excludeFromSemantics: true,
+      behavior: HitTestBehavior.opaque,
+      onTapUp: (event) => _seek(painter.indexAt(width, event.localPosition.dx)),
+      child: Stack(
+        children: [
+          CustomPaint(size: Size(width, 138 * scale), painter: painter),
+          if (step > 0)
+            for (int i = start; i < start + length; i++)
+              Positioned(
+                left: lead + (i - start) * step,
+                top: 0,
+                bottom: 0,
+                width: step,
+                child: Semantics(
+                  key: ValueKey('staff-step-$i'),
+                  container: true,
+                  button: true,
+                  selected: _prep == 0 && _cursor == i,
+                  label: _describe(i),
+                  onTap: () => _seek(i),
+                ),
+              ),
+        ],
       ),
     );
+  }
+
+  String _describe(int i, [String part = '']) {
+    final hits = (_cells[i]['hits'] as List).where(
+      (hit) => part.isEmpty || hit['id'] == part,
+    );
+    final names = hits.map(
+      (hit) =>
+          '${_mirrorText(hit["side"])}${_partNames[hit["id"]]}${_muted.contains(hit["id"]) ? "已静音" : ""}',
+    );
+    final action = hits.isEmpty
+        ? '${_partNames[part] ?? ""}休止'
+        : names.join('、');
+    final subdivision = _sub == 1 ? '' : '，第 ${i % _sub + 1} 格';
+    return '第 ${i ~/ _steps + 1} 小节，第 ${i % _steps ~/ _sub + 1} 拍$subdivision，$action';
   }
 
   Widget _line(int start, int count) => Column(
@@ -1208,54 +1240,61 @@ class _DrillsPageState extends State<DrillsPage> {
         ? _hand(hit['limb'])
         : '●';
     final filled = id.isNotEmpty && active && hit != null;
-    return InkWell(
-      key: ValueKey('step-$id-$i'),
+    return Semantics(
+      label: _describe(i, id),
+      button: true,
+      selected: active,
+      excludeSemantics: true,
       onTap: () => _seek(i),
-      child: Container(
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: filled
-              ? ink
-              : active
-              ? pale
-              : id.isEmpty
-              ? null
-              : const Color(0xfff4eddf),
-          border: Border(
-            left: BorderSide(
-              width: active ? 3 : 1,
-              color: active
-                  ? accent
-                  : id.isEmpty
-                  ? Colors.transparent
-                  : i % _sub == 0
-                  ? const Color(0xffbcb19f)
-                  : paper,
+      child: InkWell(
+        key: ValueKey('step-$id-$i'),
+        onTap: () => _seek(i),
+        child: Container(
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: filled
+                ? ink
+                : active
+                ? pale
+                : id.isEmpty
+                ? null
+                : const Color(0xfff4eddf),
+            border: Border(
+              left: BorderSide(
+                width: active ? 3 : 1,
+                color: active
+                    ? accent
+                    : id.isEmpty
+                    ? Colors.transparent
+                    : i % _sub == 0
+                    ? const Color(0xffbcb19f)
+                    : paper,
+              ),
+              bottom: const BorderSide(color: paper),
             ),
-            bottom: const BorderSide(color: paper),
           ),
-        ),
-        child: Opacity(
-          opacity: _muted.contains(id) ? 0.35 : 1,
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            child: label == '●'
-                ? Icon(
-                    Icons.circle,
-                    size: 18,
-                    color: filled ? paper : ink,
-                    semanticLabel: '击打',
-                  )
-                : _text(
-                    label,
-                    size: id.isEmpty ? 18 : 20,
-                    bold: true,
-                    color: filled
-                        ? paper
-                        : active
-                        ? rust
-                        : ink,
-                  ),
+          child: Opacity(
+            opacity: _muted.contains(id) ? 0.35 : 1,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: label == '●'
+                  ? Icon(
+                      Icons.circle,
+                      size: 18,
+                      color: filled ? paper : ink,
+                      semanticLabel: '击打',
+                    )
+                  : _text(
+                      label,
+                      size: id.isEmpty ? 18 : 20,
+                      bold: true,
+                      color: filled
+                          ? paper
+                          : active
+                          ? rust
+                          : ink,
+                    ),
+            ),
           ),
         ),
       ),

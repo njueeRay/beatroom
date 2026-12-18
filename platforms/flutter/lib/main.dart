@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'audio.dart';
 import 'drills.dart';
 import 'library.dart';
+import 'import_session.dart';
 import 'paper.dart';
 import 'practice.dart';
 import 'meter_review.dart';
@@ -607,8 +608,7 @@ class _HomeState extends State<Home> {
     if (await f.length() > 300 * 1024 * 1024)
       throw const RoomError('请选择 300 MiB 以内的文件。');
     final current = (await api.json('/api/import'))['job'];
-    if (current != null &&
-        !['failed', 'done', 'cancelled'].contains(current['phase'])) {
+    if (current != null && !importFinished(current)) {
       unawaited(watchJob(current));
       return;
     }
@@ -620,41 +620,24 @@ class _HomeState extends State<Home> {
   String? resultId;
   Data? offline;
   Future<void> watchJob(Data active) async {
-    const stages = {
-      'uploading': '读取文件',
-      'preparing': '准备分析引擎',
-      'separation': '分离鼓轨与伴奏',
-      'transcription': '识别鼓点',
-      'timing': '校准小节',
-      'finishing': '保存鼓谱',
-    };
-    final id = active['id'];
+    if (!mounted || job != null) return;
     job = active;
     offline = null;
     resultId = null;
     try {
-      while (!['done', 'failed', 'cancelled'].contains(job!['phase'])) {
-        setState(
-          () => importStatus = job!['state'] == 'cancelling'
-              ? '正在取消'
-              : stages[job!['phase']] ?? '分析中',
-        );
-        await Future<void>.delayed(const Duration(milliseconds: 550));
-        final next = (await api.json('/api/import'))['job'];
-        if (next?['id'] != id) throw const RoomError('任务已变化，请核对曲库。');
-        job = next;
-      }
-      if (job!['phase'] == 'done') {
-        await room.refresh();
-        resultId = job!['projectId'];
-        importStatus = job!['matches'] != null
-            ? '找到多个匹配版本，请在曲库选择'
-            : job!['reused'] == true
-            ? '已在曲库找到原曲'
-            : '已完成，鼓谱已加入曲库';
-      } else {
-        importStatus = job!['error'] ?? '已取消分析';
-      }
+      final result = await followImport(
+        active,
+        query: () async => (await api.json('/api/import'))['job'],
+        attached: () => mounted,
+        onProgress: (current, message) => setState(() {
+          job = current;
+          importStatus = message;
+        }),
+      );
+      if (!mounted || result == null) return;
+      if (result.completed) await room.refresh();
+      resultId = result.projectId;
+      importStatus = result.message;
     } catch (e) {
       offline = active;
       importStatus = '连接中断 · $e';

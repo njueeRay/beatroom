@@ -1,5 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
+import '../lib/drill_sound.dart';
+import '../lib/drill_transport.dart';
 import '../lib/main.dart' show parseLyrics;
 import 'package:flutter_test/flutter_test.dart';
 import '../lib/room.dart';
@@ -248,6 +251,52 @@ void main() {
     expect(restored.getFor('song')['time'], 3);
     expect(restored.getFor('other')['time'], 2);
     expect(dir.listSync().where((e) => e.path.endsWith('.tmp')), isEmpty);
+  });
+
+  test(
+    'an interrupted temporary save never displaces the last good record',
+    () async {
+      await room.open('song');
+      room.seek(2.5);
+      room.persist();
+      final file = room.store.file;
+      final committed = file.readAsBytesSync();
+      for (final suffix in ['$pid.tmp', '$pid.1.tmp']) {
+        File('${file.path}.$suffix').writeAsStringSync('{"song":', flush: true);
+      }
+      final restored = ProgressStore(dir)..load();
+      expect(restored.readOnly, false);
+      expect(restored.getFor('song')['time'], 2.5);
+      expect(file.readAsBytesSync(), committed);
+      await restored.checkpoint('song', {...room.practice, 'time': 3});
+      expect((ProgressStore(dir)..load()).getFor('song')['time'], 3);
+    },
+  );
+
+  test('one clock drives count-in, subdivisions, loop and seek', () {
+    final transport = DrillTransport(create: () => deck);
+    final sound = DrillSound(Uint8List(4), 4, 8, .5);
+    transport.prepare(dir, sound, loop: true);
+    deck.play();
+    (int, int, bool) read(double at) {
+      deck.seek(at);
+      return transport.read(cells: 8, beats: 4, subdivisions: 2, lead: true);
+    }
+
+    expect(read(0), (0, 1, true));
+    expect(read(3.75), (0, 4, true));
+    expect(read(4), (0, 0, true));
+    expect(read(7.99), (7, 0, true));
+    expect(read(4.5), (1, 0, true));
+    transport.release();
+    transport.prepare(dir, sound, loop: false, startCell: 5);
+    expect(deck.position, 6.5);
+    transport.release();
+    final broken = DrillTransport(
+      create: () => throw StateError('unavailable'),
+    );
+    expect(() => broken.prepare(dir, sound, loop: false), throwsStateError);
+    expect(dir.listSync().where((e) => e.path.endsWith('.wav')), isEmpty);
   });
 
   test('damaged progress is retained, song still opens', () async {
