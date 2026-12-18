@@ -27,7 +27,7 @@ def check_window(exe, library):
     win32job.SetInformationJobObject(job, info, limits)
     env = {k: v for k, v in os.environ.items() if not k.startswith('BEATROOM_')}
     env['BEATROOM_DESKTOP_HOME'] = str(library)
-    env['PATH'] = os.pathsep.join([os.path.join(env['SystemRoot'], 'System32'), env['SystemRoot']])
+    env['PATH'] = os.pathsep.join([os.path.join(os.environ['SYSTEMROOT'], 'System32'), os.environ['SYSTEMROOT']])
     proc, thread, pid, _ = win32process.CreateProcess(
         str(exe), f'"{exe}"', None, None, False, win32con.CREATE_SUSPENDED,
         env, str(exe.parent), win32process.STARTUPINFO())
