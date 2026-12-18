@@ -4,6 +4,7 @@ import shutil
 import sys
 import tempfile
 import time
+import uuid
 from pathlib import Path
 
 import win32con
@@ -16,7 +17,7 @@ import win32process
 def check_window(exe, library):
     if win32gui.FindWindow('Beatroom.Flutter.Main.v3', None):
         raise RuntimeError('Close Beatroom before the cold-start test')
-    job = win32job.CreateJobObject(None, None)
+    job = win32job.CreateJobObject(None, 'BeatroomSmoke-' + uuid.uuid4().hex)
     info = win32job.JobObjectExtendedLimitInformation
     limits = win32job.QueryInformationJobObject(job, info)
     basic = limits['BasicLimitInformation']

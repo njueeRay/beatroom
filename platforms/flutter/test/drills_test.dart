@@ -17,6 +17,44 @@ void main() {
         .cast<Map<String, dynamic>>();
   });
 
+  for (final ratio in [1.0, 1.25, 1.5]) {
+    testWidgets('staff and grid keep position at scale $ratio', (tester) async {
+      tester.view.devicePixelRatio = ratio;
+      tester.view.physicalSize = const Size(1440, 900);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final dir = Directory.systemTemp.createTempSync('beatroom-layout-');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final state = File('${dir.path}/exercise.json')
+        ..writeAsStringSync(
+          jsonEncode({
+            'id': 'basic-08',
+            'group': 'groove',
+            'staff': true,
+            'position': 5,
+            'bpm': 80,
+          }),
+        );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: DrillsPage(scratch: dir, progress: state),
+        ),
+      );
+      await tester.pumpAndSettle();
+      for (final label in ['节奏格', '五线谱']) {
+        await tester.ensureVisible(find.text(label));
+        await tester.tap(find.text(label));
+        await tester.pumpAndSettle();
+        final saved = jsonDecode(state.readAsStringSync());
+        expect(saved['id'], 'basic-08');
+        expect(saved['bpm'], 80);
+        expect(saved['position'], 5);
+        expect(saved['staff'], label == '五线谱');
+        expect(tester.takeException(), isNull);
+      }
+    });
+  }
+
   test('basic 03 and 08 preserve the eight eighth-note positions', () {
     for (final id in ['basic-03', 'basic-08']) {
       final item = catalogue.singleWhere((e) => e['id'] == id);
