@@ -39,7 +39,7 @@ function cueKey(text) {
   return text.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '').slice(0, 160);
 }
 
-function findStart(source, bars, startBar) {
+function findStart(source, bars, startBar, evaluate) {
   const cues = source.map(b => cueKey((b.cues || []).join('')));
   const explicit = startBar !== undefined && startBar !== null && startBar !== '';
   const start = explicit ? bars.findIndex(b => b.number === Number(startBar)) : 0;
@@ -75,7 +75,7 @@ function findStart(source, bars, startBar) {
     if (close.length !== 1) reject('找到多个相似段落，请指定起始小节。');
     best = close[0];
   }
-  if (best.original && best.score < .35) reject('鼓点重合过少，请确认演奏版本、声部和起始小节。');
+  if (!(explicit && evaluate) && best.original && best.score < .35) reject('鼓点重合过少，请确认演奏版本、声部和起始小节。');
   if (!best.original && !explicit) reject('选段没有原鼓点可核对，请指定起始小节。');
   return best;
 }
@@ -137,7 +137,28 @@ function alignScore(part, project, options = {}) {
     while (cursor+1 < bars.length && bars[cursor].end <= row.start) cursor++;
     bars[cursor].cues.add(cueKey(row.text));
   }
-  const {index, score, original, anchors:cueCount} = findStart(source, bars, options.startBar);
+  const {index, score, original, anchors:cueCount} = findStart(source, bars, options.startBar, options.evaluationOnly);
+  const breakdown = Object.fromEntries(kit.map(id => [id, {matched:0, local:0, reference:0}]));
+  if (options.evaluationOnly) {
+    // Count multiset intersections only. No edits or suggestions on this path.
+    if (options.startBar == null) reject('评测必须指定起点。');
+    for (const [j, measure] of source.entries()) {
+      const bar = bars[index+j];
+      for (const [key, count] of bar.counts)
+        breakdown[key.split(':')[0]].local += count;
+      for (const [key, count] of signature(measure.hits, measure.beats)) {
+        const item = breakdown[key.split(':')[0]];
+        item.reference += count;
+        item.matched += Math.min(count,bar.counts.get(key) || 0);
+      }
+    }
+    const items = Object.values(breakdown);
+    const matched = items.reduce((n,x)=>n+x.matched,0);
+    return {breakdown,matched,retained:0,removed:original-matched,
+      added:items.reduce((n,x)=>n+x.reference,0)-matched,
+      startBar:bars[index].number,endBar:bars[index+source.length-1].number,
+      confidence:score,warnings:part.warnings || []};
+  }
   const next = [];
   let matched = 0, added = 0, retained = 0;
   const warnings = [...(part.warnings || [])];
@@ -152,6 +173,7 @@ function alignScore(part, project, options = {}) {
     const grid = new Map();
     for (const hit of measure.hits) {
       const {beat, instrument} = hit;
+      breakdown[instrument].reference++;
       const i = Math.floor(beat);
       const begin = bar.slotStarts[i], end = bar.slotStarts[i+1] ?? bar.end;
       const time = begin + (end - begin) * (beat - i);
@@ -171,6 +193,8 @@ function alignScore(part, project, options = {}) {
       for (const [id, indices] of slot) {
         const key = id + ':' + (4*i+k);
         const group = grid.get(key) || [];
+        breakdown[id].local += indices.length;
+        breakdown[id].matched += Math.min(indices.length, group.length);
         for (const [n, event] of indices.entries()) {
           const previous = old[id][event];
           const hit = group[n];
@@ -227,8 +251,8 @@ function alignScore(part, project, options = {}) {
   if (!original) warn.add('原段无鼓点，无法核对版本');
   warnings.push(...warn);
   const summary = '第 ' + startBar + (startBar === endBar ? '' : '–' + endBar) + ' 小节 · 鼓点重合 ' + (score === 1 ? '100' : Math.min(99.9, Math.round(score * 1000) / 10)) +
-      '% · 新增 ' + added + ' · 移除 ' + removed + '。请先复听再保存。';
-  return {edits, notation:notationOf(source), summary, matched, added, removed, retained, startBar, endBar, confidence:score, warnings};
+      '% · 新增 ' + added + ' · 移除 ' + removed + '。';
+  return {edits, breakdown, notation:notationOf(source), summary, matched, added, removed, retained, startBar, endBar, confidence:score, warnings};
 }
 
 module.exports = {alignScore};

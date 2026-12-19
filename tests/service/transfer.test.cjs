@@ -85,6 +85,29 @@ function change(data, edit) {
   return Buffer.concat([header, json, files]);
 }
 
+test('bookmark settings round-trip independently alongside legacy positions', async t => {
+  const {root, song} = await fixture(t);
+  const request = await serve(t, root);
+  const state = {...practice, bookmarks: [
+    ...practice.bookmarks,
+    {name:'慢速', start:1, end:null, speed:'0.5'},
+    {name:'鼓轨', start:2, end:4, track:'drums'},
+    {name:'复习', start:4, end:6, speed:'1.25', track:'original', cuts:'both'},
+    {name:'原速', start:8, end:10, speed:'1', track:'backing'},
+  ]};
+  const progress = {song, duration:24, practice:state};
+  assert.deepEqual((await request('state', progress)).practice, state);
+  const {ticket} = await request('export', {song, media:false, practice:state});
+  const bytes = await request('download?ticket=' + ticket);
+  assert.deepEqual((await request('inspect', bytes)).practice, state);
+  for (const invalid of [
+    {speed:0.75}, {speed:'1.0'}, {speed:'0.701'}, {speed:'0.49'}, {speed:'1.26'},
+    {speed:null}, {track:'unknown'}, {track:null}, {track:['drums']},
+  ]) {
+    await request('inspect', change(bytes, info => Object.assign(info.practice.bookmarks[0], invalid)), 400);
+  }
+});
+
 test('portable clips preserve raw seconds, anchors and monitor settings and reject invalid ranges', async t => {
   const {root,song} = await fixture(t);
   const request = await serve(t,root);

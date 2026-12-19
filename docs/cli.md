@@ -1,0 +1,92 @@
+# Beatroom 命令行工作流
+
+让脚本或 Codex 负责找曲、核对版本和生成审阅包。练习者在 Flutter 中复听、挑选改动并保存。命令行不启动第二个服务，也不读取桌面会话凭据。
+
+## 先确认曲库
+
+在 Windows 安装包中，进入包含 `Beatroom.exe` 的目录。以下 PowerShell 示例使用便携版目录。若设置了 `BEATROOM_DESKTOP_HOME`，将 `$library` 改为该目录。非便携版默认使用 `$env:LOCALAPPDATA\Beatroom\FlutterPreview`。请使用与桌面端相同的路径和大小写，避免曲库标识不同。
+
+```powershell
+$runtime = '.\runtime\node.exe'
+$cli = '.\scripts\beatroom.cjs'
+$library = (Resolve-Path '..\Library').Path
+& $runtime $cli doctor --home $library
+& $runtime $cli list --home $library
+```
+
+源码开发时可在仓库根目录改用 `node scripts/beatroom.cjs`。源码命令可以向已运行的桌面端发送请求。只有安装包能在目标为默认曲库时自动启动应用。正常响应和桌面拒绝均向标准输出写一行 JSON，拒绝时退出码为 2。参数或文件错误向标准错误写 JSON，退出码为 1。用 `--help` 查看命令和参数。
+
+- `doctor` 仅检查桌面程序和引擎配置文件是否存在。模型可用性在曲库的导入区确认。
+- `list` 返回通过分析和音轨完整性检查的可用曲目，排除回收区。核对曲名、时长和版本后，选取完整的 `projectId`。同名时不要自动取第一条。
+- `inspect` 返回小节数、修订号、曲库标识和谱面摘要。先保存桌面未提交的改动，再生成审阅包。
+
+## 对照参考谱
+
+将示例中的曲目编号、乐谱和输出路径替换为本次任务的实际值。输出目录需已存在。
+
+```powershell
+$id = '替换为完整的 projectId'
+$score = '..\sample.musicxml'
+$review = '..\sample.brreview'
+& $runtime $cli inspect --home $library --song $id
+& $runtime $cli compare --home $library --song $id --score $score
+```
+
+支持 MusicXML、XML、MXL、MIDI、MID 和 GP 文件，最大 16 MiB。多轨时查看 `tracks` 并用 `--part` 指定返回的编号，从 0 开始。片段存在多个相似位置时，用 `--start` 指定录音中对应的起始小节号。下例假设已核对第 0 轨从第 1 小节开始。整首单轨谱通常可以省略这两个参数。
+
+```powershell
+& $runtime $cli compare --home $library --song $id --score $score --part 0 --start 1
+& $runtime $cli propose --home $library --song $id --score $score --part 0 --start 1 --out $review
+```
+
+核对 `startBar`、`endBar`、新增、移除和警告。`confidence` 表示鼓点重合度，无法判断哪个版本演奏正确。若 `compare` 与 `propose` 的 `baseDigest` 或差异有变化，先重新核对。`propose` 只新建文件，拒绝覆盖及写入曲库的 `data`、`.local`。
+
+审阅包 `beatroom-review-1` 绑定曲库、曲目和谱面版本，内含完整参考谱的 Base64 数据、格式、轨道和可选起始小节。请在本机保管，避免上传包、真实曲名或命令输出。曲库迁移或谱面变化后重新生成。
+
+## 交给桌面端
+
+保持桌面应用打开，按需执行下面的一条命令。发送音频前请回到曲库。指定小节时请在曲库或同一首歌曲内操作。已有播放、预备拍、草稿、进度保存异常、基本功、弹窗或其他操作时，请先手动结束当前操作。
+
+```powershell
+& $runtime $cli open --song $id --bar 1 --home $library
+& $runtime $cli open --review $review --home $library
+& $runtime $cli import --audio '..\sample.wav' --home $library
+```
+
+`open --song` 按已保存谱面的小节号定位。`open --review` 展示差异，选入草稿后仍要在应用内保存。`import` 支持本地 MP3 或 WAV，最大 300 MiB。后两种命令省略 `--home` 时使用本安装包的默认曲库。指定曲库不会修改应用设置。
+
+### 跟踪一次交接
+
+每次交接使用独立的 `request` 编号。Windows 客户端从目标曲库的 `.local/handoff` 认领请求。请求包含本地路径，认领后删除，超过 15 秒拒绝执行。回执不含路径，桌面端定期清理超过一天的记录。请勿同步此目录。命令行不会重发已认领的请求。
+
+```powershell
+$request = '替换为交接结果的 request'
+& $runtime $cli status --home $library --request $request
+```
+
+| state | 如何处理 |
+| --- | --- |
+| `opened` | 已定位到指定小节 |
+| `review`、`draft` | 已展示差异或选择草稿，仍需人工保存 |
+| `confirmation`、`dismissed` | 等待桌面确认或已放弃 |
+| `submitted` | 已提交音频，记下 `jobId`，再查分析状态 |
+| `cancelled` | 指定任务已停止 |
+| `busy`、`conflict` | 先核对当前窗口、曲目、版本和任务，再决定是否重新发起 |
+| `invalid`、`failed` | 检查参数、源文件及应用提示 |
+| `pending`、`unknown`、`expired` | 处理中、查不到回执或已过期。先核对窗口和任务状态，不要自动重复导入 |
+
+### 跟踪、取消和重试分析
+
+`status` 不带 `--request` 时读取最近一次桌面音频导入记录。`job: null` 表示没有记录。核对 `recordedAt`、`job.id` 和 `job.phase`，异常退出后记录可能过时。只有匹配的任务进入 `done` 才说明分析完成。不要用交接编号代替任务编号。
+
+```powershell
+& $runtime $cli status --home $library
+$jobId = '替换为要操作的 job.id'
+& $runtime $cli cancel --home $library --job $jobId
+```
+
+取消需要在正在分析的窗口确认。任务已变化、已结束、正在取消或正在提交时拒绝取消。失败或已取消后，指定原文件重试。若原任务已计算音频摘要，CLI 会核对文件内容。上传早期中断时可能没有摘要，请自行核对原文件。桌面端确认后产生新的任务编号。
+
+```powershell
+& $runtime $cli retry --home $library --job $jobId --audio '..\sample.wav'
+```

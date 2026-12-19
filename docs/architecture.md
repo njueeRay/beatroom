@@ -12,7 +12,7 @@ Flutter 是唯一的用户界面。Win32 负责窗口、文件对话框和音频
 | `scripts/practice-server.cjs` | 本机接口、音轨读取与曲库协调 |
 | `scripts/demo.cjs`、`scripts/drill-library.cjs` | 合成示范、基本功目录 |
 | `scripts/revisions.cjs`、`scripts/transfer.cjs` | 修订与整曲包 |
-| `scripts/score-reader.cjs`、`scripts/score-align.cjs`、`scripts/score-export.cjs` | 开发版外部乐谱解析与对齐、已保存谱面的 MIDI 和 MusicXML 导出 |
+| `scripts/score-reader.cjs`、`scripts/score-align.cjs`、`scripts/score-export.cjs` | 外部乐谱解析与对齐、已保存谱面的 MIDI 和 MusicXML 导出 |
 
 音频秒数决定播放位置和歌词跳转。谱面按逐拍表组织。调整显示或临时筛选鼓件不改写原始击打。外部乐谱先与录音的拍表比较，用户选择差异后放入草稿，保存才形成修订。命名快照与已保存修订分开管理。
 
@@ -50,3 +50,7 @@ Flutter 是唯一的用户界面。Win32 负责窗口、文件对话框和音频
 保存谱面时，客户端同时提交 `projectId` 和预期 `revision`。服务核对请求与曲目身份并在写锁内检查修订。导出也需提供匹配的 `revision`。若工作谱缺失但仍有历史，项目返回 `recoveryRequired`，只允许预览并另存独立副本，禁止按初稿首存。
 
 备份预检和导出用请求体中的 `song` 选择曲目。导出时的 `historySelection` 含预检的 `token` 和最近历史份数 `count`，修订列表变化会返回冲突。省略选择时要求全部打包，超限会明确失败。恢复后新增的原曲音轨摘要和来源提示仅写入本机项目清单，备份仍采用 BRP1 格式。
+
+## 桌面助手与评测
+
+[命令行](cli.md)复用本地乐谱解析和对齐模块。桌面端复核当前曲库和修订后再展示候选，保存仍由练习者决定。[分段评测](evaluation.md)使用显式起始小节、固定修订和独立参考，输出各鼓件结果。

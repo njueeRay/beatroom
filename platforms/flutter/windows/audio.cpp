@@ -338,14 +338,16 @@ class Deck {
     loop_ = -1;
     end_ = wave_->frames;
     speed_ = 1;
+    gain_ = previousGain_ = 1;
   }
 
-  void play() {
+  void play(bool hold = false) {
     if (!wave_) throw noFile;
     if (playing_) return;
     error_ = ok;
     if (parked_ >= end_) parked_ = std::max<Count>(loop_,0);
     if (!device_) prepare();
+    if (hold && waveOutPause(device_) != MMSYSERR_NOERROR) throw interrupted;
     renderer_.start({parked_,end_,loop_,speed_});
     completed_ = submitted_ = 0;
     first_ = pending_ = 0;
@@ -354,6 +356,11 @@ class Deck {
     // Enqueue before success so an unavailable device is visible to the UI.
     try { pump(); }
     catch (...) { release(); throw; }
+  }
+
+  void restart() {
+    if (!device_ || !playing_ || waveOutRestart(device_) != MMSYSERR_NOERROR)
+      throw interrupted;
   }
 
   void pause() {
@@ -371,6 +378,12 @@ class Deck {
     parked_ = frames(seconds);
     clampLoop();
     if (resume && parked_ < end_) play();
+  }
+
+  void gain(double value) {
+    if (!std::isfinite(value) || value < 0 || value > 1) throw invalid;
+    gain_ = value;
+    if (!playing_) previousGain_ = value;
   }
 
   void rate(double speed) {
@@ -436,6 +449,7 @@ class Deck {
   Count completed_ = 0, submitted_ = 0;
   Count parked_ = 0, loop_ = -1, end_ = 0;
   double speed_ = 1;
+  double gain_ = 1, previousGain_ = 1;
   Renderer renderer_;
 
   Count frames(double seconds) const {
@@ -517,6 +531,17 @@ class Deck {
       auto& block = queue_[(first_+pending_)%kBuffers];
       const int count = renderer_.fill(*wave_,block.pcm.data(),int(block.pcm.size()/2));
       if (!count) break;
+      // Ramp only this deck's next buffer. Never restart a transport for volume.
+      if (gain_ != 1 || previousGain_ != 1) {
+        const double slope = (gain_ - previousGain_) / count;
+        for (int frame = 0; frame < count; ++frame) {
+          const double scale = previousGain_ + slope * (frame + 1);
+          auto* pair = block.pcm.data() + frame * 2;
+          for (int c = 0; c < 2; ++c)
+            pair[c] = int16_t(std::lround(pair[c] * scale));
+        }
+        previousGain_ = gain_;
+      }
       auto& header = block.header;
       header.dwBufferLength = DWORD(count*4);
       if (waveOutWrite(device_, &header, sizeof(header)) != MMSYSERR_NOERROR)
@@ -571,11 +596,30 @@ BR_AUDIO int br_audio_open(void* deck, const wchar_t* path) {
 BR_AUDIO int br_audio_play(void* deck) {
   return operate(deck,[](Deck& d){ d.play(); });
 }
+// Fill both driver queues before starting either clock. Opening a second
+// device and time-stretching its first buffer can take several beat frames.
+BR_AUDIO int br_audio_play_pair(void* mainDeck, void* overlay) {
+  if (!mainDeck || !overlay || mainDeck == overlay) return invalid;
+  auto prime = [](Deck& d){ d.pause(); d.play(true); };
+  auto start = [](Deck& d){ d.restart(); };
+  int status = operate(mainDeck, prime);
+  if (!status) status = operate(overlay, prime);
+  if (!status) status = operate(mainDeck, start);
+  if (!status) status = operate(overlay, start);
+  if (status) {
+    br_audio_pause(mainDeck);
+    br_audio_pause(overlay);
+  }
+  return status;
+}
 BR_AUDIO int br_audio_pause(void* deck) {
   return operate(deck,[](Deck& d){ d.pause(); });
 }
 BR_AUDIO int br_audio_seek(void* deck, double seconds) {
   return operate(deck,[&](Deck& d){ d.seek(seconds); });
+}
+BR_AUDIO int br_audio_gain(void* deck, double gain) {
+  return operate(deck,[&](Deck& d){ d.gain(gain); });
 }
 BR_AUDIO int br_audio_rate(void* deck, double rate) {
   return operate(deck,[&](Deck& d){ d.rate(rate); });

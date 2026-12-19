@@ -1,3 +1,9 @@
+import 'dart:async';
+import 'dart:io';
+import 'dart:isolate';
+import 'dart:typed_data' show ByteData, Endian;
+import 'audio.dart';
+import 'room.dart' show renderReferenceSample;
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -9,20 +15,24 @@ import 'score_painter.dart';
 Future<ScoreMap?> editMeasure(
   BuildContext context,
   ScoreMap project,
-  int barNumber,
-) {
+  int barNumber, {
+  Directory? scratch,
+  String Function()? wavePath,
+}) {
   final draft = ScoreDraft(project);
   final index = draft.bars.indexWhere((row) => row['number'] == barNumber);
   if (index < 0) return Future<ScoreMap?>.value();
   return showDialog<ScoreMap>(
     context: context,
     barrierDismissible: false,
-    builder: (_) => _Editor(draft, index),
+    builder: (_) => _Editor(draft, index, scratch, wavePath),
   );
 }
 
 class _Editor extends StatefulWidget {
-  const _Editor(this.draft, this.index);
+  const _Editor(this.draft, this.index, this.scratch, this.wavePath);
+  final Directory? scratch;
+  final String Function()? wavePath;
   final ScoreDraft draft;
   final int index;
   @override
@@ -83,9 +93,57 @@ class _EditorState extends State<_Editor> {
 
   @override
   void dispose() {
+    stopPreview();
     downbeat.dispose();
     grid.dispose();
     super.dispose();
+  }
+
+  DeckAudio? preview;
+  File? clip;
+  Timer? stopTimer;
+
+  void stopPreview() {
+    stopTimer?.cancel();
+    preview?.dispose();
+    preview = null;
+    try {
+      if (clip?.existsSync() == true) clip!.deleteSync();
+    } on FileSystemException {
+      // A busy audio device may still hold the temporary file.
+    }
+    clip = null;
+  }
+
+  void audition(Strike hit) {
+    stopPreview();
+    try {
+      final sample = ScoreDraft({
+        'edits': {
+          'bars': [],
+          'events': {
+            hit.drum: [hit.time],
+          },
+        },
+      });
+      final midi = draft.details[hit];
+      if (midi != null) {
+        sample.details[(drum: hit.drum, time: hit.time, occurrence: 0)] = midi;
+      }
+      final file = clip = File(
+        '${widget.scratch!.path}/note-$pid-${DateTime.now().microsecondsSinceEpoch}.wav',
+      );
+      file.parent.createSync(recursive: true);
+      renderReferenceSample(file, sample, 1.2, offset: hit.time);
+      final player = preview = DeckAudio();
+      player.open(file.absolute.path);
+      player.play();
+      stopTimer = Timer(const Duration(milliseconds: 1500), stopPreview);
+      setState(() => issue = null);
+    } catch (_) {
+      stopPreview();
+      setState(() => issue = '试听失败，请检查音频设备和临时目录。');
+    }
   }
 
   bool get pending =>
@@ -135,9 +193,9 @@ class _EditorState extends State<_Editor> {
   Future<void> strike(String drum, int slot) async {
     final hits = bar.slots[slot].where((h) => h.drum == drum).toList();
     final hitMode = mode == 'hit';
-    if (!hitMode && drum == 'kick') return;
+    if (mode != 'listen' && !hitMode && drum == 'kick') return;
     if (hits.isEmpty) {
-      if (mode == 'erase') return;
+      if (mode == 'erase' || mode == 'listen') return;
       update(
         () => draft.addHit(drum, bar.slotTime(slot), hitMode ? null : mode),
       );
@@ -161,6 +219,10 @@ class _EditorState extends State<_Editor> {
     }
     if (!mounted || target == null) return;
     final hit = target;
+    if (mode == 'listen') {
+      audition(hit);
+      return;
+    }
     update(() {
       if (hitMode) {
         draft.removeHit(hit);
@@ -322,7 +384,10 @@ class _EditorState extends State<_Editor> {
     final hits = bar.slots[slot].where((h) => h.drum == drum).toList();
     final disabled =
         pending ||
-        mode != 'hit' && (drum == 'kick' || mode == 'erase' && hits.isEmpty);
+        (mode == 'listen'
+            ? hits.isEmpty
+            : mode != 'hit' &&
+                  (drum == 'kick' || mode == 'erase' && hits.isEmpty));
     final occupied = hits.isNotEmpty;
     final hand = hits.map((h) => draft.hands[h] ?? '').join();
     final beat = columnLabel(slot - slot % 4);
@@ -576,6 +641,17 @@ class _EditorState extends State<_Editor> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           calibration(),
+                          if (index > 0 && widget.wavePath != null)
+                            _WavePanel(
+                              key: ValueKey(bar.firstBeat),
+                              center: bar.firstBeat,
+                              path: widget.wavePath!,
+                              selected: double.tryParse(downbeat.text),
+                              select: (t) => setState(() {
+                                downbeat.text = t.toStringAsFixed(3);
+                                issue = null;
+                              }),
+                            ),
                           const SizedBox(height: 20),
                           Wrap(
                             spacing: 12,
@@ -584,20 +660,25 @@ class _EditorState extends State<_Editor> {
                             children: [
                               SegmentedButton<String>(
                                 showSelectedIcon: false,
-                                segments: const [
-                                  ButtonSegment(
+                                segments: [
+                                  if (widget.scratch != null)
+                                    const ButtonSegment(
+                                      value: 'listen',
+                                      label: Text('试听'),
+                                    ),
+                                  const ButtonSegment(
                                     value: 'hit',
                                     label: Text('鼓点'),
                                   ),
-                                  ButtonSegment(
+                                  const ButtonSegment(
                                     value: 'L',
                                     label: Text('L 左手'),
                                   ),
-                                  ButtonSegment(
+                                  const ButtonSegment(
                                     value: 'R',
                                     label: Text('R 右手'),
                                   ),
-                                  ButtonSegment(
+                                  const ButtonSegment(
                                     value: 'erase',
                                     label: Text('清除手别'),
                                   ),
@@ -608,6 +689,7 @@ class _EditorState extends State<_Editor> {
                               ),
                               Text(
                                 switch (mode) {
+                                  'listen' => '点击已有鼓点听单击音色，谱面保持不变。',
                                   'hit' => '点空格补一击，点已有鼓点移除。数字表示同格多击。',
                                   'erase' => '只移除左右手标记，保留击打。',
                                   _ => '点鼓点标记手别，再点取消。点空格可直接补一击。',
@@ -850,5 +932,185 @@ class _CueEditorState extends State<_CueEditor> {
         ],
       ),
     );
+  }
+}
+
+class _WavePanel extends StatefulWidget {
+  const _WavePanel({
+    super.key,
+    required this.center,
+    required this.path,
+    required this.selected,
+    required this.select,
+  });
+  final double center;
+  final String Function() path;
+  final double? selected;
+  final ValueChanged<double> select;
+  @override
+  State<_WavePanel> createState() => _WavePanelState();
+}
+
+class _WavePanelState extends State<_WavePanel> {
+  late final start = (widget.center - .4).clamp(0.0, widget.center);
+  Future<List<double>>? peaks;
+  @override
+  Widget build(BuildContext context) => ExpansionTile(
+    tilePadding: EdgeInsets.zero,
+    dense: true,
+    title: const Text('首拍附近波形'),
+    onExpansionChanged: (open) {
+      if (open && peaks == null)
+        setState(() => peaks = _loadWave(widget.path, start));
+    },
+    children: [
+      FutureBuilder<List<double>>(
+        future: peaks,
+        builder: (context, snapshot) {
+          if (snapshot.hasError) return const Text('无法读取这段波形，仍可输入首拍时间。');
+          if (!snapshot.hasData) return const LinearProgressIndicator();
+          final selected = widget.selected;
+          return Column(
+            children: [
+              LayoutBuilder(
+                builder: (context, bounds) => MouseRegion(
+                  cursor: SystemMouseCursors.precise,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTapUp: (e) => widget.select(
+                      start + e.localPosition.dx / bounds.maxWidth * .8,
+                    ),
+                    child: CustomPaint(
+                      size: Size(bounds.maxWidth, 60),
+                      painter: _Peaks(
+                        snapshot.data!,
+                        (widget.center - start) / .8,
+                        selected != null && selected.isFinite
+                            ? (selected - start) / .8
+                            : null,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text('${start.toStringAsFixed(3)} 秒'),
+                  const Flexible(child: Text('点击波形预填首拍时间')),
+                  Text('${(start + .8).toStringAsFixed(3)} 秒'),
+                ],
+              ),
+            ],
+          );
+        },
+      ),
+    ],
+  );
+}
+
+class _Peaks extends CustomPainter {
+  const _Peaks(this.data, this.anchor, this.selected);
+  final List<double> data;
+  final double anchor;
+  final double? selected;
+  @override
+  void paint(Canvas c, Size s) {
+    final p = Paint()..color = scoreMuted;
+    final half = s.height / 2;
+    for (var i = 0; i < data.length; i++) {
+      final x = (i + .5) * s.width / data.length;
+      final h = half * data[i];
+      c.drawLine(Offset(x, half - h), Offset(x, half + h), p);
+    }
+    void line(double x, Color color) {
+      if (x < 0 || x > 1) return;
+      c.drawLine(
+        Offset(s.width * x, 0),
+        Offset(s.width * x, s.height),
+        p
+          ..color = color
+          ..strokeWidth = 2,
+      );
+    }
+
+    line(anchor, scoreInk);
+    if (selected != null) line(selected!, scoreAccent);
+  }
+
+  @override
+  bool shouldRepaint(_Peaks old) =>
+      data != old.data || anchor != old.anchor || selected != old.selected;
+}
+
+Future<List<double>> _loadWave(String Function() path, double start) async {
+  final source = path();
+  return Isolate.run(() => _readWave(source, start));
+}
+
+// The song overview is too coarse to locate an attack. Only decode 800 ms.
+List<double> _readWave(String path, double start) {
+  final f = File(path).openSync();
+  try {
+    const le = Endian.little;
+    ByteData read(int n) => ByteData.sublistView(f.readSync(n));
+    final header = read(12);
+    if (header.getUint32(0) != 0x52494646 || header.getUint32(8) != 0x57415645)
+      throw const FormatException();
+    final end = f.lengthSync();
+    int rate = 0, stride = 0, width = 0, format = 0;
+    for (int chunk = 0; chunk < 256 && f.positionSync() + 8 <= end; chunk++) {
+      final h = read(8);
+      final tag = h.getUint32(0),
+          size = h.getUint32(4, le),
+          at = f.positionSync();
+      if (at + size > end) break;
+      if (tag == 0x666d7420 && size >= 16) {
+        final fmt = read(16);
+        format = fmt.getUint16(0, le);
+        rate = fmt.getUint32(4, le);
+        stride = fmt.getUint16(12, le);
+        width = fmt.getUint16(14, le) ~/ 8;
+        if (rate < 1 ||
+            rate > 384000 ||
+            width < 1 ||
+            width > 4 ||
+            stride != fmt.getUint16(2, le) * width ||
+            stride < 1 ||
+            stride > 32)
+          break;
+      }
+      if (tag == 0x64617461 && rate > 0) {
+        final first = (start * rate).round() * stride;
+        final count = (.8 * rate).ceil();
+        if (first >= size) break;
+        f.setPositionSync(at + first);
+        final bytes = read((count * stride).clamp(0, size - first));
+        final peaks = List.filled(600, 0.0);
+        double max = 0;
+        for (int i = 0; i + width <= bytes.lengthInBytes; i += width) {
+          final value = switch ((format, width)) {
+            (1, 1) => (bytes.getUint8(i) - 128) / 128,
+            (1, 2) => bytes.getInt16(i, le) / 32768,
+            (1, 3) =>
+              (bytes.getInt8(i + 2) * 65536 + bytes.getUint16(i, le)) / 8388608,
+            (1, 4) => bytes.getInt32(i, le) / 2147483648,
+            (3, 4) => bytes.getFloat32(i, le),
+            _ => throw const FormatException(),
+          };
+          final level = value.abs();
+          final bin = (i ~/ stride) * peaks.length ~/ count;
+          if (level.isFinite && level > peaks[bin]) {
+            peaks[bin] = level;
+            if (level > max) max = level;
+          }
+        }
+        return max == 0 ? peaks : [for (final v in peaks) v / max];
+      }
+      f.setPositionSync(at + size + size % 2);
+    }
+    throw const FormatException();
+  } finally {
+    f.closeSync();
   }
 }

@@ -28,7 +28,25 @@ typedef _Handle = Pointer<Void>;
 typedef _Action = Int32 Function(_Handle);
 typedef _Set = Int32 Function(_Handle, Double);
 
-class _WindowsDeck implements DeckAudio {
+void playTogether(DeckAudio main, DeckAudio? overlay) {
+  if (main is _WindowsDeck && overlay is _WindowsDeck) {
+    main.playWith(overlay);
+    return;
+  }
+  main.play();
+  try {
+    overlay?.play();
+  } catch (_) {
+    main.pause();
+    rethrow;
+  }
+}
+
+abstract interface class AdjustableGain {
+  void setGain(double value);
+}
+
+class _WindowsDeck implements DeckAudio, AdjustableGain {
   static final _dll = DynamicLibrary.executable();
   static final _create = _dll
       .lookupFunction<_Handle Function(), _Handle Function()>(
@@ -42,11 +60,21 @@ class _WindowsDeck implements DeckAudio {
   static final _play = _dll.lookupFunction<_Action, int Function(_Handle)>(
     'br_audio_play',
   );
+  static final _paired = _dll
+      .lookupFunction<
+        Int32 Function(_Handle, _Handle),
+        int Function(_Handle, _Handle)
+      >('br_audio_play_pair');
+  void playWith(_WindowsDeck overlay) => _check(_paired(_deck, overlay._deck));
+
   static final _pause = _dll.lookupFunction<_Action, int Function(_Handle)>(
     'br_audio_pause',
   );
   static final _seek = _dll.lookupFunction<_Set, int Function(_Handle, double)>(
     'br_audio_seek',
+  );
+  static final _gain = _dll.lookupFunction<_Set, int Function(_Handle, double)>(
+    'br_audio_gain',
   );
   static final _rate = _dll.lookupFunction<_Set, int Function(_Handle, double)>(
     'br_audio_rate',
@@ -114,6 +142,9 @@ class _WindowsDeck implements DeckAudio {
 
   @override
   void seek(double seconds) => _check(_seek(_deck, seconds));
+
+  @override
+  void setGain(double value) => _check(_gain(_deck, value));
 
   @override
   void setRate(double rate) => _check(_rate(_deck, rate));

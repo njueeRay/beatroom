@@ -43,6 +43,141 @@ Map<String, dynamic> fixture(bool edited) => {
 
 void main() {
   test(
+    'one of two added hats and one duplicate keep independent selection',
+    () {
+      final old = fixture(false), proposal = fixture(false);
+      proposal['events']['hihat'] = [0.5, 2.5, 3.98, 3.98];
+      final review = ScoreReview({'edits': old}, proposal);
+      expect(review.changes[0], hasLength(2));
+      final edited = review.mergeChanges({(bar: 0, row: 1)});
+      expect(edited['events']['hihat'], [2.5, 3.98, 3.98]);
+      expect(edited['sticking'], old['sticking']);
+      expect(edited['reviewMarkers'], old['reviewMarkers']);
+      expect(old, fixture(false));
+    },
+  );
+
+  test(
+    'duplicate removal compacts hand and drum variant occurrences together',
+    () {
+      final old = fixture(false), proposal = fixture(false);
+      proposal['events']['hihat'] = <double>[];
+      proposal['sticking'] = [];
+      proposal['drumDetails'] = [];
+      final review = ScoreReview({'edits': old}, proposal);
+      final edited = review.mergeChanges({(bar: 1, row: 0)});
+      expect(edited['events']['hihat'], [3.98]);
+      expect(edited['sticking'].single['occurrence'], 0);
+      expect(edited['sticking'].single['hand'], 'R');
+      expect(edited['drumDetails'].single['occurrence'], 0);
+      expect(edited['drumDetails'].single['midi'], 46);
+    },
+  );
+
+  test('unique substitution and changed sticking are each atomic', () {
+    final review = ScoreReview({'edits': fixture(false)}, fixture(true));
+    expect(review.changes[0], hasLength(1));
+    expect(review.changes[1], hasLength(1));
+    final result = review.mergeChanges({(bar: 0, row: 0)});
+    expect(result['events']['kick'], isEmpty);
+    expect(result['events']['snare'], [1]);
+    expect(result['sticking'].single['hand'], 'R');
+  });
+
+  testWidgets('小窗可直接对听收起的小节，错误仅显示在目标行', (t) async {
+    await t.binding.setSurfaceSize(const Size(920, 640));
+    addTearDown(() => t.binding.setSurfaceSize(null));
+    final heard = <String>[];
+    await t.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ScoreReviewDialog(
+            review: ScoreReview({'edits': fixture(false)}, fixture(true)),
+            result: {
+              'summary': '对齐完成',
+              'warnings': ['首条提醒', '第二条提醒'],
+            },
+            onListen: (i, source, edits) async {
+              heard.add('$i/$source');
+              if (source == 'drums') throw StateError('audio unavailable');
+            },
+          ),
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+    expect(find.text('首条提醒'), findsOneWidget);
+    expect(find.text('第二条提醒'), findsNothing);
+    expect(find.byType(CheckboxListTile), findsNothing);
+    await t.tap(find.byKey(const ValueKey('listen-0-drums')));
+    await t.pumpAndSettle();
+    expect(find.textContaining('无法试听'), findsOneWidget);
+    await t.tap(find.byKey(const ValueKey('listen-0-proposed')));
+    await t.pumpAndSettle();
+    expect(find.textContaining('无法试听'), findsNothing);
+    expect(heard, ['0/drums', '0/proposed']);
+    expect(find.byType(CheckboxListTile), findsNothing);
+    await t.tap(find.text('另有 1 条对齐提醒'));
+    await t.pumpAndSettle();
+    expect(find.text('第二条提醒'), findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('缺少原鼓轨只提供可用的两种谱面试听', (t) async {
+    final proposal = fixture(false);
+    proposal['events']['kick'] = <int>[];
+    await t.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ScoreReviewDialog(
+            review: ScoreReview({'edits': fixture(false)}, proposal),
+            result: {'summary': '单轨示例', 'warnings': []},
+            hasDrums: false,
+            onListen: (_, _, _) async {},
+          ),
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+    expect(find.text('听原鼓'), findsNothing);
+    expect(find.text('听当前谱'), findsOneWidget);
+    expect(find.text('听勾选后'), findsOneWidget);
+  });
+
+  testWidgets('listen uses selected strokes without committing or closing', (
+    t,
+  ) async {
+    final old = fixture(false), proposal = fixture(false);
+    proposal['events']['hihat'] = [0.5, 2.5, 3.98, 3.98];
+    final heard = <String, List>{};
+    await t.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ScoreReviewDialog(
+            review: ScoreReview({'edits': old}, proposal),
+            result: {'warnings': [], 'summary': '两处'},
+            onListen: (i, source, edits) async {
+              heard['$i/$source'] = edits['events']['hihat'];
+            },
+          ),
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+    await t.tap(find.byType(CheckboxListTile).first);
+    await t.pumpAndSettle();
+    for (final text in ['听原鼓', '听当前谱', '听勾选后']) {
+      await t.tap(find.text(text));
+      await t.pumpAndSettle();
+    }
+    expect(heard['0/drums'], old['events']['hihat']);
+    expect(heard['0/current'], old['events']['hihat']);
+    expect(heard['0/proposed'], [2.5, 3.98, 3.98]);
+    expect(find.text('放入草稿'), findsOneWidget);
+    expect(old, fixture(false));
+  });
+
+  test(
     'choose one bar, preserving sibling downbeat details and duplicates',
     () {
       final old = fixture(false), proposal = fixture(true);

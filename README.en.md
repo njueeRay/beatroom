@@ -1,6 +1,6 @@
 # Beatroom
 
-[简体中文](README.md) · **English**　｜　[Windows x64 · v0.10.0](https://github.com/njueeRay/beatroom/releases/tag/v0.10.0) · [Listen to Night Ride](docs/media/night-ride.mp3) · [Apache-2.0](LICENSE)
+[简体中文](README.md) · **English**　｜　[Windows x64 · v0.11.0](https://github.com/njueeRay/beatroom/releases/latest) · [Listen to Night Ride](docs/media/night-ride.mp3) · [Apache-2.0](LICENSE)
 
 ![Beatroom. A four-beat groove with eighth notes on the hi-hat, kick on one and three, snare on two and four. The orange playhead lands on beat two.](docs/media/beatroom-stage.svg)
 
@@ -49,11 +49,13 @@ Search by PAS number, 手脚不协调 (coordination) or 加花 通鼓 (tom fills
 
 ## Work with MuseScore Studio
 
-**Available in v0.10.0** · Export MusicXML from Beatroom. Open it in MuseScore Studio to edit notation, lay out pages and print. Keep an editable MSCZ project.
+**Available in v0.11.0** · Export MusicXML from Beatroom. Open it in MuseScore Studio to edit notation, lay out pages and print. Keep an editable MSCZ project.
 
-**In development · not included in v0.10.0** · Export your changes as MusicXML or MXL. Open the same recording in Beatroom and choose 校谱 → 导入乐谱并对齐. Select the drum part and match automatically or anchor it to the current bar. Expand the differences, select the bars you want, then listen to the draft before saving. Channel 10 MIDI drum tracks also work.
+**Import and align** · Export your changes as MusicXML or MXL. Open the same recording in Beatroom and choose 校谱 → 导入乐谱并对齐. Select the drum part and match automatically or anchor it to the current bar. Expand a bar, compare the drum stem, current score and selected changes, then move individual strokes to an undoable draft. Channel 10 MIDI drum tracks also work.
 
-Use 校谱 → 谱面版本 to name a score or draft. Restoring a snapshot creates a draft. Song backups can include named snapshots by explicit opt-in. Use 校谱 → 复核与识别 → 找参考谱 to copy a search query and compare duration and tempo. MIDI import offers a combined kit for split tracks. MusicXML supports simple repeats and first and second endings. The development branch also reads a subset of Guitar Pro 7/8 .gp drum tracks. Expand repeats and export MusicXML for complex scores.
+[Local CLI guide (Chinese)](docs/cli.md) · Locate a bar or prepare a review package from a reference score. Saving stays in the desktop app.
+
+Use 校谱 → 谱面版本 to name a score or draft. Restoring a snapshot creates a draft. Song backups can include named snapshots by explicit opt-in. Use 校谱 → 复核与识别 → 找参考谱 to copy a search query and compare duration and tempo. MIDI import offers a combined kit for split tracks. MusicXML supports simple repeats and first and second endings. Beatroom also reads a subset of Guitar Pro 7/8 .gp drum tracks. Expand repeats and export MusicXML for complex scores.
 
 Repeated sections can have identical rhythms. Check the lyrics before accepting a match. The exchange focuses on hits and timing. Page breaks and layout may change.
 

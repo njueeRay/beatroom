@@ -108,6 +108,37 @@ class ProgressStore {
   }
 }
 
+class SpeedTraining {
+  SpeedTraining(this.initial, this.target, this.every, this.step) {
+    if (initial < 50 ||
+        initial >= target ||
+        target > 125 ||
+        every < 1 ||
+        every > 8 ||
+        step < 1 ||
+        step > 10) {
+      throw const RoomError('请核对起速、目标及每档轮数。');
+    }
+  }
+
+  final int initial, target, every, step;
+  int completed = 0;
+  bool _full = true;
+
+  void reposition(bool atStart) {
+    _full = atStart;
+    completed = 0;
+  }
+
+  int? wrap(int current) {
+    final count = _full;
+    _full = true;
+    if (!count || current >= target || ++completed < every) return null;
+    completed = 0;
+    return (current + step).clamp(initial, target);
+  }
+}
+
 class Room extends ChangeNotifier {
   Room(this.api, this.audio) : store = ProgressStore(api.home);
   final LocalService api;
@@ -196,12 +227,14 @@ class Room extends ChangeNotifier {
         time.value = _playhead;
         if (loop && position < prior - .08) {
           rounds++;
-          if (ramp && speed < 1)
-            setSpeed(((speed * 100).round() + 5).clamp(50, 100) / 100);
+          final next = training?.wrap((speed * 100).round());
+          if (next != null) setSpeed(next / 100, fromTraining: true);
           if (memory) masked = !masked;
           notifyListeners();
         }
-        if (!audio.playing) {
+        if (audio.playing) {
+          _checkSync();
+        } else {
           _drums?.pause();
           playing = false;
           persist();
@@ -230,13 +263,46 @@ class Room extends ChangeNotifier {
       showNotes = true,
       showHands = true,
       countIn = false;
-  bool ramp = false, memory = false, masked = false;
+  SpeedTraining? training;
+  bool memory = false, masked = false;
+
+  void startTraining(SpeedTraining plan) {
+    if (!loop) throw const RoomError('请先选择一段循环。');
+    pause();
+    seek(start);
+    rounds = 0;
+    training = plan;
+    setSpeed(plan.initial / 100, fromTraining: true);
+  }
+
+  Data bookmarkOptions({required bool rate, required bool source}) => {
+    if (rate) 'speed': speed == 1 ? '1' : speed.toString(),
+    if (source && !solo) 'track': track,
+  };
+
+  bool openBookmark(Data mark) {
+    final source = mark['track'];
+    final rate = double.tryParse('${mark['speed']}');
+    final missing =
+        source != null &&
+        (!tracks.containsKey(source) || song['tracks'][source] == null);
+    if (source != null && !missing) selectTrack(source);
+    training = null;
+    if (rate != null && rate >= .5 && rate <= 1.25) setSpeed(rate);
+    final from = seconds(mark['start']);
+    final until = mark['end'];
+    setLoop(until == null ? null : from, until == null ? null : seconds(until));
+    seek(from);
+    persist();
+    return !missing;
+  }
+
   int rounds = 0;
   Set<String> hidden = {};
   Map<double, String> sections = {};
   DeckAudio? _prep, _drums;
-  File? _prepFile, _drumFile;
-  bool get overlay => _drums != null;
+  File? _prepFile;
+  bool get overlay => _drums != null || _pendingSolo == false;
   bool get preparing => _prep != null;
   int remaining = 0, _prepBeats = 4;
   double _step = .5;
@@ -308,79 +374,173 @@ class Room extends ChangeNotifier {
     }
   }
 
+  double trackGain = 1, drumGain = 1;
+  final _syncClock = Stopwatch()..start();
+  int _driftTicks = 0;
+  double lastDriftMs = 0;
+  int corrections = 0;
+
+  void _gain(DeckAudio? deck, double value) {
+    if (deck case final AdjustableGain target) target.setGain(value);
+  }
+
+  void mix({double? trackLevel, double? drumLevel}) {
+    if (trackLevel != null) {
+      trackGain = trackLevel.clamp(0.0, 1.0);
+      if (_drums != null) _gain(audio, trackGain);
+    }
+    if (drumLevel != null) {
+      drumGain = drumLevel.clamp(0.0, 1.0);
+      _gain(_drums, drumGain);
+    }
+  }
+
+  static double driftMs(double first, double second, double period) {
+    final distance = (first - second).abs();
+    final wrapped = (period - distance).abs();
+    return 1000 * (period > 0 && wrapped < distance ? wrapped : distance);
+  }
+
+  void _checkSync() {
+    final deck = _drums;
+    if (deck == null) return;
+    if (_syncClock.elapsedMilliseconds < 200) return;
+    _syncClock.reset();
+    final at = audio.position;
+    lastDriftMs = driftMs(at, deck.position, loop ? end - start : 0);
+    _driftTicks = lastDriftMs > 30 ? _driftTicks + 1 : 0;
+    if (!deck.playing) {
+      if (!loop && at >= duration - .1) return;
+      deck.seek(at);
+      deck.play();
+      corrections++;
+    } else if (lastDriftMs > 65 || _driftTicks >= 2) {
+      _driftTicks = 0;
+      corrections++;
+      deck.seek(at);
+    }
+  }
+
   void _syncDrums() {
     final deck = _drums;
     if (deck == null) return;
+    _syncClock.reset();
+    _driftTicks = 0;
+    final resume = deck.playing;
+    if (resume) deck.pause();
     deck.setRate(speed);
     deck.setLoop(null, null);
     deck.seek(audio.position);
     deck.setLoop(loop ? start - lead : null, loop ? end - lead : null);
+    if (resume) deck.play();
   }
 
   File? _soloFile;
-  bool get solo => _soloFile != null;
+  bool? _pendingSolo;
+  bool get solo => _soloFile != null || _pendingSolo == true;
+  bool get rendering => _pendingSolo != null;
+  int _generation = 0;
+  Future<void> _queue = Future.value();
+  File? _cache;
+  String? _cacheKey;
 
-  // Play the filtered rendering on the primary clock so no unfiltered
-  // recording leaks into an isolated exercise, even without a backing track.
-  void soloScore() {
-    final file = _scratch('solo');
-    final resume = playing;
-    pause();
-    try {
-      _renderOverlay(
-        file,
-        ScoreDraft({...song, if (dirty) 'edits': draft}),
-        duration,
-        hidden,
-      );
-      audio.open(file.absolute.path);
-    } catch (_) {
-      _removeScratch(file);
-      rethrow;
-    }
-    _removeScratch(_soloFile);
-    _soloFile = file;
-    if (overlay) setOverlay(false);
-    _configure();
-    if (resume) _play();
-    notifyListeners();
+  void _clearCache() {
+    _generation++;
+    _pendingSolo = null;
+    _removeScratch(_cache);
+    _cache = null;
+    _cacheKey = null;
   }
 
-  void resetTraining() {
-    _removeScratch(_soloFile);
-    _soloFile = null;
-    _stopPrep();
+  void _detachOverlay() {
     _drums?.dispose();
     _drums = null;
-    _removeScratch(_drumFile);
-    _drumFile = null;
+    _gain(audio, 1);
+  }
+
+  Future<void> soloScore() => _requestRender(true);
+
+  void resetTraining() {
+    _soloFile = null;
+    _stopPrep();
+    _detachOverlay();
+    _clearCache();
     beforeExercise = null;
-    ramp = memory = masked = false;
+    training = null;
+    memory = masked = false;
     rounds = 0;
   }
 
-  void setOverlay(bool enabled) {
-    _drums?.dispose();
-    _drums = null;
-    _removeScratch(_drumFile);
-    _drumFile = null;
-    if (enabled) {
-      final file = _drumFile = _scratch('overlay');
-      try {
-        final score = ScoreDraft({...song, if (dirty) 'edits': draft});
-        _renderOverlay(file, score, duration, hidden);
-        _drums = DeckAudio();
-        _drums!.open(file.absolute.path);
-        _syncDrums();
-        if (playing) _drums!.play();
-      } catch (_) {
-        _drums?.dispose();
-        _drums = null;
-        _removeScratch(file);
-        rethrow;
-      }
-    }
+  Future<void> setOverlay(bool enabled) {
+    if (enabled) return _requestRender(false);
+    _generation++;
+    _pendingSolo = null;
+    _detachOverlay();
     notifyListeners();
+    return Future.value();
+  }
+
+  // One active renderer, one reusable WAV. Superseded requests never publish
+  // a file or change playback after a song change, edit or cancellation.
+  Future<void> _requestRender(bool isolated) {
+    final token = ++_generation;
+    final muted = Set<String>.of(hidden);
+    final key = (muted.toList()..sort()).join(',');
+    final resume = isolated && playing;
+    if (isolated) pause();
+    _detachOverlay();
+    _pendingSolo = isolated;
+    notifyListeners();
+    return _queue = _queue.then((_) async {
+      if (token != _generation) return;
+      File? output;
+      try {
+        final cached = _cache;
+        if (cached != null && key == _cacheKey && cached.existsSync()) {
+          output = cached;
+        } else {
+          output = _scratch('reference');
+          final source = dirty ? draft! : song['edits'];
+          await compute(_renderSong, (
+            path: output.path,
+            duration: duration,
+            hidden: muted,
+            events: source?['events'] ?? song['events'],
+            details: source?['drumDetails'],
+          ));
+        }
+        if (token != _generation) return;
+        _pendingSolo = null;
+        if (isolated) {
+          final restart = playing || resume;
+          pause();
+          audio.open(output.absolute.path);
+          _soloFile = output;
+          _configure();
+          if (restart) _play();
+        } else {
+          _drums = DeckAudio();
+          _drums!.open(output.absolute.path);
+          _gain(_drums, drumGain);
+          _syncDrums();
+          if (playing) _drums!.play();
+          _gain(audio, trackGain);
+        }
+        if (_cache != output) _removeScratch(_cache);
+        _cache = output;
+        _cacheKey = key;
+      } catch (error) {
+        if (token != _generation) return;
+        if (!isolated) _detachOverlay();
+        issue = error.toString();
+      } finally {
+        if (output != _cache && output != _soloFile) _removeScratch(output);
+        if (token == _generation) {
+          _pendingSolo = null;
+          notifyListeners();
+        }
+      }
+    });
   }
 
   Future<void> refresh() async {
@@ -408,6 +568,9 @@ class Room extends ChangeNotifier {
         : tracks.keys.firstWhere(available.containsKey);
     audio.open(api.wave(data, choice));
     resetTraining();
+    trackGain = drumGain = 1;
+    lastDriftMs = 0;
+    corrections = 0;
     _undo.clear();
     _redo.clear();
     project = data;
@@ -459,6 +622,7 @@ class Room extends ChangeNotifier {
   }
 
   void _configure() {
+    _gain(audio, _drums != null ? trackGain : 1);
     audio.setRate(speed);
     audio.seek(_sourceTime(position));
     audio.setLoop(loop ? start - lead : null, loop ? end - lead : null);
@@ -470,7 +634,10 @@ class Room extends ChangeNotifier {
     final resume = playing;
     pause();
     audio.open(api.wave(song, key));
-    _removeScratch(_soloFile);
+    if (_pendingSolo == true) {
+      _generation++;
+      _pendingSolo = null;
+    }
     _soloFile = null;
     track = key;
     _configure();
@@ -495,6 +662,7 @@ class Room extends ChangeNotifier {
   }
 
   void toggle() {
+    if (_pendingSolo == true) return;
     if (playing || preparing) {
       pause();
       return;
@@ -509,13 +677,7 @@ class Room extends ChangeNotifier {
 
   void _play() {
     _syncDrums();
-    audio.play();
-    try {
-      _drums?.play();
-    } catch (_) {
-      audio.pause();
-      rethrow;
-    }
+    playTogether(audio, _drums);
     playing = true;
     notifyListeners();
   }
@@ -527,6 +689,8 @@ class Room extends ChangeNotifier {
       audio.setLoop(null, null);
       loop = false;
     }
+    if (!loop) training = null;
+    training?.reposition(at == start);
     audio.seek(_sourceTime(at));
     time.value = lead > 0 ? _playhead : at;
     _syncDrums();
@@ -560,10 +724,12 @@ class Room extends ChangeNotifier {
     final offset = a == null ? 0.0 : _lead(a, byBar);
     audio.setLoop(a == null ? null : a - offset, b == null ? null : b - offset);
     loop = a != null;
+    if (!loop) training = null;
     barLoop = loop && byBar;
     if (loop) {
       start = a!;
       end = b!;
+      training?.reposition(_playhead == start);
     }
     time.value = _playhead;
     _syncDrums();
@@ -571,11 +737,12 @@ class Room extends ChangeNotifier {
     notifyListeners();
   }
 
-  void setSpeed(double value) {
+  void setSpeed(double value, {bool fromTraining = false}) {
+    if (!fromTraining) training = null;
     if (preparing) pause();
     audio.setRate(value);
     speed = value;
-    _drums?.setRate(value);
+    _syncDrums();
     persist();
     notifyListeners();
   }
@@ -611,6 +778,7 @@ class Room extends ChangeNotifier {
   void _apply(Data? edit) {
     if (solo) selectTrack(track);
     if (overlay) setOverlay(false);
+    _clearCache();
     // Only measure selections follow calibration. A timestamp bookmark
     // continues to refer to the recording, even on an identical downbeat.
     if (loop && barLoop) {
@@ -731,22 +899,51 @@ class Room extends ChangeNotifier {
     _timer?.cancel();
     pause();
     persist();
-    audio.dispose();
+    // The Windows primary deck keeps the solo WAV open until disposal.
+    final soloFile = _soloFile;
     resetTraining();
+    audio.dispose();
+    _removeScratch(soloFile);
+    await _queue;
     await api.stop();
   }
 }
 
+void _renderSong(
+  ({
+    String path,
+    double duration,
+    Set<String> hidden,
+    dynamic events,
+    dynamic details,
+  })
+  job,
+) {
+  final score = ScoreDraft({
+    'edits': {
+      'bars': [],
+      'events': job.events ?? {},
+      'drumDetails': job.details,
+    },
+  });
+  _renderOverlay(File(job.path), score, job.duration, job.hidden);
+}
+
 // Stream one second at a time. A long song never needs a second full-size
 // PCM buffer. Decays crossing a block boundary are included in both blocks.
-void renderReferenceSample(File file, ScoreDraft score, double duration) =>
-    _renderOverlay(file, score, duration, {});
+void renderReferenceSample(
+  File file,
+  ScoreDraft score,
+  double duration, {
+  double offset = 0,
+}) => _renderOverlay(file, score, duration, {}, offset: offset);
 void _renderOverlay(
   File file,
   ScoreDraft score,
   double duration,
-  Set<String> hidden,
-) {
+  Set<String> hidden, {
+  double offset = 0,
+}) {
   const hz = 24000;
   final frames = (duration * hz).ceil();
   if (frames > 0x7fffffe0) throw const RoomError('音频超过 WAV 长度上限');
@@ -764,34 +961,50 @@ void _renderOverlay(
   header.setUint16(34, 16, Endian.little);
   header.setUint32(36, 0x64617461);
   header.setUint32(40, frames * 2, Endian.little);
-  final voices = {
+  final voices = <String, Float64List>{};
+  final cursors = {
     for (final key in kitLabels.keys)
-      if (!hidden.contains(key)) key: drumVoice(key),
+      if (!hidden.contains(key)) key: (index: 0, occurrence: 0),
   };
-  final offsets = {for (final key in voices.keys) key: 0};
   final out = file.openSync(mode: FileMode.write);
   try {
     out.writeFromSync(header.buffer.asUint8List());
     for (int start = 0; start < frames; start += hz) {
       final size = (frames - start).clamp(1, hz);
       final samples = Int16List(size);
-      for (final entry in voices.entries) {
-        final hits = score.events[entry.key]!;
-        final voice = entry.value;
-        for (int i = offsets[entry.key]!; i < hits.length; i++) {
-          final at = (hits[i] * hz).round() - start;
+      for (final drum in cursors.keys) {
+        final hits = score.events[drum]!;
+        final cursor = cursors[drum]!;
+        var occurrence = cursor.occurrence;
+        for (int i = cursor.index; i < hits.length; i++) {
+          final time = hits[i];
+          final at = ((time - offset) * hz).round() - start;
           if (at >= size) break;
-          if (at + voice.length <= 0) {
-            offsets[entry.key] = i + 1;
-            continue;
+          final hit = (drum: drum, time: time, occurrence: occurrence);
+          occurrence = i + 1 < hits.length && hits[i + 1] == time
+              ? occurrence + 1
+              : 0;
+          // MIDI details use absolute times even when the clip starts mid-song.
+          final id = drumSymbol(hit, score.details[hit]);
+          final voice = voices.putIfAbsent(id, () => drumVoice(id));
+          var length = voice.length;
+          if (id == 'open' && i + 1 < hits.length) {
+            length = ((hits[i + 1] - time) * hz).round().clamp(0, length);
           }
-          for (
-            int j = at < 0 ? -at : 0;
-            j < voice.length && at + j < size;
-            j++
-          ) {
-            samples[at + j] = (samples[at + j] + (voice[j] * 14500).round())
-                .clamp(-32768, 32767);
+          if (time >= offset) {
+            for (int j = at < 0 ? -at : 0; j < length && at + j < size; j++) {
+              final fade = length < voice.length && length - j < 96
+                  ? (length - j) / 96
+                  : 1.0;
+              samples[at +
+                  j] = (samples[at + j] + (voice[j] * fade * 14500).round())
+                  .clamp(-32768, 32767);
+            }
+          }
+          // Only discard a contiguous prefix. Longer tails may precede short hits.
+          if (i == cursors[drum]!.index &&
+              (time < offset || at + length <= size)) {
+            cursors[drum] = (index: i + 1, occurrence: occurrence);
           }
         }
       }

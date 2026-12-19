@@ -15,6 +15,21 @@ double secondsOf(dynamic value) => value is num
     ? value.toDouble()
     : ((value['time'] ?? value['timeSec'] ?? value['start']) as num).toDouble();
 
+String drumSymbol(Strike hit, int? midi) => switch (midi) {
+  37 => 'rim',
+  44 => 'pedal',
+  46 => 'open',
+  51 || 59 => 'ride',
+  53 => 'bell',
+  41 => 'floorLow',
+  43 => 'floorHigh',
+  45 => 'low',
+  47 => 'lowMid',
+  48 => 'highMid',
+  50 => 'high',
+  _ => hit.drum,
+};
+
 bool isMetal(String drum) => drum == 'cymbal' || drum == 'hihat';
 
 double _precise(double seconds) => (seconds * 1e6).round() / 1e6;
@@ -275,20 +290,7 @@ class Measure {
   late final List<List<Strike>> slots;
   final List<ScoreMap> cues = [];
   final Map<Strike, int> details = {};
-  String symbol(Strike hit) => switch (details[hit]) {
-    37 => 'rim',
-    44 => 'pedal',
-    46 => 'open',
-    51 || 59 => 'ride',
-    53 => 'bell',
-    41 => 'floorLow',
-    43 => 'floorHigh',
-    45 => 'low',
-    47 => 'lowMid',
-    48 => 'highMid',
-    50 => 'high',
-    _ => hit.drum,
-  };
+  String symbol(Strike hit) => drumSymbol(hit, details[hit]);
   double get firstBeat => beats.isEmpty ? start : beats.first;
   bool get pickup => pulses.length > beats.length;
   String get title => number == 0 ? '开头片段' : '第 $number 小节';
