@@ -14,7 +14,7 @@ $library = (Resolve-Path '..\Library').Path
 & $runtime $cli list --home $library
 ```
 
-源码开发时可在仓库根目录改用 `node scripts/beatroom.cjs`。只有带桌面程序的安装目录支持启动应用。每次成功向标准输出写一行 JSON，失败向标准错误写 JSON 并返回非零退出码。用 `--help` 查看命令和参数。
+源码开发时可在仓库根目录改用 `node scripts/beatroom.cjs`。源码命令可以向已运行的桌面端发送请求。只有安装包能在目标为默认曲库时自动启动应用。正常响应和桌面拒绝均向标准输出写一行 JSON，拒绝时退出码为 2。参数或文件错误向标准错误写 JSON，退出码为 1。用 `--help` 查看命令和参数。
 
 - `doctor` 仅检查桌面程序和引擎配置文件是否存在。模型可用性在曲库的导入区确认。
 - `list` 返回通过分析和音轨完整性检查的可用曲目，排除回收区。核对曲名、时长和版本后，选取完整的 `projectId`。同名时不要自动取第一条。
@@ -45,14 +45,48 @@ $review = '..\sample.brreview'
 
 ## 交给桌面端
 
-先关闭已打开的窗口，再按需执行下面的一条命令。应用已打开时，可直接在应用里选择文件。
+保持桌面应用打开，按需执行下面的一条命令。发送音频前请回到曲库。指定小节时请在曲库或同一首歌曲内操作。已有播放、预备拍、草稿、进度保存异常、基本功、弹窗或其他操作时，请先手动结束当前操作。
 
 ```powershell
 & $runtime $cli open --song $id --bar 1 --home $library
-& $runtime $cli open --review $review
-& $runtime $cli import --audio '..\sample.wav'
+& $runtime $cli open --review $review --home $library
+& $runtime $cli import --audio '..\sample.wav' --home $library
 ```
 
-`open` 可按当前已保存谱面的小节号定位，或载入审阅包。定位时 `--home` 用于核对谱面和曲库标识，桌面端仍使用默认曲库。`import` 请求导入 MP3 或 WAV，最大 300 MiB。`dispatched` 只确认进程已启动。请在窗口中确认目标曲目、试听及保存，导入取消和重试也在桌面端完成。CLI 不提供直接取消和重试命令，避免误操作过期任务。
+`open --song` 按已保存谱面的小节号定位。`open --review` 展示差异，选入草稿后仍要在应用内保存。`import` 支持本地 MP3 或 WAV，最大 300 MiB。后两种命令省略 `--home` 时使用本安装包的默认曲库。指定曲库不会修改应用设置。
 
-用 `status --home $library` 查看最近一次桌面音频导入的落盘记录。`job: null` 表示没有记录。请核对 `recordedAt`、任务编号和曲目编号，异常退出后记录可能过时。此命令不报告审阅包是否已保存。
+### 跟踪一次交接
+
+每次交接使用独立的 `request` 编号。Windows 客户端从目标曲库的 `.local/handoff` 认领请求。请求包含本地路径，认领后删除，超过 15 秒拒绝执行。回执不含路径，桌面端定期清理超过一天的记录。请勿同步此目录。命令行不会重发已认领的请求。
+
+```powershell
+$request = '替换为交接结果的 request'
+& $runtime $cli status --home $library --request $request
+```
+
+| state | 如何处理 |
+| --- | --- |
+| `opened` | 已定位到指定小节 |
+| `review`、`draft` | 已展示差异或选择草稿，仍需人工保存 |
+| `confirmation`、`dismissed` | 等待桌面确认或已放弃 |
+| `submitted` | 已提交音频，记下 `jobId`，再查分析状态 |
+| `cancelled` | 指定任务已停止 |
+| `busy`、`conflict` | 先核对当前窗口、曲目、版本和任务，再决定是否重新发起 |
+| `invalid`、`failed` | 检查参数、源文件及应用提示 |
+| `pending`、`unknown`、`expired` | 处理中、查不到回执或已过期。先核对窗口和任务状态，不要自动重复导入 |
+
+### 跟踪、取消和重试分析
+
+`status` 不带 `--request` 时读取最近一次桌面音频导入记录。`job: null` 表示没有记录。核对 `recordedAt`、`job.id` 和 `job.phase`，异常退出后记录可能过时。只有匹配的任务进入 `done` 才说明分析完成。不要用交接编号代替任务编号。
+
+```powershell
+& $runtime $cli status --home $library
+$jobId = '替换为要操作的 job.id'
+& $runtime $cli cancel --home $library --job $jobId
+```
+
+取消需要在正在分析的窗口确认。任务已变化、已结束、正在取消或正在提交时拒绝取消。失败或已取消后，指定原文件重试。若原任务已计算音频摘要，CLI 会核对文件内容。上传早期中断时可能没有摘要，请自行核对原文件。桌面端确认后产生新的任务编号。
+
+```powershell
+& $runtime $cli retry --home $library --job $jobId --audio '..\sample.wav'
+```

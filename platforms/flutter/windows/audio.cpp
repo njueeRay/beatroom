@@ -341,12 +341,13 @@ class Deck {
     gain_ = previousGain_ = 1;
   }
 
-  void play() {
+  void play(bool hold = false) {
     if (!wave_) throw noFile;
     if (playing_) return;
     error_ = ok;
     if (parked_ >= end_) parked_ = std::max<Count>(loop_,0);
     if (!device_) prepare();
+    if (hold && waveOutPause(device_) != MMSYSERR_NOERROR) throw interrupted;
     renderer_.start({parked_,end_,loop_,speed_});
     completed_ = submitted_ = 0;
     first_ = pending_ = 0;
@@ -355,6 +356,11 @@ class Deck {
     // Enqueue before success so an unavailable device is visible to the UI.
     try { pump(); }
     catch (...) { release(); throw; }
+  }
+
+  void restart() {
+    if (!device_ || !playing_ || waveOutRestart(device_) != MMSYSERR_NOERROR)
+      throw interrupted;
   }
 
   void pause() {
@@ -589,6 +595,22 @@ BR_AUDIO int br_audio_open(void* deck, const wchar_t* path) {
 }
 BR_AUDIO int br_audio_play(void* deck) {
   return operate(deck,[](Deck& d){ d.play(); });
+}
+// Fill both driver queues before starting either clock. Opening a second
+// device and time-stretching its first buffer can take several beat frames.
+BR_AUDIO int br_audio_play_pair(void* mainDeck, void* overlay) {
+  if (!mainDeck || !overlay || mainDeck == overlay) return invalid;
+  auto prime = [](Deck& d){ d.pause(); d.play(true); };
+  auto start = [](Deck& d){ d.restart(); };
+  int status = operate(mainDeck, prime);
+  if (!status) status = operate(overlay, prime);
+  if (!status) status = operate(mainDeck, start);
+  if (!status) status = operate(overlay, start);
+  if (status) {
+    br_audio_pause(mainDeck);
+    br_audio_pause(overlay);
+  }
+  return status;
 }
 BR_AUDIO int br_audio_pause(void* deck) {
   return operate(deck,[](Deck& d){ d.pause(); });

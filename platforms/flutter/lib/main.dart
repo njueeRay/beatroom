@@ -77,6 +77,10 @@ class _HomeState extends State<Home> {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && !exiting) receive(widget.arguments);
       });
+      final inbox = _Inbox(api.home, api.storage);
+      inboxTimer = Timer.periodic(const Duration(milliseconds: 350), (_) {
+        if (mounted && !exiting) unawaited(inbox.poll(deliver));
+      });
       dropTimer = Timer.periodic(const Duration(milliseconds: 350), checkDrop);
     } catch (e) {
       failure = '$e';
@@ -95,6 +99,7 @@ class _HomeState extends State<Home> {
 
   @override
   void dispose() {
+    inboxTimer?.cancel();
     dropTimer?.cancel();
     lifecycle.dispose();
     if (initialized) room.removeListener(update);
@@ -233,7 +238,7 @@ class _HomeState extends State<Home> {
     }
   }
 
-  Timer? dropTimer;
+  Timer? dropTimer, inboxTimer;
   void checkDrop(Timer timer) {
     if (!mounted ||
         !initialized ||
@@ -691,7 +696,14 @@ class _HomeState extends State<Home> {
     }
   }
 
-  void importSong([String? dropped]) => work('选择 WAV 或 MP3', () async {
+  void importSong([String? dropped]) =>
+      work('选择 WAV 或 MP3', () => chooseImport(dropped));
+
+  Future<void> chooseImport(
+    String? dropped, {
+    _Reply? reply,
+    String? retry,
+  }) async {
     String? path = dropped;
     if (job != null) throw const RoomError('正在分析，稍后再试。');
     while (true) {
@@ -703,11 +715,15 @@ class _HomeState extends State<Home> {
       final size = await selected.length();
       if (size == 0 || size > 300 * 1024 * 1024)
         throw const RoomError('请选择 300 MiB 以内的非空文件。');
+      if (reply != null) await reply('confirmation');
       final choice = await pickOption(selected.uri.pathSegments.last, {
         'ok': '开始分析 · ${(size / 1048576).toStringAsFixed(1)} MiB',
-        'change': '换一首',
+        if (reply == null) 'change': '换一首',
       });
-      if (choice == null) return;
+      if (choice == null) {
+        if (reply != null) await reply('dismissed');
+        return;
+      }
       if (choice == 'ok') break;
       path = null;
     }
@@ -715,13 +731,21 @@ class _HomeState extends State<Home> {
     if (await f.length() > 300 * 1024 * 1024)
       throw const RoomError('请选择 300 MiB 以内的文件。');
     final current = (await api.json('/api/import'))['job'];
+    if (retry != null &&
+        (current?['id'] != retry ||
+            !['failed', 'cancelled'].contains(current?['phase']))) {
+      if (reply != null) await reply('conflict');
+      return;
+    }
     if (current != null && !importFinished(current)) {
+      if (reply != null) await reply('busy');
       unawaited(watchJob(current));
       return;
     }
     final active = (await api.json('/api/import', file: f))['job'];
     unawaited(watchJob(active));
-  });
+    if (reply != null) await reply('submitted', active['id']);
+  }
 
   String? importStatus;
   String? resultId;
@@ -763,8 +787,10 @@ class _HomeState extends State<Home> {
       room.dirty ? {...room.song, 'edits': room.draft} : room.song,
       n,
       scratch: Directory('${api.home.path}/tmp'),
-      wavePath: () => api.wave(room.song,
-          room.song['tracks']?['drums'] != null ? 'drums' : 'original'),
+      wavePath: () => api.wave(
+        room.song,
+        room.song['tracks']?['drums'] != null ? 'drums' : 'original',
+      ),
     );
     if (d != null) room.setDraft(d);
   });
@@ -772,7 +798,11 @@ class _HomeState extends State<Home> {
     await room.save();
     if (mounted) tell(context, '已保存修订 ${room.revision}');
   });
-  Future<void> importScore([String? supplied, Data? packet]) async {
+  Future<void> importScore([
+    String? supplied,
+    Data? packet,
+    _Reply? reply,
+  ]) async {
     if (room.dirty) throw const RoomError('请先保存当前修改，再导入外部乐谱。');
     final path =
         supplied ??
@@ -822,11 +852,12 @@ class _HomeState extends State<Home> {
     final sample = _BarSample(room);
     final ScoreChoice? choice;
     try {
-      choice = await showDialog<ScoreChoice>(
+      final dialog = showDialog<ScoreChoice>(
         context: context,
         builder: (_) => ScoreReviewDialog(
           review: review,
           result: result,
+          hasDrums: room.song['tracks']?['drums'] != null,
           onListen: (i, source, edits) async {
             final bar = review.current.measures[i];
             sample.play(
@@ -837,6 +868,9 @@ class _HomeState extends State<Home> {
           },
         ),
       );
+      if (reply != null) await reply('review');
+      choice = await dialog;
+      if (reply != null && choice == null) await reply('dismissed');
     } finally {
       sample.stop();
     }
@@ -844,6 +878,7 @@ class _HomeState extends State<Home> {
     if (choice.notation != null) room.notation = choice.notation!;
     if (choice.selected.isNotEmpty) {
       room.setDraft(choice.edits);
+      if (reply != null) await reply('draft');
       room.seek(
         review
             .current

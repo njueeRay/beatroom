@@ -141,10 +141,12 @@ class ScoreReviewDialog extends StatefulWidget {
     required this.review,
     required this.result,
     this.onListen,
+    this.hasDrums = true,
   });
   final ScoreReview review;
   final ScoreMap result;
   final ScoreListen? onListen;
+  final bool hasDrums;
   @override
   State<ScoreReviewDialog> createState() => _ScoreReviewDialogState();
 }
@@ -153,13 +155,13 @@ class _ScoreReviewDialogState extends State<ScoreReviewDialog> {
   late final indices = widget.review.changes.keys.toList();
   late final selected = widget.review.keys.toSet();
   bool follow = false, busy = false;
-  String? error;
+  int? failedBar;
 
   Future<void> listen(int i, String source) async {
     if (busy) return;
     setState(() {
       busy = true;
-      error = null;
+      failedBar = null;
     });
     try {
       final edits = source == 'proposed'
@@ -167,7 +169,7 @@ class _ScoreReviewDialogState extends State<ScoreReviewDialog> {
           : widget.review.current.draft.toEdits();
       await widget.onListen!(i, source, edits);
     } catch (e) {
-      if (mounted) setState(() => error = '无法试听，请检查音频设备或音轨。');
+      if (mounted) setState(() => failedBar = i);
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -177,12 +179,17 @@ class _ScoreReviewDialogState extends State<ScoreReviewDialog> {
   Widget build(BuildContext context) {
     final data = widget.result;
     final style = data['notation'];
-    final warnings = (data['warnings'] as List).join('\n');
+    final warnings = data['warnings'] as List;
+    final compact = MediaQuery.sizeOf(context).height < 700;
     return AlertDialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      titlePadding: EdgeInsets.fromLTRB(22, compact ? 14 : 22, 22, 0),
+      contentPadding: const EdgeInsets.fromLTRB(22, 8, 22, 4),
+      actionsPadding: const EdgeInsets.fromLTRB(18, 4, 18, 12),
       title: const Text('对齐预览'),
       content: SizedBox(
-        width: 540,
-        height: MediaQuery.sizeOf(context).height * .53,
+        width: 620,
+        height: MediaQuery.sizeOf(context).height * (compact ? .68 : .61),
         child: ListView.builder(
           itemCount: indices.length + 1,
           itemBuilder: (context, n) {
@@ -191,7 +198,17 @@ class _ScoreReviewDialogState extends State<ScoreReviewDialog> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(data['summary']),
-                  if (warnings.isNotEmpty) Text(warnings),
+                  if (warnings.isNotEmpty) Text(warnings.first),
+                  if (warnings.length > 1)
+                    ExpansionTile(
+                      dense: true,
+                      tilePadding: EdgeInsets.zero,
+                      title: Text('另有 ${warnings.length - 1} 条对齐提醒'),
+                      expandedCrossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        for (final warning in warnings.skip(1)) Text(warning),
+                      ],
+                    ),
                   if (notationLabels.containsKey(style))
                     CheckboxListTile(
                       contentPadding: EdgeInsets.zero,
@@ -202,12 +219,11 @@ class _ScoreReviewDialogState extends State<ScoreReviewDialog> {
                   if (indices.isEmpty)
                     const Text('鼓点、手序和鼓件均无变化。')
                   else ...[
-                    const Text('展开小节逐击选择，放入草稿后可撤销。'),
                     Wrap(
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         Text(
-                          '已选 ${selected.length} / ${widget.review.keys.length} 处',
+                          '${indices.length} 小节 · 已选 ${selected.length} / ${widget.review.keys.length} 处',
                         ),
                         TextButton(
                           onPressed: () => setState(
@@ -251,32 +267,58 @@ class _ScoreReviewDialogState extends State<ScoreReviewDialog> {
                   }
                 }),
               ),
-              title: Text(
-                '${widget.review.current.measures[i].title} · 已选 $count/${keys.length}',
+              dense: true,
+              title: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Wrap(
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 12,
+                    children: [
+                      Text(
+                        '${widget.review.current.measures[i].title} · $count/${keys.length}',
+                      ),
+                      if (widget.onListen != null)
+                        for (final source in {
+                          if (widget.hasDrums) 'drums': '听原鼓',
+                          'current': '听当前谱',
+                          'proposed': '听勾选后',
+                        }.entries)
+                          TextButton.icon(
+                            key: ValueKey('listen-$i-${source.key}'),
+                            style: TextButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 5,
+                              ),
+                            ),
+                            onPressed: busy
+                                ? null
+                                : () => listen(i, source.key),
+                            icon: const Icon(
+                              Icons.play_arrow_rounded,
+                              size: 17,
+                            ),
+                            label: Text(source.value),
+                          ),
+                    ],
+                  ),
+                  if (failedBar == i)
+                    Text(
+                      '无法试听，请检查音频设备或音轨。',
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    ),
+                ],
               ),
               expandedCrossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (widget.onListen != null)
-                  Wrap(
-                    children: [
-                      for (final option in const {
-                        'drums': '听原鼓',
-                        'current': '听当前谱',
-                        'proposed': '听勾选后',
-                      }.entries)
-                        TextButton.icon(
-                          onPressed: busy ? null : () => listen(i, option.key),
-                          icon: const Icon(Icons.play_arrow),
-                          label: Text(option.value),
-                        ),
-                    ],
-                  ),
-                if (error != null) Text(error!),
                 for (final key in keys)
                   CheckboxListTile(
                     contentPadding: EdgeInsets.zero,
                     controlAffinity: ListTileControlAffinity.leading,
                     value: selected.contains(key),
+                    dense: true,
                     title: Text(changes[key.row]),
                     onChanged: (v) => setState(() {
                       if (v == true) {
@@ -292,6 +334,8 @@ class _ScoreReviewDialogState extends State<ScoreReviewDialog> {
         ),
       ),
       actions: [
+        if (indices.isNotEmpty && MediaQuery.sizeOf(context).width >= 620)
+          const Text('展开小节逐击选择，放入草稿后可撤销。', style: TextStyle(fontSize: 12)),
         TextButton(
           onPressed: () => Navigator.pop(context),
           child: Text(indices.isEmpty ? '关闭' : '取消'),

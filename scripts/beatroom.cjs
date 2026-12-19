@@ -1,6 +1,6 @@
 'use strict';
 
-// A read-only companion. The desktop remains the single owner of library writes.
+// Only the desktop writes scores, practice data and analysis jobs.
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const {spawn} = require('node:child_process');
@@ -13,11 +13,12 @@ const {alignScore} = require('./score-align.cjs');
 const {scoreIdentity} = require('./transfer.cjs');
 
 const commands = new Map([
-  ['doctor',['home']], ['list',['home']], ['status',['home']],
+  ['doctor',['home']], ['list',['home']], ['status',['home','request']],
+  ['cancel',['home','job']], ['retry',['home','job','audio']],
   ['inspect',['home','song']],
   ['compare',['home','song','score','part','start']],
   ['propose',['home','song','score','part','start','out']],
-  ['open',['review']], ['import',['audio']],
+  ['open',['review','home']], ['import',['audio','home']],
 ]);
 const app = path.resolve(__dirname,'..');
 const MiB = 1024 * 1024;
@@ -40,7 +41,8 @@ function options(command, args) {
     } else result[key] = value;
   }
   for (const key of allowed) {
-    if (!['part','start'].includes(key)) check(key in result, '缺少 --'+key);
+    if (key === 'home' && (result.audio && command === 'import' || result.review)) continue;
+    if (!['part','start','request'].includes(key)) check(key in result, '缺少 --'+key);
   }
   return result;
 }
@@ -51,21 +53,105 @@ async function input(file, extension, limit) {
     '请选择支持的非空文件，大小上限 '+limit/MiB+' MiB。');
 }
 
-async function launchFile(kind, file, dispatch) {
+async function launchFile(kind, file, dispatch,home) {
   const audio = kind === 'audio';
   await input(file, audio ? /\.(wav|mp3)$/i : /\.brreview$/i, (audio ? 300 : 24)*MiB);
-  return dispatch(['--'+kind,path.resolve(file)]);
+  return dispatch(['--'+kind,path.resolve(file)],home);
 }
 
-async function launch(args) {
+async function launch() {
   const exe = path.join(app,'Beatroom.exe');
   check(process.platform === 'win32' && (await fs.lstat(exe)).isFile(), '请使用 Windows 桌面版。');
   await new Promise((resolve,reject) => {
-    const child = spawn(exe,args, {cwd:app, detached:true, stdio:'ignore'});
+    const child = spawn(exe,[], {cwd:app, detached:true, stdio:'ignore'});
     child.once('error',reject);
     child.once('spawn',() => { child.unref(); resolve(); });
   });
-  return {dispatched:true, message:'已请求桌面端打开，请在窗口确认。未自动保存。'};
+}
+
+const {randomUUID, createHash} = require('node:crypto');
+const {setTimeout: wait} = require('node:timers/promises');
+const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
+const mailbox = home => path.join(home,'.local','handoff');
+const exists = async file => fs.lstat(file).catch(e => { if (e.code !== 'ENOENT') throw e; });
+
+async function desktopHome() {
+  if (process.env.BEATROOM_DESKTOP_HOME) return path.resolve(process.env.BEATROOM_DESKTOP_HOME);
+  if ((await exists(path.join(app,'portable')))?.isFile()) return path.resolve(app,'..','Library');
+  return path.resolve(process.env.LOCALAPPDATA ?? path.dirname(app),'Beatroom','FlutterPreview');
+}
+
+async function receipt(home,storage,request) {
+  check(uuid.test(request),'交接编号无效。');
+  const file = path.join(mailbox(home),request+'.receipt');
+  const stat = await exists(file);
+  if (!stat) return null;
+  check(stat.isFile() && stat.size < 4096,'回执无效。');
+  const data = await readJSON(file);
+  check(data.request === request && data.storage === storage && typeof data.state === 'string',
+    '回执与请求不匹配。');
+  return {request,storage,state:data.state,jobId:uuid.test(data.jobId) ? data.jobId : undefined,
+    recordedAt:stat.mtime.toISOString()};
+}
+
+async function send(args,home) {
+  if (home === await desktopHome() && !(await exists(home))) {
+    await fs.mkdir(home,{recursive:true});
+  }
+  check((await fs.lstat(home)).isDirectory(), '曲库目录无效。');
+  const box = mailbox(home);
+  const storage = desktopHost(app,['--home',home,'--read-only']).storageId;
+  const request = randomUUID();
+  for (const dir of [path.dirname(box),box]) {
+    await fs.mkdir(dir).catch(e => { if (e.code !== 'EEXIST') throw e; });
+    check((await fs.lstat(dir)).isDirectory(),'请检查曲库交接目录。');
+  }
+  const file = path.join(box,request+'.request');
+  const temp = file+'.tmp';
+  const created = Date.now();
+  await fs.writeFile(temp,JSON.stringify({request,storage,created,args}),{flag:'wx'});
+  try { await fs.rename(temp,file); } finally { await fs.unlink(temp).catch(()=>{}); }
+  // Give a running window the first chance to claim the request. Launch at
+  // most once, never replay the arguments or switch the user's library.
+  let attempted = false;
+  const deadline = performance.now()+15000;
+  while (performance.now() < deadline) {
+    await wait(100);
+    const result = await receipt(home,storage,request);
+    if (result && result.state !== 'pending') return result;
+    if (!attempted && Date.now()-created >= 900 && await exists(file)) {
+      attempted = true;
+      if (args[0] !== '--cancel' && home === await desktopHome() &&
+          process.platform === 'win32' && (await exists(path.join(app,'Beatroom.exe')))?.isFile()) {
+        try { await launch(); }
+        catch { break; }
+      }
+    }
+  }
+  // If the app won the rename race the operation may still complete. Never
+  // resend automatically; callers can use status --request for the outcome.
+  const withdrawn = await fs.unlink(file).then(()=>true,()=>false);
+  return await receipt(home,storage,request) ??
+    {storage,request,state:withdrawn ? 'expired' : 'pending'};
+}
+
+async function task(command,opt,home,dispatch) {
+  check(uuid.test(opt.job),'请提供 status 返回的完整任务编号。');
+  const {job} = await latest(home);
+  check(job?.id === opt.job,'任务已变化，请重新查询。');
+  if (command === 'cancel') {
+    check(!['done','failed','cancelled'].includes(job.phase) &&
+      !['committing','cancelling'].includes(job.state),'当前任务无法取消。');
+    return dispatch(['--cancel',job.id],home);
+  }
+  check(['failed','cancelled'].includes(job.phase),'只能重试已失败或取消的任务。');
+  await input(opt.audio,/\.(mp3|wav)$/i,300*MiB);
+  if (job.projectId) {
+    const hash = createHash('sha256');
+    for await (const chunk of require('node:fs').createReadStream(opt.audio)) hash.update(chunk);
+    check(hash.digest('hex') === job.projectId,'音频与原任务不同，请核对原文件。');
+  }
+  return dispatch(['--retry',job.id,path.resolve(opt.audio)],home);
 }
 
 async function latest(home) {
@@ -76,15 +162,23 @@ async function latest(home) {
   return {job:{id,state,phase,projectId,code}, recordedAt:stat.mtime.toISOString()};
 }
 
-async function run([command,...args], dispatch = launch) {
-  if (command === '--help') return {commands:Object.fromEntries(commands),openAlternative:['home','song','bar'],optional:['part','start']};
+async function run([command,...args], dispatch = send, evaluationOnly = false) {
+  if (command === '--help') return {commands:Object.fromEntries(commands),openAlternative:['home','song','bar'],optional:['part','start','request'],defaultHome:['import','open --review']};
   const opt = options(command,args);
-  if (command === 'import') return launchFile('audio',opt.audio,dispatch);
-  if (command === 'open' && opt.review) return launchFile('review',opt.review,dispatch);
-  const home = path.resolve(opt.home);
+  const home = opt.home ? path.resolve(opt.home) : await desktopHome();
+  if (command === 'import') return launchFile('audio',opt.audio,dispatch,home);
+  if (command === 'open' && opt.review) return launchFile('review',opt.review,dispatch,home);
   check((await fs.lstat(home)).isDirectory(), '曲库目录无效。');
   const storage = desktopHost(app,['--home',home,'--read-only']).storageId;
+  if (command === 'status' && opt.request) {
+    const result = await receipt(home,storage,opt.request);
+    if (result) return result;
+    const pending = await exists(path.join(mailbox(home),opt.request+'.request')) ||
+      await exists(path.join(mailbox(home),opt.request+'.claim'));
+    return {storage,request:opt.request,state:pending ? 'pending' : 'unknown'};
+  }
   if (command === 'status') return {storage,...await latest(home)};
+  if (command === 'cancel' || command === 'retry') return task(command,opt,home,dispatch);
   if (command === 'doctor') {
     const exists = async file => (await fs.stat(file).catch(()=>null))?.isFile() ?? false;
     return {storage, node:process.versions.node, platform:process.platform,
@@ -92,7 +186,9 @@ async function run([command,...args], dispatch = launch) {
       configPresent:await exists(path.join(home,'engine.json')),
       message:'仅检查本地安装清单，分析引擎可用性请在桌面端确认。'};
   }
-  check((await fs.lstat(path.join(home,'data'))).isDirectory(), '曲库数据目录无效。');
+  const data = await exists(path.join(home,'data'));
+  if (!data && command === 'list') return {storage,items:[]};
+  check(data?.isDirectory(), '曲库数据目录无效。');
   const catalog = createCatalog(home);
   if (command === 'list') {
     const items = await catalog.decorate(await createImporter(home,null,'desktop').list());
@@ -111,7 +207,7 @@ async function run([command,...args], dispatch = launch) {
   const edits = loadEdits(path.join(folder,'edits.json'), timeline);
   if (command === 'open') {
     check((edits ?? timeline).bars.some(bar => bar.number === opt.bar), '当前谱面没有这个小节。');
-    return dispatch(['--song',song,'--bar',String(opt.bar),'--storage',storage]);
+    return dispatch(['--song',song,'--bar',String(opt.bar),'--storage',storage],home);
   }
   const baseDigest = scoreIdentity(timeline,events)(edits);
   const {durationSeconds,estimatedBpm} = project;
@@ -130,9 +226,10 @@ async function run([command,...args], dispatch = launch) {
   const part = opt.part ?? 0;
   check(parts[part], '轨道不存在。');
   const anchor = opt.start === undefined ? {} : {startBar:opt.start};
-  const {summary,matched,added,removed,retained,startBar,endBar,confidence,warnings} =
+  if (command === 'compare' && evaluationOnly) anchor.evaluationOnly = true;
+  const {summary,matched,added,removed,retained,breakdown,startBar,endBar,confidence,warnings} =
     alignScore(parts[part],{projectId:song,timeline,events,edits,durationSeconds},anchor);
-  const report = {...meta,tracks,part,summary,matched,added,removed,retained,startBar,endBar,confidence,warnings};
+  const report = {...meta,tracks,part,summary,matched,added,removed,retained,breakdown,startBar,endBar,confidence,warnings};
   if (command === 'propose') {
     check(/\.brreview$/i.test(opt.out), '输出须为新建的 .brreview 文件。');
     const relative = path.relative(await fs.realpath(home),await fs.realpath(path.dirname(opt.out)));
@@ -148,8 +245,12 @@ async function run([command,...args], dispatch = launch) {
 
 module.exports = {run};
 if (require.main === module) run(process.argv.slice(2)).then(
-  result => console.log(JSON.stringify(result)),
+  result => {
+    console.log(JSON.stringify(result));
+    if (result.request && ['busy','expired','failed','conflict','invalid','unknown'].includes(result.state))
+      process.exitCode = 2;
+  },
   error => {
-    console.error(JSON.stringify({error:error.syscall ? '文件操作失败，请检查路径、权限或目标是否已存在。' : error.message,code:error.code}));
+    console.error(JSON.stringify({error:error instanceof SyntaxError ? '输入 JSON 无效。' : error.syscall ? '文件操作失败，请检查路径、权限或目标是否已存在。' : error.message,code:error.code}));
     process.exitCode=1;
   });

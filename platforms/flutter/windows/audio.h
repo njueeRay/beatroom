@@ -6,6 +6,7 @@
 BR_AUDIO void* br_audio_create();
 BR_AUDIO int br_audio_open(void* deck, const wchar_t* filename);
 BR_AUDIO int br_audio_play(void* deck);
+BR_AUDIO int br_audio_play_pair(void* mainDeck, void* overlay);
 BR_AUDIO int br_audio_pause(void* deck);
 BR_AUDIO int br_audio_seek(void* deck, double seconds);
 BR_AUDIO int br_audio_gain(void* deck, double gain);

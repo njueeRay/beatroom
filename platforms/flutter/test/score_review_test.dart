@@ -84,6 +84,66 @@ void main() {
     expect(result['sticking'].single['hand'], 'R');
   });
 
+  testWidgets('小窗可直接对听收起的小节，错误仅显示在目标行', (t) async {
+    await t.binding.setSurfaceSize(const Size(920, 640));
+    addTearDown(() => t.binding.setSurfaceSize(null));
+    final heard = <String>[];
+    await t.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ScoreReviewDialog(
+            review: ScoreReview({'edits': fixture(false)}, fixture(true)),
+            result: {
+              'summary': '对齐完成',
+              'warnings': ['首条提醒', '第二条提醒'],
+            },
+            onListen: (i, source, edits) async {
+              heard.add('$i/$source');
+              if (source == 'drums') throw StateError('audio unavailable');
+            },
+          ),
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+    expect(find.text('首条提醒'), findsOneWidget);
+    expect(find.text('第二条提醒'), findsNothing);
+    expect(find.byType(CheckboxListTile), findsNothing);
+    await t.tap(find.byKey(const ValueKey('listen-0-drums')));
+    await t.pumpAndSettle();
+    expect(find.textContaining('无法试听'), findsOneWidget);
+    await t.tap(find.byKey(const ValueKey('listen-0-proposed')));
+    await t.pumpAndSettle();
+    expect(find.textContaining('无法试听'), findsNothing);
+    expect(heard, ['0/drums', '0/proposed']);
+    expect(find.byType(CheckboxListTile), findsNothing);
+    await t.tap(find.text('另有 1 条对齐提醒'));
+    await t.pumpAndSettle();
+    expect(find.text('第二条提醒'), findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('缺少原鼓轨只提供可用的两种谱面试听', (t) async {
+    final proposal = fixture(false);
+    proposal['events']['kick'] = <int>[];
+    await t.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ScoreReviewDialog(
+            review: ScoreReview({'edits': fixture(false)}, proposal),
+            result: {'summary': '单轨示例', 'warnings': []},
+            hasDrums: false,
+            onListen: (_, _, _) async {},
+          ),
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+    expect(find.text('听原鼓'), findsNothing);
+    expect(find.text('听当前谱'), findsOneWidget);
+    expect(find.text('听勾选后'), findsOneWidget);
+  });
+
   testWidgets('listen uses selected strokes without committing or closing', (
     t,
   ) async {

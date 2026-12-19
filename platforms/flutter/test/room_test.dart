@@ -14,7 +14,11 @@ class _Deck implements DeckAudio {
   double position = 0, rate = 1;
   bool playing = false;
   double? start, end;
-  void open(String path) {}
+  String? opened;
+  void open(String path) {
+    opened = path;
+  }
+
   void pause() {
     playing = false;
   }
@@ -166,6 +170,54 @@ void main() {
     await room.close();
     dir.deleteSync(recursive: true);
   });
+  test('drift measures source distance across a loop boundary', () {
+    expect(Room.driftMs(3.995, 2.005, 2), closeTo(10, .001));
+    expect(Room.driftMs(3.995, 2.005, 0), closeTo(1990, .001));
+    expect(Room.driftMs(2.05, 2.12, 2), closeTo(70, .001));
+  });
+
+  test(
+    'ten minute render yields, reuses PCM and invalidates stale work',
+    () async {
+      await room.open('song');
+      room.song['durationSeconds'] = 600.0;
+      room.song['events'] = {
+        'hihat': List.generate(2400, (i) => i / 4),
+        'snare': List.generate(600, (i) => i + .5),
+        'kick': List.generate(600, (i) => i.toDouble()),
+      };
+      final watch = Stopwatch()..start();
+      final task = room.soloScore();
+      await Future<void>.delayed(Duration.zero);
+      final yieldUs = watch.elapsedMicroseconds;
+      expect(room.rendering, isTrue);
+      await task;
+      final coldUs = watch.elapsedMicroseconds;
+      expect(room.issue, isNull);
+      final original = File(deck.opened!);
+      expect(original.lengthSync(), 600 * 24000 * 2 + 44);
+      watch.reset();
+      await room.soloScore();
+      final warmUs = watch.elapsedMicroseconds;
+      expect(deck.opened, original.path);
+      print(
+        'reference 600s 3600 hits: yield=${yieldUs}us cold=${coldUs}us warm=${warmUs}us',
+      );
+      room.hidden = {'hihat'};
+      await room.soloScore();
+      expect(deck.opened, isNot(original.path));
+      expect(original.existsSync(), isFalse);
+      room.hidden = {};
+      final stale = room.soloScore();
+      await Future<void>.delayed(Duration.zero);
+      await room.open('song');
+      await stale;
+      expect(room.solo, isFalse);
+      expect(room.rendering, isFalse);
+      expect(Directory('${dir.path}/tmp').listSync(), isEmpty);
+    },
+  );
+
   test(
     'training counts complete loops only, caps final step and stops on manual speed',
     () async {

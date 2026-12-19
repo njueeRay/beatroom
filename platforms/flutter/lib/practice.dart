@@ -1,3 +1,4 @@
+import 'dart:async' show unawaited;
 import 'dart:math' as math;
 import 'dart:ffi' as ffi;
 import 'package:flutter/services.dart';
@@ -481,8 +482,11 @@ class _PracticeState extends State<Practice> {
                         toggle(e.value, !r.hidden.contains(e.key), () {
                           r.hidden = {...r.hidden};
                           if (!r.hidden.remove(e.key)) r.hidden.add(e.key);
-                          if (r.solo) widget.run(r.soloScore);
-                          if (r.overlay) widget.run(() => r.setOverlay(true));
+                          if (r.solo) {
+                            widget.run(() => unawaited(r.soloScore()));
+                          } else if (r.overlay) {
+                            widget.run(() => unawaited(r.setOverlay(true)));
+                          }
                         }),
                     ],
                   ),
@@ -656,7 +660,7 @@ class _PracticeState extends State<Practice> {
       byBar: data['byBar'],
     );
     r.seek(data['position']);
-    if (data['overlay']) r.setOverlay(true);
+    if (data['overlay']) unawaited(r.setOverlay(true));
 
     r.persist();
     setState(() {});
@@ -806,7 +810,7 @@ class _PracticeState extends State<Practice> {
               key,
         };
         r.grid = true;
-        r.soloScore();
+        unawaited(r.soloScore());
       }
     }
     r.persist();
@@ -924,7 +928,7 @@ class _PracticeState extends State<Practice> {
   void overlayMixer() {
     if (!r.overlay) {
       if (r.solo) r.selectTrack(r.track);
-      r.setOverlay(true);
+      unawaited(r.setOverlay(true));
     }
     showDialog<void>(
       context: context,
@@ -950,48 +954,61 @@ class _PracticeState extends State<Practice> {
               ),
             ],
           );
-          return AlertDialog(
-            title: const Text('谱面合成鼓叠听'),
-            scrollable: true,
-            content: SizedBox(
-              width: 340,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  channel(
-                    tracks[r.track]!,
-                    r.trackGain,
-                    (v) => r.mix(trackLevel: v),
-                  ),
-                  channel('示范鼓', r.drumGain, (v) => r.mix(drumLevel: v)),
-                  ListenableBuilder(
-                    listenable: r,
-                    builder: (_, _) => TextButton.icon(
-                      icon: Icon(
-                        r.playing || r.preparing
-                            ? Icons.pause
-                            : Icons.play_arrow,
-                      ),
-                      label: Text(r.playing || r.preparing ? '暂停' : '播放试听'),
-                      onPressed: () => widget.run(r.toggle),
+          return ListenableBuilder(
+            listenable: r,
+            builder: (_, _) => AlertDialog(
+              title: const Text('谱面合成鼓叠听'),
+              scrollable: true,
+              content: SizedBox(
+                width: 340,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    channel(
+                      tracks[r.track]!,
+                      r.trackGain,
+                      (v) => r.mix(trackLevel: v),
                     ),
+                    channel('示范鼓', r.drumGain, (v) => r.mix(drumLevel: v)),
+                    if (r.rendering)
+                      Semantics(liveRegion: true, child: const Text('正在准备示范鼓'))
+                    else if (!r.overlay)
+                      const Text('示范鼓准备失败，请重试。'),
+                    if (r.playing || r.preparing || r.overlay && !r.rendering)
+                      TextButton.icon(
+                        icon: Icon(
+                          r.playing || r.preparing
+                              ? Icons.pause
+                              : Icons.play_arrow,
+                        ),
+                        label: Text(r.playing || r.preparing ? '暂停' : '播放试听'),
+                        onPressed: () => widget.run(r.toggle),
+                      ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => widget.run(() {
+                    unawaited(r.setOverlay(false));
+                    Navigator.pop(c);
+                  }),
+                  child: const Text('关闭叠听'),
+                ),
+                FilledButton(
+                  onPressed: r.overlay
+                      ? () => Navigator.pop(c)
+                      : () => widget.run(() => unawaited(r.setOverlay(true))),
+                  child: Text(
+                    r.rendering
+                        ? '后台准备'
+                        : r.overlay
+                        ? '保持叠听'
+                        : '重试',
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
-            actions: [
-              TextButton(
-                onPressed: () => widget.run(() {
-                  r.setOverlay(false);
-                  Navigator.pop(c);
-                }),
-                child: const Text('关闭叠听'),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.pop(c),
-                child: const Text('保持叠听'),
-              ),
-            ],
           );
         },
       ),
@@ -1160,20 +1177,16 @@ class _PracticeState extends State<Practice> {
       height: 54,
       child: Row(
         children: [
-          if (wide || !r.dirty) ...[
+          if (wide || !r.dirty && MediaQuery.sizeOf(context).width >= 840) ...[
             brand(size: wide ? 49 : 31),
             const SizedBox(width: 32),
             const VerticalDivider(indent: 5, endIndent: 5, color: ink),
             const SizedBox(width: 18),
           ],
-          IconButton(
-            tooltip: '返回曲库',
+          TextButton.icon(
             onPressed: widget.back,
             icon: const Icon(Icons.arrow_back_rounded),
-          ),
-          TextButton(
-            onPressed: widget.back,
-            child: label('曲库', weight: heavy, size: wide ? 23 : 17),
+            label: label('曲库', weight: heavy, size: wide ? 23 : 17),
           ),
           TextButton(
             onPressed: () => widget.export('drills'),
@@ -1221,8 +1234,23 @@ class _PracticeState extends State<Practice> {
       : '${(r.tempo! * r.speed).toStringAsFixed(1)} BPM';
 
   Widget songHeading() {
+    final window = MediaQuery.sizeOf(context);
+    final original = r.tempo;
+    final tempo = original == null || r.speed == 1
+        ? tempoLabel
+        : '原速约 ${original.toStringAsFixed(1)} BPM  ·  练习 $tempoLabel';
+    final details =
+        '${r.bars.length} 小节 · ${r.dirty ? '未保存' : '修订 ${r.revision}'}';
+    if (window.height < 740 || window.width < 1040) {
+      return CompactSongHeading(
+        title: r.song['title'],
+        meter: r.bars[r.index]['timeSignature'] ?? '—',
+        tempo: tempo,
+        details: details,
+      );
+    }
     return SizedBox(
-      height: MediaQuery.sizeOf(context).height < 650 ? 114 : 127,
+      height: 127,
       child: Row(
         children: [
           ConstrainedBox(
@@ -1259,12 +1287,9 @@ class _PracticeState extends State<Practice> {
             child: Padding(
               padding: const EdgeInsets.only(top: 30),
               child: Tooltip(
-                message:
-                    '${r.bars.length} 小节 · ${r.dirty ? '未保存' : '修订 ${r.revision}'}',
+                message: details,
                 child: label(
-                  r.tempo == null
-                      ? tempoLabel
-                      : '原速约 ${r.tempo!.toStringAsFixed(1)} BPM  ·  练习 $tempoLabel',
+                  tempo,
                   size: MediaQuery.sizeOf(context).width > 1260 ? 24 : 16,
                   weight: FontWeight.w500,
                 ),
@@ -1317,7 +1342,12 @@ class _PracticeState extends State<Practice> {
               alignment: Alignment.centerRight,
               child: label(
                 [
-                  if (r.solo) '仅示范鼓' else if (r.overlay) '叠听示范鼓',
+                  if (r.rendering)
+                    '正在准备示范鼓'
+                  else if (r.solo)
+                    '仅示范鼓'
+                  else if (r.overlay)
+                    '叠听示范鼓',
                   if (r.training case final plan?)
                     (r.speed * 100).round() < plan.target
                         ? '提速至 ${plan.target}%'
@@ -1338,15 +1368,13 @@ class _PracticeState extends State<Practice> {
             ),
           if (saved != null && MediaQuery.sizeOf(context).width >= 1050)
             label('第 ${r.rounds + 1} 轮', color: accent),
-          if (MediaQuery.sizeOf(context).width > 1000)
-            action(Icons.music_note_outlined, '五线谱', () {
-              setState(() => r.grid = false);
+          ScoreModeSwitch(
+            grid: r.grid,
+            onChanged: (value) {
+              setState(() => r.grid = value);
               r.persist();
-            }, active: !r.grid),
-          action(Icons.grid_view_rounded, r.grid ? '切回五线谱' : '节奏格', () {
-            setState(() => r.grid = !r.grid);
-            r.persist();
-          }, active: r.grid),
+            },
+          ),
           IconButton(
             tooltip: '缩小谱面',
             onPressed: displayScale <= .75 ? null : () => zoom(-.125),
@@ -1598,8 +1626,14 @@ class _PracticeState extends State<Practice> {
                 ),
                 gap,
                 IconButton.filled(
-                  onPressed: () => widget.run(r.toggle),
-                  tooltip: active ? '暂停 · 空格' : '播放 · 空格',
+                  onPressed: r.rendering && r.solo
+                      ? null
+                      : () => widget.run(r.toggle),
+                  tooltip: r.rendering && r.solo
+                      ? '正在准备示范鼓'
+                      : active
+                      ? '暂停 · 空格'
+                      : '播放 · 空格',
                   iconSize: 45,
                   style: IconButton.styleFrom(
                     backgroundColor: accent,
@@ -1783,6 +1817,71 @@ class _PracticeState extends State<Practice> {
           ),
         ],
       ),
+    );
+  }
+}
+
+class CompactSongHeading extends StatelessWidget {
+  const CompactSongHeading({
+    super.key,
+    required this.title,
+    required this.meter,
+    required this.tempo,
+    required this.details,
+  });
+  final String title, meter, tempo, details;
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    height: 56,
+    child: Row(
+      children: [
+        Flexible(
+          child: Tooltip(
+            message: '$title · $details',
+            child: label(title, size: 28, weight: heavy),
+          ),
+        ),
+        gap,
+        label(meter, size: 18, weight: heavy),
+        gap,
+        Flexible(
+          child: Tooltip(
+            message: tempo,
+            child: label(tempo, size: 16, color: muted),
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+class ScoreModeSwitch extends StatelessWidget {
+  const ScoreModeSwitch({
+    super.key,
+    required this.grid,
+    required this.onChanged,
+  });
+  final bool grid;
+  final ValueChanged<bool> onChanged;
+  @override
+  Widget build(BuildContext context) {
+    if (MediaQuery.sizeOf(context).width <= 1000) {
+      return action(
+        grid ? Icons.music_note_outlined : Icons.grid_view_rounded,
+        grid ? '切回五线谱' : '节奏格',
+        () => onChanged(!grid),
+      );
+    }
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        action(Icons.music_note_outlined, '五线谱', () {
+          if (grid) onChanged(false);
+        }, active: !grid),
+        action(Icons.grid_view_rounded, '节奏格', () {
+          if (!grid) onChanged(true);
+        }, active: grid),
+      ],
     );
   }
 }

@@ -28,6 +28,20 @@ typedef _Handle = Pointer<Void>;
 typedef _Action = Int32 Function(_Handle);
 typedef _Set = Int32 Function(_Handle, Double);
 
+void playTogether(DeckAudio main, DeckAudio? overlay) {
+  if (main is _WindowsDeck && overlay is _WindowsDeck) {
+    main.playWith(overlay);
+    return;
+  }
+  main.play();
+  try {
+    overlay?.play();
+  } catch (_) {
+    main.pause();
+    rethrow;
+  }
+}
+
 abstract interface class AdjustableGain {
   void setGain(double value);
 }
@@ -46,6 +60,13 @@ class _WindowsDeck implements DeckAudio, AdjustableGain {
   static final _play = _dll.lookupFunction<_Action, int Function(_Handle)>(
     'br_audio_play',
   );
+  static final _paired = _dll
+      .lookupFunction<
+        Int32 Function(_Handle, _Handle),
+        int Function(_Handle, _Handle)
+      >('br_audio_play_pair');
+  void playWith(_WindowsDeck overlay) => _check(_paired(_deck, overlay._deck));
+
   static final _pause = _dll.lookupFunction<_Action, int Function(_Handle)>(
     'br_audio_pause',
   );

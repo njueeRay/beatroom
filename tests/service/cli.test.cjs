@@ -75,3 +75,71 @@ test('CLI rejects ambiguous options and unimplemented writes', async () => {
   await assert.rejects(run(['open']),/缺少/);
   await assert.rejects(run(['apply']),/help/);
 });
+
+test('CLI tracks one handoff by request and storage without starting another desktop', async t => {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(),'beatroom-handoff-'));
+  t.after(()=>fs.rm(home,{recursive:true,force:true,maxRetries:3}));
+  const file = path.join(home,'example.brreview');
+  await fs.writeFile(file,'{}');
+  const args = ['--home',home];
+  const {storage} = await run(['doctor',...args]);
+  await fs.writeFile(path.join(home,'engine.json'),'{}');
+  assert.deepEqual(await run(['list',...args]),{storage,items:[]});
+  assert.deepEqual((await fs.readdir(home)).sort(),['engine.json','example.brreview']);
+  const box = path.join(home,'.local','handoff');
+  const pending = run(['open','--review',file,...args]);
+  let name;
+  for (let i = 0; i < 100 && !name; i++) {
+    await new Promise(resolve => setTimeout(resolve,10));
+    name = (await fs.readdir(box).catch(()=>[])).find(n => n.endsWith('.request'));
+  }
+  assert.ok(name);
+  const requestFile = path.join(box,name);
+  const packet = JSON.parse(await fs.readFile(requestFile,'utf8'));
+  assert.equal(packet.storage,storage);
+  assert.deepEqual(packet.args,['--review',file]);
+  assert.equal(name,packet.request+'.request');
+  const status = ['status',...args,'--request',packet.request];
+  assert.equal((await run(status)).state,'pending');
+  await fs.unlink(requestFile);
+  const receipt = path.join(box,packet.request+'.receipt');
+  const reply = {request:packet.request,storage,state:'busy',source:file};
+  await fs.writeFile(receipt,JSON.stringify(reply));
+  assert.equal((await pending).state,'busy');
+  const result = await run(status);
+  assert.equal(result.state,'busy');
+  assert.ok(!('source' in result));
+  await fs.writeFile(receipt,JSON.stringify({...reply,storage:'different'}));
+  await assert.rejects(run(status),/回执/);
+  await assert.rejects(run(['status',...args,'--request','../']),/编号/);
+});
+
+test('CLI guards job identity, completion, commit and audio before asking for desktop confirmation', async t => {
+  const {createHash,randomUUID} = require('node:crypto');
+  const home = await fs.mkdtemp(path.join(os.tmpdir(),'beatroom-job-'));
+  t.after(()=>fs.rm(home,{recursive:true,force:true,maxRetries:3}));
+  const id = randomUUID();
+  const staging = path.join(home,'.local','imports');
+  await fs.mkdir(staging,{recursive:true});
+  const audio = path.join(home,'example.wav');
+  await fs.writeFile(audio,'fixture');
+  const projectId = createHash('sha256').update('fixture').digest('hex');
+  const publish = (phase,state=phase) => fs.writeFile(path.join(staging,'status-desktop.json'),
+    JSON.stringify({id,projectId,phase,state}));
+  const args = ['--home',home,'--job',id];
+  const capture = argv => argv;
+  const cancel = ['cancel',...args], retry = ['retry',...args,'--audio',audio];
+  await publish('preparing','running');
+  assert.deepEqual(await run(cancel,capture),['--cancel',id]);
+  await assert.rejects(run(['cancel','--home',home,'--job',randomUUID()],capture),/已变化/);
+  await assert.rejects(run(retry,capture),/重试/);
+  await publish('finishing','committing');
+  await assert.rejects(run(cancel,capture),/无法取消/);
+  await publish('done');
+  await assert.rejects(run(retry,capture),/重试/);
+  await publish('cancelled');
+  assert.deepEqual(await run(retry,capture),['--retry',id,audio]);
+  await publish('failed');
+  await fs.writeFile(audio,'other');
+  await assert.rejects(run(retry,capture),/原文件/);
+});
