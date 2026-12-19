@@ -1,6 +1,6 @@
 # Beatroom
 
-[简体中文](README.md) · **English**　｜　[Windows x64 · v0.11.0](https://github.com/njueeRay/beatroom/releases/latest) · [Listen to Night Ride](docs/media/night-ride.mp3) · [Apache-2.0](LICENSE)
+[简体中文](README.md) · **English**　｜　[Windows x64 · v0.12.0](https://github.com/njueeRay/beatroom/releases/latest) · [Listen to Night Ride](docs/media/night-ride.mp3) · [Apache-2.0](LICENSE)
 
 ![Beatroom. A four-beat groove with eighth notes on the hi-hat, kick on one and three, snare on two and four. The orange playhead lands on beat two.](docs/media/beatroom-stage.svg)
 
@@ -49,7 +49,7 @@ Search by PAS number, 手脚不协调 (coordination) or 加花 通鼓 (tom fills
 
 ## Work with MuseScore Studio
 
-**Available in v0.11.0** · Export MusicXML from Beatroom. Open it in MuseScore Studio to edit notation, lay out pages and print. Keep an editable MSCZ project.
+**Available in v0.12.0** · Export MusicXML from Beatroom. Open it in MuseScore Studio to edit notation, lay out pages and print. Keep an editable MSCZ project.
 
 **Import and align** · Export your changes as MusicXML or MXL. Open the same recording in Beatroom and choose 校谱 → 导入乐谱并对齐. Select the drum part and match automatically or anchor it to the current bar. Expand a bar, compare the drum stem, current score and selected changes, then move individual strokes to an undoable draft. Channel 10 MIDI drum tracks also work.
 
@@ -58,6 +58,10 @@ Search by PAS number, 手脚不协调 (coordination) or 加花 通鼓 (tom fills
 Use 校谱 → 谱面版本 to name a score or draft. Restoring a snapshot creates a draft. Song backups can include named snapshots by explicit opt-in. Use 校谱 → 复核与识别 → 找参考谱 to copy a search query and compare duration and tempo. MIDI import offers a combined kit for split tracks. MusicXML supports simple repeats and first and second endings. Beatroom also reads a subset of Guitar Pro 7/8 .gp drum tracks. Expand repeats and export MusicXML for complex scores.
 
 Repeated sections can have identical rhythms. Check the lyrics before accepting a match. The exchange focuses on hits and timing. Page breaks and layout may change.
+
+## Practice with an assistant
+
+Try “Find the two bars before the chorus and help me practice with the backing track.” The [Beatroom practice skill](skills/beatroom-practice/SKILL.md) covers sourcing, import, rehearsal, score exchange and review. Extract beatroom-practice.zip from Releases into your assistant’s skills directory, keeping the folder and references together, or point your assistant to the source entry. The guides are in Chinese.
 
 ## Desktop architecture
 

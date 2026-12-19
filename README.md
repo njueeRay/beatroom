@@ -1,6 +1,6 @@
 # Beatroom
 
-**简体中文** · [English](README.en.md)　｜　[下载 Windows x64 · v0.11.0](https://github.com/njueeRay/beatroom/releases/latest) · [试听《夜航》](docs/media/night-ride.mp3) · [Apache-2.0](LICENSE)
+**简体中文** · [English](README.en.md)　｜　[下载 Windows x64 · v0.12.0](https://github.com/njueeRay/beatroom/releases/latest) · [试听《夜航》](docs/media/night-ride.mp3) · [Apache-2.0](LICENSE)
 
 ![Beatroom 本地架子鼓练习室。踩镲每拍两下，底鼓在一、三拍，军鼓在二、四拍。橙色游标停在第二拍。](docs/media/beatroom-stage.svg)
 
@@ -49,7 +49,7 @@ flowchart LR
 
 ## 与 MuseScore Studio 一起校谱
 
-**正式版 v0.11.0** 支持导出 MusicXML。用 MuseScore Studio 打开文件，就可以调整鼓谱、排版和打印。保留一份可继续编辑的 MSCZ 工程。
+**正式版 v0.12.0** 支持导出 MusicXML。用 MuseScore Studio 打开文件，就可以调整鼓谱、排版和打印。保留一份可继续编辑的 MSCZ 工程。
 
 **导入与对齐**　将修改另存为 MusicXML 或 MXL。在 Beatroom 打开同一首歌，选择「校谱 → 导入乐谱并对齐」，选鼓轨，自动匹配或指定起始小节。展开小节，轮流听原鼓、当前谱和勾选后的效果。逐击选择，放入可撤销的草稿后再保存。也可导入通道 10 的 MIDI 鼓轨。
 
@@ -58,6 +58,10 @@ flowchart LR
 可从「校谱 → 谱面版本」为原谱或草稿命名，恢复后先复听再保存。备份歌曲时可单独勾选「附带命名谱面」，默认关闭。未找到谱子时，在「校谱 → 复核与识别 → 找参考谱」复制检索词，核对录音时长和速度。导入 MIDI 可合并拆开的鼓轨。MusicXML 支持简单反复与第一、第二结尾。也支持部分 Guitar Pro 7/8 的 .gp 鼓轨，遇到反复或复杂记号请先展开并转成 MusicXML。
 
 重复段落可能有相同的鼓点，请对照歌词确认起点。交换以击打和拍位为主，外部编辑器的分页和排版可能改变。
+
+## 用助手陪练
+
+试试“帮我找到副歌前两小节，先慢练，再切去鼓伴奏”。[Beatroom 练歌技能](skills/beatroom-practice/SKILL.md)按找谱、导入、校谱、跟练和多曲复盘分流。下载发布附件 beatroom-practice.zip，解压后将整个 beatroom-practice 文件夹放入助手的技能目录，保留 references。也可直接让助手读取源码中的入口。歌曲和练习记录留在本机。
 
 ## 桌面架构
 

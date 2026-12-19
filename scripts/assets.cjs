@@ -24,6 +24,7 @@ const assets = {
     "diagnostics.cjs",
     "drum-evidence.cjs",
     "evaluate.cjs",
+    "evaluate-set.cjs",
     "first-onset.py",
     "gp-reader.cjs",
     "practice-edits.cjs",
