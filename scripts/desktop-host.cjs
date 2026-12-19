@@ -3,7 +3,6 @@
 const fs = require('node:fs');
 const crypto = require('node:crypto');
 const path = require('node:path');
-const {findBrowser} = require('./diagnostics.cjs');
 
 function desktopHost(program, args) {
   const options = [...args];
@@ -46,16 +45,15 @@ function desktopHost(program, args) {
       reason = '曲库不支持写入、硬链接或同卷替换。已只读打开，请保留原目录并选择可写的本地目录。';
     }
   }
-  const pdf = Boolean(findBrowser());
   const storageId = crypto.createHash('sha256').update(home).digest('hex').slice(0,16);
   function permissions({tracks, recoveryRequired=false, ready=false}={}) {
     const edit = !readOnly && !recoveryRequired;
     return {read:true,edit,play:tracks ? !!Object.keys(tracks).length : true,
       backup:!recoveryRequired && (!tracks || Object.keys(tracks).length===3),
       restore:!readOnly,exportMidi:!recoveryRequired,exportMusicXml:!recoveryRequired,
-      exportPdf:!recoveryRequired && pdf,print:!recoveryRequired,reference:edit,
+      exportPdf:!recoveryRequired,print:!recoveryRequired,reference:edit,
       importAudio:!readOnly && process.platform==='win32' && ready,
-      reasons:{...(reason && {edit:reason}),...(!pdf && {exportPdf:'未检测到可用浏览器，请使用打印预览。'}),
+      reasons:{...(reason && {edit:reason}),
         ...(!ready && {importAudio:'请在环境检查中核对分析引擎与依赖。'})}};
   }
   return {home,storageId,readOnly,reason,permissions};

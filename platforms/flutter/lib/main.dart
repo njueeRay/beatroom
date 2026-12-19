@@ -15,6 +15,8 @@ import 'meter_review.dart';
 import 'reanalysis.dart';
 import 'room.dart';
 import 'score_editor.dart';
+import 'score_review.dart';
+import 'score_versions.dart';
 import 'service.dart';
 import 'style.dart';
 
@@ -419,6 +421,45 @@ class _HomeState extends State<Home> {
     if (mounted) tell(context, '已保存到 $path');
   }
 
+  Future<void> versions() async {
+    final id = room.id;
+    final vault = ScoreVersions(api.home, id, room.song['r0Digest']);
+    final names = await vault.names();
+    final selection = await pickOption('谱面版本 · 仅本机', {
+      'new': room.dirty ? '为当前草稿命名并保留' : '为当前谱面命名并保留',
+      for (var i = 0; i < names.length; i++) '$i': names[i],
+      'history': '查看历史修订与原始识别稿…',
+    });
+    if (!mounted || selection == null) return;
+    if (selection == 'history') return history();
+    Future<Data> check(Data score) => api.json(
+      '/api/revisions/validate?song=$id',
+      body: {...score, 'revision': room.revision, 'projectId': id},
+    );
+    if (selection == 'new') {
+      final label = await ask(context, '谱面名称', '', limit: 32);
+      if (label == null) return;
+      final score = ScoreDraft({
+        ...room.song,
+        if (room.dirty) 'edits': room.draft,
+      }).toEdits();
+      await vault.add(label, await check(score));
+      if (mounted) tell(context, '已保留「$label」 · 仅本机，不随整曲备份导出');
+      return;
+    }
+    final name = names[int.parse(selection)];
+    final snapshot = await check(await vault.read(name));
+    if (!mounted ||
+        !await confirm(
+          context,
+          '载入「$name」？',
+          '将替换草稿中的鼓点、小节、手序、歌词与标记。可撤销，点击保存才写入新修订。',
+          '放入草稿',
+        ))
+      return;
+    room.setDraft(snapshot);
+  }
+
   Future<void> history() async {
     final id = room.id;
     final result = await api.json('/api/revisions?song=$id');
@@ -699,13 +740,68 @@ class _HomeState extends State<Home> {
     await room.save();
     if (mounted) tell(context, '已保存修订 ${room.revision}');
   });
+  Future<void> importScore() async {
+    if (room.dirty) throw const RoomError('请先保存当前修改，再导入外部乐谱。');
+    final path = await chooseFile('*.musicxml;*.xml;*.mxl;*.mid;*.midi;*.gp');
+    if (path == null) return;
+    final file = File(path);
+    if (await file.length() > 16 * 1024 * 1024) {
+      throw const RoomError('乐谱超过 16 MiB。');
+    }
+    final ext = Uri.encodeQueryComponent(path.split('.').last);
+    Future<Data> request(String query) => api.json(
+      '/api/score-import?song=${room.id}&ext=$ext$query',
+      file: file,
+      digest: room.song['baseDigest'],
+    );
+    final info = await request('');
+    final parts = info['parts'] as List;
+    final part = parts.length == 1
+        ? '0'
+        : await pickOption('选择鼓轨', {
+            for (int i = 0; i < parts.length; i++)
+              '$i': '${parts[i]["name"]} · ${parts[i]["count"]} 小节',
+          });
+    if (part == null) return;
+    final anchor = await pickOption(
+      '将「${parts[int.parse(part)]["name"]}」对齐到《${room.song["title"]}》',
+      {'auto': '按鼓点与歌词线索匹配', 'here': '从当前第 ${room.number} 小节开始'},
+    );
+    if (anchor == null) return;
+    final start = anchor == 'here' ? '&start=${room.number}' : '';
+    final result = await request(
+      '&file=${info["fingerprint"]}&part=$part$start',
+    );
+    if (!mounted) return;
+    final review = ScoreReview(room.song, result['edits']);
+    final choice = await showDialog<ScoreChoice>(
+      context: context,
+      builder: (_) => ScoreReviewDialog(review: review, result: result),
+    );
+    if (!mounted || choice == null) return;
+    if (choice.notation != null) room.notation = choice.notation!;
+    if (choice.selected.isNotEmpty) {
+      room.setDraft(review.merge(choice.selected));
+      room.seek(
+        review
+            .current
+            .measures[choice.selected.reduce((a, b) => a < b ? a : b)]
+            .start,
+      );
+    } else {
+      setState(() {});
+    }
+  }
+
   void export(String type) => work('正在准备文件', () async {
     room.pause();
     if (type == 'drills') {
       unawaited(drills());
       return;
     }
+    if (type == 'import-score') return importScore();
     if (type == 'lrc') return lyrics();
+    if (type == 'versions') return versions();
     if (type == 'history') return history();
     if (type == 'meter-review') return reviewShortBars(context, room);
     if (type == 'reanalysis') return reviewAnalysis(context, room);
@@ -751,7 +847,14 @@ class _HomeState extends State<Home> {
           builder: (c, update) {
             final pdf = type == 'pdf';
             final preview = pdf
-                ? PageProof(filtered(), cols, scale, room.split, page)
+                ? PageProof(
+                    filtered(),
+                    cols,
+                    scale,
+                    room.split,
+                    page,
+                    notation: room.notation,
+                  )
                 : null;
             if (preview != null) page = preview.index;
             return AlertDialog(
@@ -863,7 +966,14 @@ class _HomeState extends State<Home> {
     if ((await api.project(room.id))['baseDigest'] != s['baseDigest'])
       throw const RoomError('谱面已更改，请重新打开后再导出。');
     if (type == 'pdf') {
-      await exportPdf(filtered(), path, cols, scale, room.split);
+      await exportPdf(
+        filtered(),
+        path,
+        cols,
+        scale,
+        room.split,
+        notation: room.notation,
+      );
     } else {
       await api.export(
         s,
@@ -871,6 +981,7 @@ class _HomeState extends State<Home> {
         path,
         room.practice,
         room.split,
+        notation: room.notation,
         visibility: selected.entries
             .where((e) => !e.value)
             .map((e) => '&${e.key}=0')
@@ -899,29 +1010,28 @@ class _HomeState extends State<Home> {
                 ),
                 const SizedBox(height: 20),
                 for (final item in d['checks'])
-                  if (item['id'] != 'pdf')
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 4),
-                      child: Row(
-                        children: [
-                          Icon(
-                            item['ok']
-                                ? Icons.check_circle_outline
-                                : Icons.error_outline,
-                            size: 18,
-                            color: item['ok'] ? Colors.teal : accent,
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: Row(
+                      children: [
+                        Icon(
+                          item['ok']
+                              ? Icons.check_circle_outline
+                              : Icons.error_outline,
+                          size: 18,
+                          color: item['ok'] ? Colors.teal : accent,
+                        ),
+                        gap,
+                        SizedBox(width: 132, child: label(item['label'])),
+                        Expanded(
+                          child: Text(
+                            item['detail'],
+                            style: const TextStyle(fontSize: 13),
                           ),
-                          gap,
-                          SizedBox(width: 132, child: label(item['label'])),
-                          Expanded(
-                            child: Text(
-                              item['detail'],
-                              style: const TextStyle(fontSize: 13),
-                            ),
-                          ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
+                  ),
               ],
             ),
           ),

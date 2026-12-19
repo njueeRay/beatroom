@@ -125,11 +125,23 @@ async function install(root) {
     for (const [name, value] of Object.entries({...tracks, ...json})) {
       await fs.writeFile(path.join(stage, name), Buffer.isBuffer(value) ? value : JSON.stringify(value));
     }
-    try { await fs.rename(stage, target); }
-    catch (error) {
-      // The same recording may already contain personal edits or be in the recycle bin.
-      if (!['EPERM','EEXIST','ENOTEMPTY','EACCES'].includes(error.code)) throw error;
-      await fs.access(path.join(target, 'project.json'));
+    // Windows indexers can briefly hold a staged file open. Never replace a
+    // user's existing demo or treat a missing destination as an installed song.
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await fs.rename(stage, target);
+        break;
+      } catch (error) {
+        if (!['EPERM','EEXIST','ENOTEMPTY','EACCES'].includes(error.code)) throw error;
+        try {
+          await fs.access(path.join(target, 'project.json'));
+          break;
+        } catch (probe) {
+          if (probe.code !== 'ENOENT' || attempt >= 4 ||
+              !['EPERM','EACCES'].includes(error.code)) throw error;
+          await new Promise(resolve => setTimeout(resolve, 50 * (attempt + 1)));
+        }
+      }
     }
     return projectId;
   } finally {

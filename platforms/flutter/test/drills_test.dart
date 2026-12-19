@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:ui' show PictureRecorder;
 import 'dart:typed_data';
 import 'package:beatroom/drills.dart';
+import 'package:beatroom/score_model.dart' show upperVoice, planBeat;
 import 'package:beatroom/drill_sound.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -65,6 +66,29 @@ void main() {
       }
     });
   }
+
+  test('basic 04 beams the pickup and preserves both consecutive kicks', () {
+    final item = catalogue.singleWhere((e) => e['id'] == 'basic-04');
+    final cells = item['cells'] as List;
+    final notes = [
+      for (int beat = 0; beat < 16; beat += 4)
+        ...planBeat([
+          for (final cell in cells.skip(beat).take(4))
+            <String>{for (final hit in cell['hits']) hit['id'] as String},
+        ], beat),
+    ];
+    expect(notes.map((n) => n.length), [2, 2, 2, 1, 1, 2, 2, 2, 2]);
+    expect(notes.every((n) => n.drums.isNotEmpty), isTrue);
+    for (final id in ['kick', 'snare', 'hihat']) {
+      expect(
+        notes.where((n) => n.drums.contains(id)).map((n) => n.slot),
+        item['drums'][id],
+      );
+      expect(upperVoice(id, 'textbook'), isFalse);
+      expect(upperVoice(id, 'limbs'), id != 'kick');
+      expect(upperVoice(id, 'split'), id == 'hihat');
+    }
+  });
 
   test('basic 03 and 08 preserve the eight eighth-note positions', () {
     for (final id in ['basic-03', 'basic-08']) {

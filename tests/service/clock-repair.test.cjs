@@ -1,8 +1,8 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const {regroupClock,proposeClock} = require('../../web/clock-repair.js');
-const {clockExcerpt,clockFromGuide,hasPulseChanges} = require('../../web/clock-review.js');
+const {regroupClock,proposeClock} = require('../../core/clock-repair.js');
+const {clockExcerpt,clockFromGuide,hasPulseChanges} = require('../../core/clock-review.js');
 const {validateEdits} = require('../../scripts/practice-edits.cjs');
 
 const seq=(n,start=0,step=.5)=>Array.from({length:n},(_,i)=>start+i*step);

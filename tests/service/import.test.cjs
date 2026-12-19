@@ -83,7 +83,7 @@ test('独立环境缺引擎与模型，诊断不下载、不暴露本机路径�
     assert.equal(check.ok, false);
     assert.ok(check.required && check.detail);
   }
-  assert.equal(diagnostics.checks.find(c => c.id === 'pdf').required, false);
+  assert.equal(diagnostics.checks.some(c => c.id === 'pdf'), false);
   assert.equal(JSON.stringify(diagnostics).includes(path.basename(dir)), false);
   await assert.rejects(fs.stat(path.join(dir, 'runtime')), {code: 'ENOENT'});
 });

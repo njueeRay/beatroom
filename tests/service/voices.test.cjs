@@ -49,3 +49,18 @@ test('rests, chords and sticking are local to a voice and partial bars keep actu
   assert.deepEqual(notes(empty, 1), [-4,-4,-4,-4]);
   assert.doesNotMatch(empty, /<backup>/);
 });
+
+test('textbook and limb voices share the attacks of the sixteenth pickup', () => {
+  const data = score({kick:[0,1.75,2], snare:[1,3], hihat:[0,.5,1,1.5,2,2.5,3,3.5]});
+  const xml = buildMusicXml({...data, stemStyle:'textbook'});
+  assert.deepEqual(notes(xml, 1), [2,2,2,1,1,2,2,2,2]);
+  assert.doesNotMatch(xml, /<backup>|<stem>up|<rest/);
+  assert.equal(xml.match(/<beam number="1">begin/g).length, 4);
+  assert.equal(xml.match(/<beam number="1">end/g).length, 4);
+  assert.match(xml, /<beam number="1">continue<\/beam><beam number="2">begin/);
+  assert.match(xml, /<beam number="1">end<\/beam><beam number="2">end/);
+  const limbs = buildMusicXml({...data, stemStyle:'limbs'});
+  assert.deepEqual(notes(limbs, 1), [2,2,2,2,2,2,2,2]);
+  assert.deepEqual(notes(limbs, 2), [4,-2,-1,1,4,-4]);
+  assert.match(limbs, /id="P1-snare"\/><voice>1/);
+});

@@ -132,13 +132,13 @@ async function startServer(dir, id, port, settings = {}) {
   return stop;
 }
 
-test('旧标签跨服务重启仍绑定原曲，当前谱丢失时只读恢复，不生成另一个 r1', async t => {
+test('旧客户端跨服务重启仍绑定原曲，当前谱丢失时只读恢复，不生成另一个 r1', async t => {
   let stop;
   const dir = await sandbox(t, () => stop?.());
   await fs.cp(path.join(root, 'scripts'), path.join(dir, 'scripts'), {recursive:true});
-  await fs.mkdir(path.join(dir, 'web'));
+  await fs.mkdir(path.join(dir, 'core'));
   for (const name of ['clip-settings.js','voices.js','limits.js','bar-rules.js','score-time.js']) {
-    await fs.copyFile(path.join(root, 'web', name), path.join(dir, 'web', name));
+    await fs.copyFile(path.join(root, 'core', name), path.join(dir, 'core', name));
   }
   const a = await fixture(dir, wav()), b = await fixture(dir, wav(-99));
   const longer = await fixture(dir, wav(-90, 2), 2);
@@ -161,15 +161,15 @@ test('旧标签跨服务重启仍绑定原曲，当前谱丢失时只读恢复�
   const before = await read(b);
   stop = await startServer(dir, a.id, port);
   const page = await fetch(base + '/?stems=split', {redirect:'manual'});
-  assert.equal(page.status, 302);
-  assert.equal(page.headers.get('location'), '/?stems=split&song=' + a.id);
+  assert.equal(page.status, 404);
+  assert.match(page.headers.get('content-type'), /application\/json/);
   const score = (await project()).edits;
   score.annotations[0].text = '只改第一首';
   await stop();
   stop = await startServer(dir, b.id, port);
   assert.equal((await put('', score)).status, 400);
   for (const route of ['/api/revisions', '/api/waveform', '/api/reanalysis', '/audio/input.wav',
-    '/api/export/midi?revision=5', '/?print=1&revision=5']) {
+    '/api/export/midi?revision=5']) {
     assert.equal((await fetch(base + route)).status, 400, route);
   }
   assert.equal((await fetch(base + '/api/project')).status, 200);
@@ -215,10 +215,10 @@ test('旧标签跨服务重启仍绑定原曲，当前谱丢失时只读恢复�
   assert.deepEqual(await Promise.all([b, longer].map(fingerprint)), intact);
 });
 
-test('便携启动进入首页，忽略外部测试目录，在自身目录创建示范曲', async t => {
+test('便携服务不提供网页，忽略外部测试目录，在自身目录创建示范曲', async t => {
   let stop;
   const dir = await sandbox(t, () => stop?.());
-  for (const part of ['scripts', 'web']) {
+  for (const part of ['scripts', 'core']) {
     await fs.cp(path.join(root, part), path.join(dir, part), {recursive: true});
   }
   const port = await freePort();
@@ -226,13 +226,13 @@ test('便携启动进入首页，忽略外部测试目录，在自身目录创�
   stop = await startServer(dir, '--portable', port, {
     BEATROOM_NO_OPEN: '1', DRUM_PRACTICE_EDIT_DIR: 'unusable-relative-path',
   });
-  assert.match(await (await fetch(url)).text(), /id="trial"/);
+  assert.equal((await fetch(url)).status, 404);
   const response = await fetch(url + '/api/demo', {method: 'POST'});
   assert.equal(response.status, 200);
   const {projectId} = await response.json();
   const file = path.join(dir, 'data', projectId, 'edits.json');
   assert.equal(JSON.parse(await fs.readFile(file, 'utf8')).revision, 1);
-  assert.match(await (await fetch(url)).text(), /id="trial"/);
+  assert.equal((await fetch(url)).status, 404);
 });
 
 async function poll(url, phases) {
@@ -248,9 +248,9 @@ test('隔离 HTTP 服务的导入中断、重启、重复复用、修订保护�
   let stop;
   const dir = await sandbox(t, () => stop?.());
   await fs.cp(path.join(root, 'scripts'), path.join(dir, 'scripts'), {recursive: true});
-  await fs.mkdir(path.join(dir, 'web'), {recursive:true});
+  await fs.mkdir(path.join(dir, 'core'), {recursive:true});
   for (const name of ['clip-settings.js','voices.js','limits.js','bar-rules.js','score-time.js']) {
-    await fs.copyFile(path.join(root, 'web', name), path.join(dir, 'web', name));
+    await fs.copyFile(path.join(root, 'core', name), path.join(dir, 'core', name));
   }
   const bytes = wav();
   const {id, project} = await fixture(dir, bytes);

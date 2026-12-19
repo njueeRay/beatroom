@@ -10,13 +10,13 @@
 
 ## 先检查
 
-在项目根目录的 PowerShell 中运行以下命令。Web 便携包用户将本文中的 `node` 换成 `.\runtime\node.exe`。例如 `.\runtime\node.exe scripts/diagnostics.cjs`。文末的源码测试需在 Git 检出中执行。
+在源码仓库根目录的 PowerShell 中运行以下命令。桌面用户可直接在曲库查看分析状态。
 
 ```powershell
 node scripts/diagnostics.cjs
 ```
 
-看输出中的 `ready`。值为 `false` 时，找出 `required` 为真且 `ok` 为假的检查项。可选的 PDF 浏览器能力单独报告。诊断核对程序可用性、Python 模块是否安装、模型字节数及 SHA-256、曲库和临时目录的写入权限与剩余空间。它不会加载模型，环境正常仍需实际导入验证。
+看输出中的 `ready`。值为 `false` 时，找出 `required` 为真且 `ok` 为假的检查项。诊断核对程序可用性、Python 模块是否安装、模型字节数及 SHA-256、曲库和临时目录的写入权限与剩余空间。它不会加载模型，环境正常仍需实际导入验证。
 
 ## 选择环境
 

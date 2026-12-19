@@ -2,7 +2,7 @@
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const {score} = require('../../scripts/demo.cjs');
-const {listeningChecks} = require('../../web/listen-checks.js');
+const {listeningChecks} = require('../../core/listen-checks.js');
 
 test('an unexpected one-beat tail is a preview, never a meter rewrite', () => {
   const {bars, events} = score();

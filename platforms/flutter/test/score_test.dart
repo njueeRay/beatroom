@@ -52,6 +52,22 @@ ScoreMap example() {
 }
 
 void main() {
+  test('kit detail follows the occurrence through a save and deletion', () {
+    final project = example();
+    project['edits'] = {
+      ...project['edits'],
+      'drumDetails': [
+        {'instrument': 'snare', 'time': 5.25, 'occurrence': 1, 'midi': 37},
+        {'instrument': 'hihat', 'time': 0, 'occurrence': 0, 'midi': 46},
+      ],
+    };
+    final draft = ScoreDraft(project);
+    draft.removeHit((drum: 'snare', time: 5.25, occurrence: 0));
+    final restored = ScoreDraft({...project, 'edits': draft.toEdits()});
+    expect(restored.details[(drum: 'snare', time: 5.25, occurrence: 0)], 37);
+    final first = ScoreSheet(restored).measures.first;
+    expect(beatNotes(first, 0, true).first.drums, contains('open'));
+  });
   testWidgets(
     'rhythm grid uses the same times and hides practice parts without editing',
     (tester) async {

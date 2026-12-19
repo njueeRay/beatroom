@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const {EditError, backupPath, loadEdits, readEditRequest, saveEdits} = require('./practice-edits.cjs');
 const {buildMidi, buildMusicXml} = require('./score-export.cjs');
-const {buildPdf} = require('./practice-pdf.cjs');
+
 const {createImporter, projectIdPattern} = require('./practice-import.cjs');
 const {getWaveform, readLayout} = require('./practice-waveform.cjs');
 const {installDemo} = require('./demo.cjs');
@@ -14,7 +14,6 @@ const {createTransfer} = require('./transfer.cjs');
 const {createReanalysis} = require('./reanalysis.cjs');
 const {handleRevisions} = require('./revisions.cjs');
 
-const {WEB_FILES} = require('./assets.cjs');
 const program = path.resolve(__dirname,'..');
 const host = require('./desktop-host.cjs').desktopHost(program,process.argv.slice(4));
 const root = host.home;
@@ -28,13 +27,12 @@ const portable = desktop || process.argv[2] === '--portable';
 if (portable) delete process.env.DRUM_PRACTICE_EDIT_DIR;
 const explicitProject = !portable && process.argv[2];
 const defaultProjectId = explicitProject || sampleId;
-// Keep browser progress separate from the development server.
+
 const port = desktop ? 0 : Number(process.argv[3] || (portable ? 8793 : 8791));
 if (!projectIdPattern.test(defaultProjectId) || !Number.isInteger(port) || (!desktop && port < 1024) || port > 65535) {
   throw new Error('请输入有效的项目 SHA-256 和本机端口。');
 }
 
-const webDir = path.join(program, 'web');
 const importer = createImporter(root, sampleId, desktop ? 'desktop' : port);
 const reanalysis = createReanalysis(root, importer);
 const catalog = createCatalog(root, {sampleId, busy: async id => {
@@ -79,7 +77,7 @@ function sendJson(res, status, json) {
   res.end(JSON.stringify(json));
 }
 
-function sendFile(req, res, file, mime, seekable = false) {
+function sendAudio(req, res, file) {
   let size;
   try {
     const stat = fs.lstatSync(file);
@@ -89,18 +87,11 @@ function sendFile(req, res, file, mime, seekable = false) {
     return sendJson(res, 404, {error: '文件不存在。'});
   }
 
-  const headers = {'Content-Type': mime, 'Cache-Control': 'no-cache'};
-  if (mime.startsWith('text/html')) {
-    const html = fs.readFileSync(file, 'utf8').replace('<head>',
-      '<head>\n  <meta name="beatroom-storage" content="' + host.storageId + '">');
-    res.writeHead(200, {...headers, 'Content-Length':Buffer.byteLength(html)});
-    return res.end(req.method === 'HEAD' ? undefined : html);
-  }
+  const headers = {'Content-Type': 'audio/wav', 'Cache-Control': 'no-cache', 'Accept-Ranges': 'bytes'};
   let start = 0;
   let end = size - 1;
   let status = 200;
-  if (seekable) headers['Accept-Ranges'] = 'bytes';
-  if (seekable && req.headers.range) {
+  if (req.headers.range) {
     const match = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range);
     if (match && (match[1] || match[2])) {
       if (match[1]) {
@@ -126,11 +117,10 @@ function sendFile(req, res, file, mime, seekable = false) {
   stream.pipe(res);
 }
 
-const webTypes = {'.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.png': 'image/png', '.svg': 'image/svg+xml'};
 const exportTypes = {
   midi: {extension: 'mid', mime: 'audio/midi'},
   musicxml: {extension: 'musicxml', mime: 'application/vnd.recordare.musicxml+xml; charset=utf-8'},
-  pdf: {extension: 'pdf', mime: 'application/pdf'},
+
 };
 
 async function exportScore(req, res, format, query, context) {
@@ -138,7 +128,7 @@ async function exportScore(req, res, format, query, context) {
   const value = query.get('revision');
   const revision = Number(value);
   if (query.getAll('revision').length !== 1 || !/^\d+$/.test(value) || !Number.isSafeInteger(revision)) {
-    return sendJson(res, 400, {error: '请指定页面当前显示的谱面修订号。'});
+    return sendJson(res, 400, {error: '请指定当前的谱面修订号。'});
   }
   const timeline = readJson('timeline.json');
   const edits = loadEdits(editFile, timeline);
@@ -152,29 +142,15 @@ async function exportScore(req, res, format, query, context) {
       (req.headers['x-score-digest'] && req.headers['x-score-digest'] !== digest)) {
     return sendJson(res, 409, {error:'这份修订的内容已变化。请核对曲库，重新打开后导出。'});
   }
-  query.set('digest', digest);
+
   const score = {
     title, artist, durationSeconds: project.durationSeconds, revision,
     bars: edits?.bars ?? timeline.bars, events: edits?.events ?? events,
-    stemStyle: query.get('stems') === 'split' ? 'split' : 'up',
+    stemStyle: ['split','textbook','limbs'].includes(query.get('stems')) ? query.get('stems') : 'up',
     annotations: (edits?.annotations ?? []).filter(item => query.get(item.kind === 'lyric' ? 'lyrics' : 'notes') !== '0'),
     sticking: query.get('sticking') === '0' ? [] : edits?.sticking ?? [],
   };
-  let bytes;
-  if (format === 'pdf') {
-    try {
-      bytes = await buildPdf(`http://${expectedHost}`, revision, query);
-    } catch (error) {
-      const latest = loadEdits(editFile, timeline)?.revision ?? 0;
-      if (revision !== latest) {
-        return sendJson(res, 409, {error: '谱面已有较新的修订，请重新载入后导出。', revision: latest});
-      }
-      console.error('PDF 生成失败', error);
-      return sendJson(res, 503, {error: `无法生成 PDF。可使用「打印预览」另存为 PDF。 ${error.message}`});
-    }
-  } else {
-    bytes = format === 'midi' ? buildMidi(score) : Buffer.from(buildMusicXml(score), 'utf8');
-  }
+  const bytes = format === 'midi' ? buildMidi(score) : Buffer.from(buildMusicXml(score), 'utf8');
   const info = exportTypes[format];
   const name = title.replace(/[^a-z0-9_-]+/gi, '-').replace(/^-|-$/g, '').slice(0, 60) || 'drum-score';
   res.writeHead(200, {
@@ -193,13 +169,13 @@ async function handleRequest(req, res) {
   const query = new URLSearchParams(search);
   const privateRoute = url.startsWith('/api/') || url.startsWith('/audio/');
   if (desktop && (req.headers['x-beatroom-instance'] !== desktopKey ||
-      !url.startsWith('/api/') || url === '/api/export/pdf')) {
+      !url.startsWith('/api/'))) {
     req.resume();
     return sendJson(res, 403, {error:'仅允许当前桌面应用访问。'});
   }
   if (req.headers.host !== expectedHost || (privateRoute && !localRequest(req))) {
     req.resume();
-    return sendJson(res, 403, {error: '请从本机练习页发起请求。'});
+    return sendJson(res, 403, {error: '请从本机应用发起请求。'});
   }
   if (privateRoute) res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
   // Browser writes from older tabs lack any library binding. Never let
@@ -208,11 +184,11 @@ async function handleRequest(req, res) {
   const mutation = privateRoute && !['HEAD','GET'].includes(req.method);
   const storage = req.headers['x-beatroom-storage'];
   if ((privateRoute && storage !== undefined && storage !== host.storageId) ||
-      ((privateRoute || query.has('print')) && query.has('storage') && query.get('storage') !== host.storageId) ||
+      (privateRoute && query.has('storage') && query.get('storage') !== host.storageId) ||
       (mutation && fromPage && !storage)) {
     req.resume();
     return sendJson(res, 409, {code:'library_changed',
-      error:'此地址已切换曲库或页面已过期。请保留本页，在新标签核对曲库后再操作。'});
+      error:'曲库已变化，请保留草稿，核对曲库后再操作。'});
   }
   if (host.readOnly && privateRoute && !['HEAD','GET'].includes(req.method) &&
       !['/api/transfer/history','/api/transfer/export','/api/transfer/inspect'].includes(url)) {
@@ -292,32 +268,41 @@ async function handleRequest(req, res) {
     }
   }
   if (req.method !== 'GET' && req.method !== 'HEAD') return sendJson(res, 405, {error: '这个地址不支持该请求方式。'});
-  const index = url === '/' || url === '/index.html';
-  const home = index && !query.has('song') && !query.has('print') &&
-    (query.has('home') || query.has('demo') || !explicitProject || catalog.isTrashed(defaultProjectId) ||
-     !fs.existsSync(path.join(root, 'data', defaultProjectId, 'project.json')));
-  if (index && query.has('print') && !query.has('song')) {
-    return sendJson(res, 400, {error:'打印链接缺少歌曲编号，请在歌曲页面重新打开。'});
-  }
-  if (index && !home && !query.has('song')) {
-    query.set('song', defaultProjectId);
-    res.writeHead(302, {'Location': '/?' + query.toString(), 'Cache-Control':'no-store'});
-    return res.end();
-  }
-  const filename = home ? 'start.html' : index ? 'index.html' : url.slice(1);
-  // Preserve the original public URL without serving the scripts directory.
-  if (filename === 'drill-library.js') {
-    return sendFile(req, res, path.join(__dirname, 'drill-library.cjs'), 'text/javascript; charset=utf-8');
-  }
-  const mime = webTypes[path.extname(filename)];
-  if (mime && WEB_FILES.includes(filename)) {
-    return sendFile(req, res, path.join(webDir, filename), mime === 'image/png' ? mime : `${mime}; charset=utf-8`);
-  }
-  sendJson(res, 404, {error: '页面不存在。'});
+  sendJson(res, 404, {error: '接口不存在。'});
 }
 
 async function handleProject(req, res, url, query, context) {
   const {projectId, projectDir, editFile, readJson, project, title, artist} = context;
+  if (desktop && url === '/api/score-import' && req.method === 'POST') {
+    const size = Number(req.headers['content-length']);
+    if (!Number.isSafeInteger(size) || size < 1 || size > 16*1024*1024) {
+      req.resume();
+      return sendJson(res, 413, {error:'请选择 16 MiB 以内的乐谱。'});
+    }
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const bytes = Buffer.concat(chunks);
+    const fingerprint = createHash('sha256').update(bytes).digest('hex');
+    const timeline = readJson('timeline.json');
+    const events = readJson('events.json').events;
+    const edits = loadEdits(editFile, timeline);
+    if (req.headers['x-score-digest'] !== scoreIdentity(timeline, events)(edits))
+      return sendJson(res, 409, {error:'当前鼓谱已变化，请重开后再导入。'});
+    try {
+      const {parts} = require('./score-reader.cjs').readScore(bytes, query.get('ext'));
+      if (!query.has('part')) return sendJson(res, 200, {fingerprint,
+        parts:parts.map(({name,bars}) => ({name,count:bars.length}))});
+      const part = parts[Number(query.get('part'))];
+      if (!part || query.get('file') !== fingerprint)
+        return sendJson(res, 409, {error:'文件或声部已变化，请重新选择。'});
+      const options = query.has('start') ? {startBar:Number(query.get('start'))} : {};
+      const preview = require('./score-align.cjs').alignScore(part,
+        {projectId,timeline,events,edits,durationSeconds:project.durationSeconds}, options);
+      return sendJson(res, 200, preview);
+    } catch (error) {
+      return sendJson(res, 422, {error:error.message});
+    }
+  }
   if (url === '/api/reference' || url === '/api/reference/check') {
     return require('./reference.cjs').handleReference(req,res,context,expectedHost,sendJson,
       () => !catalog.isTrashed(projectId),url.endsWith('/check'));
@@ -362,7 +347,7 @@ async function handleProject(req, res, url, query, context) {
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     return sendJson(res, 405, {error: '这个地址不支持该请求方式。'});
   }
-  const exportMatch = /^\/api\/export\/(pdf|midi|musicxml)$/.exec(url);
+  const exportMatch = /^\/api\/export\/(midi|musicxml)$/.exec(url);
   if (exportMatch) return exportScore(req, res, exportMatch[1], query, context);
   if (url === '/api/waveform') {
     try {
@@ -423,7 +408,7 @@ async function handleProject(req, res, url, query, context) {
     }
   }
   if (['/audio/input.wav', '/audio/drums.wav', '/audio/drumless.wav'].includes(url)) {
-    return sendFile(req, res, path.join(projectDir, path.basename(url)), 'audio/wav', true);
+    return sendAudio(req, res, path.join(projectDir, path.basename(url)));
   }
   sendJson(res, 404, {error: '页面不存在。'});
 }
@@ -452,13 +437,5 @@ server.listen(port, '127.0.0.1', () => {
     process.stdin.resume();
     return;
   }
-  const home = `http://${expectedHost}/`;
-  console.log('本地动态鼓谱：' + home);
-  if (!portable || process.platform !== 'win32' || process.env.BEATROOM_NO_OPEN === '1') return;
-  // Open only after our own bind succeeds. Never send the user to an unknown listener.
-  const {execFile} = require('node:child_process');
-  const opener = path.join(process.env.SystemRoot, 'System32', 'rundll32.exe');
-  execFile(opener, ['url.dll,FileProtocolHandler', home], {windowsHide:true}, error => {
-    if (error) console.warn('请在浏览器打开 ' + home);
-  });
+  console.log('Beatroom API http://' + expectedHost);
 });

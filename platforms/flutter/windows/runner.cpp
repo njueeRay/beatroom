@@ -38,9 +38,15 @@ extern "C" __declspec(dllexport) const wchar_t* br_drop() {
   return path.c_str();
 }
 namespace {
+#ifdef BEATROOM_PREVIEW
+constexpr wchar_t kTitle[] = L"Beatroom Preview";
+constexpr wchar_t kWindowClass[] = L"Beatroom.Flutter.Preview.v3";
+constexpr wchar_t kInstance[] = L"Local\\Beatroom.Flutter.Preview.v3";
+#else
 constexpr wchar_t kTitle[] = L"Beatroom";
 constexpr wchar_t kWindowClass[] = L"Beatroom.Flutter.Main.v3";
 constexpr wchar_t kInstance[] = L"Local\\Beatroom.Flutter.Desktop.v3";
+#endif
 constexpr DWORD kStyle = WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN;
 constexpr UINT kActivate = WM_APP + 1;
 constexpr UINT kExitReply = WM_APP + 2;

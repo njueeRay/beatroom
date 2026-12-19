@@ -2,7 +2,7 @@ name: Flutter Windows
 on:
   pull_request:
   push:
-    branches: [main, refactor/flutter-desktop]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -55,7 +55,6 @@ jobs:
           python platforms/brand/brand-icons.py output/brand
           node platforms/flutter/prepare.cjs
           Copy-Item output/brand/browser/mark-192.png platforms/flutter/assets/mark.png
-          Copy-Item web/snare.png platforms/flutter/assets/snare.png
           Set-Location platforms/flutter
           flutter --no-version-check pub get --enforce-lockfile
           git diff --exit-code -- pubspec.lock

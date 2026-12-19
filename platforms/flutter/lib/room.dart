@@ -151,11 +151,9 @@ class Room extends ChangeNotifier {
   String track = 'original';
   double speed = 1, start = 0, end = 0, scale = 1;
   int columns = 0;
-  bool playing = false,
-      loop = false,
-      split = true,
-      follow = true,
-      barLoop = false;
+  String notation = 'split';
+  bool get split => notation == 'split' || notation == 'limbs';
+  bool playing = false, loop = false, follow = true, barLoop = false;
   // Optional pre-roll shifts both playback boundaries by the same amount.
   // Keep the musical timestamps, exported practice and bookmarks unchanged.
   bool earlyAttack = false;
@@ -434,7 +432,11 @@ class Room extends ChangeNotifier {
     track = choice;
     playing = false;
     issue = null;
-    split = p['stems'] != 'up';
+    notation = notationLabels.containsKey(p['notation'])
+        ? p['notation'] as String
+        : p['stems'] == 'up'
+        ? 'up'
+        : 'split';
     columns = p['columns'] ?? 0;
     scale = seconds(p['scale'] ?? 1);
     speed = (double.tryParse('${p['speed']}') ?? 1.0).clamp(.5, 1.25);
@@ -671,6 +673,7 @@ class Room extends ChangeNotifier {
         ...practice,
         'barLoop': barLoop,
         'earlyAttack': earlyAttack,
+        'notation': notation,
         'stems': split ? 'split' : 'up',
         'updatedAt': DateTime.now().millisecondsSinceEpoch,
         'follow': follow,

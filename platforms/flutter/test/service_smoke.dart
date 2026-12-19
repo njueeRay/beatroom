@@ -197,7 +197,7 @@ void verifyXml(String text) {
   final bar4 = text.split('<measure number="4"').last.split('</measure>').first;
   check(
     text.contains('name="revision">2</miscellaneous-field>') &&
-        text.contains('<words>左手回到第二拍</words>') &&
+        text.contains('<words font-size="9">左手回到&#10;第二拍</words>') &&
         text.contains('<fingering placement="above">R</fingering>') &&
         text.contains('<fingering placement="below">L</fingering>') &&
         bar3.contains('<beats>3</beats><beat-type>4</beat-type>'),
