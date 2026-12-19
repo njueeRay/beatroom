@@ -99,8 +99,9 @@ function unpack(data, gp = false) {
 
 // Resolve repeats after decoding the written bars. Replaying raw XML would
 // incorrectly inherit divisions and time signatures from the end of a section.
+const unsupported = '反复或跳转结构无法可靠还原，请先在制谱软件中展开后导入。';
+
 function playbackOrder(bars, measures, warnings) {
-  const unsupported = '反复或跳转结构无法可靠还原，请先在制谱软件中展开后导入。';
   const result = [];
   let start, first, ending, needSecond = false, repeated = false;
   let hits = 0, cueSize = 0;
@@ -173,11 +174,37 @@ function playbackOrder(bars, measures, warnings) {
   return result;
 }
 
+// MuseScore may write the volta brackets only on the top staff.
+// Share them only when both measure numbers and repeat signs agree.
+function sharedEndings(top, measures) {
+  if (top[0] === measures[0]) return measures;
+  const marks = (bars, tag) => bars.flatMap((bar,i) =>
+    children(bar,'barline').flatMap(line => children(line,tag).map(mark =>
+      [i,line.attr.location || 'right',mark.attr.direction,mark.attr.times,
+        mark.attr.number,mark.attr.type])));
+  const endings = marks(top,'ending');
+  if (!endings.length) return measures;
+  const own = marks(measures,'ending');
+  const same = (a,b) => JSON.stringify(a) === JSON.stringify(b);
+  check(top.length === measures.length &&
+    measures.every((m,i) => m.attr.number === top[i].attr.number) &&
+    same(marks(top,'repeat'),marks(measures,'repeat')) &&
+    (!own.length || same(endings,own)), unsupported);
+  if (own.length) return measures;
+  return measures.map((bar,i) => {
+    const lines = children(top[i],'barline').map(line => ({
+      ...line, items:children(line,'ending'),
+    })).filter(line => line.items.length);
+    return lines.length ? {...bar,items:[...bar.items,...lines]} : bar;
+  });
+}
+
 function musicXml(data) {
   const doc = xml(data);
   check(doc.tag === 'score-partwise', '请从制谱软件导出分谱式 MusicXML。');
   const definitions = new Map(children(child(doc,'part-list'),'score-part').map(d => [d.attr.id,d]));
   const parts = [];
+  const top = children(child(doc,'part'),'measure');
   for (const part of children(doc, 'part')) {
     const id = part.attr.id;
     const def = definitions.get(id);
@@ -248,7 +275,7 @@ function musicXml(data) {
     }
     if (missed) warnings.add('有 ' + missed + ' 个打击乐音符无法映射到鼓组。');
     if (count) parts.push({id, name:value(def,'part-name') || id,
-      bars:playbackOrder(bars, measures, warnings), warnings:[...warnings]});
+      bars:playbackOrder(bars, sharedEndings(top, measures), warnings), warnings:[...warnings]});
   }
   return {parts};
 }

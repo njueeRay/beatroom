@@ -218,6 +218,7 @@ function xmlText(value) {
 }
 
 function revisionTitle(score) {
+  if (score.revision === null && score.title) return score.title;
   return `${score.title || 'Drum practice'} (rev ${score.revision ?? 0})`;
 }
 
