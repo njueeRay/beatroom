@@ -16,7 +16,10 @@ parser.add_argument('--out', required=True, type=Path)
 parser.add_argument('--runtime', required=True, type=Path)
 parser.add_argument('--brand', required=True, type=Path)
 parser.add_argument('--only', choices=['runner','audio','dart','package','all'], default='all')
+parser.add_argument('--preview', action='store_true', help='Isolated portable test build')
 args = parser.parse_args()
+if args.preview and args.only != 'all':
+    parser.error('--preview requires a full rebuild')
 build = app / 'build'
 build.mkdir(exist_ok=True)
 native = app / 'windows'
@@ -25,9 +28,11 @@ def run(*cmd):
     print(*cmd, flush=True)
     subprocess.run(cmd, cwd=app, check=True)
 
+runner_object = build / ('preview-runner.o' if args.preview else 'runner.o')
+
 def compile_obj(unit):
     run('g++','-std=c++17','-O2','-Wall','-Wextra','-municode','-DUNICODE','-D_UNICODE',
-        '-I',engine,'-c',native/(unit+'.cpp'),'-o',build/(unit+'.o'))
+        *(['-DBEATROOM_PREVIEW'] if args.preview else []), '-I',engine,'-c',native/(unit+'.cpp'),'-o',runner_object if unit == 'runner' else build/'audio.o')
 
 if args.only in ('runner','all'):
     run('windres','-I',args.brand.resolve(),native/'runner.rc','-O','coff','-o',build/'runner.res')
@@ -37,7 +42,6 @@ if args.only in ('audio','all'):
 if args.only in ('dart','all'):
     run('node',app/'prepare.cjs')
     shutil.copyfile(args.brand.resolve()/'browser/mark-192.png',app/'assets/mark.png')
-    shutil.copyfile(root/'web/snare.png',app/'assets/snare.png')
     run(sdk/'bin/flutter.bat','--no-version-check','--suppress-analytics','assemble',
         '--output=build','-dTargetPlatform=windows-x64','-dBuildMode=release',
         '-dTargetFile=lib/main.dart','-dTreeShakeIcons=false','-dDartObfuscation=false',
@@ -46,7 +50,7 @@ if args.only in ('dart','all'):
 if args.only in ('package','all'):
     out = args.out.resolve()
     out.mkdir(parents=True,exist_ok=False)
-    run('g++','-static','-municode','-mwindows','-s',build/'runner.o',build/'audio.o',
+    run('g++','-static','-municode','-mwindows','-s',runner_object,build/'audio.o',
         build/'runner.res',engine/'flutter_windows.dll','-lwinmm','-lole32','-lcomdlg32',
         '-lshell32','-lcomctl32','-ldwmapi','-luuid','-o',out/'Beatroom.exe')
     data = out/'data'
@@ -61,12 +65,14 @@ if args.only in ('package','all'):
     (out/'runtime').mkdir()
     for name in ['node.exe','LICENSE']:
         shutil.copyfile(args.runtime/name,out/'runtime'/name)
-    # Only server contracts are reused. No HTML, WebView or external browser.
-    manifest = json.loads((root/'scripts/assets.cjs').read_text('utf8').split('const assets = ')[1].split('};')[0]+'}')
-    scripts=[n for n in manifest['SCRIPT_FILES'] if n not in ('start-practice.ps1','export-legacy.cjs','drill-library.cjs')]
-    common=['voices.js','score-time.js','bar-rules.js','limits.js','regroup.js','clip-settings.js','clock-review.js','clock-repair.js','listen-checks.js']
-    for folder,names in [('scripts',scripts),('web',common)]:
+    # Package only the runtime paths declared by the local service.
+    manifest = json.loads(subprocess.check_output(
+        [(args.runtime/'node.exe').resolve(), '-p', "JSON.stringify(require('./scripts/assets.cjs'))"], cwd=root
+    ))
+    for folder, names in [('scripts', manifest['SCRIPT_FILES']), ('core', manifest['CORE_FILES'])]:
         (out/folder).mkdir()
         for name in names:
             shutil.copyfile(root/folder/name,out/folder/name)
+    if args.preview:
+        (out/'portable').touch()
     print('Built',out)

@@ -371,6 +371,20 @@ class _PracticeState extends State<Practice> {
                     ],
                   ),
                   const SizedBox(height: 12),
+                  label('记谱方式', weight: heavy),
+                  Wrap(
+                    spacing: 6,
+                    children: [
+                      for (final option in notationLabels.entries)
+                        ChoiceChip(
+                          label: Text(option.value),
+                          selected: r.notation == option.key,
+                          onSelected: (_) =>
+                              change(() => r.notation = option.key),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
                   label('读谱辅助', weight: heavy),
                   Wrap(
                     spacing: 6,
@@ -390,7 +404,7 @@ class _PracticeState extends State<Practice> {
                         r.showHands,
                         () => r.showHands = !r.showHands,
                       ),
-                      toggle('镲片与鼓分声部', r.split, () => r.split = !r.split),
+
                       toggle('自动跟谱', r.follow, () => r.follow = !r.follow),
                     ],
                   ),
@@ -709,9 +723,13 @@ class _PracticeState extends State<Practice> {
     final options = edit
         ? <String, String>{
             if (editable) 'edit': '校正当前小节 · Ctrl+E',
+            if (editable) 'import-score': '导入乐谱并对齐…',
             if (editable) 'lrc': '导入 LRC 歌词…',
             '复核与识别…': '复核与识别…',
-            'history': '历史修订…',
+            if (editable && !recovery)
+              'versions': '谱面版本…'
+            else
+              'history': '历史修订…',
             if (!recovery) '导出与备份…': '导出与备份…',
           }
         : <String, String>{
@@ -1397,6 +1415,7 @@ class _PracticeState extends State<Practice> {
                           scale: r.scale,
                           playing: r.playing,
                           split: r.split,
+                          notation: r.notation,
                           loopStart: r.loop
                               ? r.bars[r.locate(r.start)]['number']
                               : null,

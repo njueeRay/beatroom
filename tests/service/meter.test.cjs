@@ -1,8 +1,8 @@
 'use strict';
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
-const {listeningChecks} = require('../../web/listen-checks.js');
-const {apply} = require('../../web/regroup.js');
+const {listeningChecks} = require('../../core/listen-checks.js');
+const {apply} = require('../../core/regroup.js');
 const {proposals} = require('../../scripts/song-review.cjs');
 const {basis, validate} = require('../../scripts/reference.cjs');
 

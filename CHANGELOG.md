@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Flutter 成为唯一客户端。移除旧网页、Android WebView 与 macOS 浏览器启动器。旧版源码可从 v0.10.0 标签查看。
+- 支持导入 MusicXML、MXL、MIDI 和部分 Guitar Pro 鼓轨，按小节比较后应用差异，在本机保留命名谱面。
+- 基本功支持按拍连梁和分声部读谱。新版双语首页提供练习流程与本地架构图。
+
 ## [0.10.0] - 2026-12-19
 
 - Windows x64 主力版本改为 Flutter 桌面应用。完整解压后双击 `App/Beatroom.exe`。升级前保存草稿，退出旧版，按[升级说明](docs/download.md)迁移曲库和进度。

@@ -1,10 +1,11 @@
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
-const BarRules = require('../web/bar-rules.js');
+const BarRules = require('../core/bar-rules.js');
 
-const instruments = ['kick', 'snare', 'tom', 'hihat', 'cymbal'];
-const {maxBodyBytes, maxSheetBytes, maxBars, maxHits, sheetIssue} = require('../web/limits.js');
+const {drumNotes} = require('../core/score-time.js');
+const instruments = Object.keys(drumNotes);
+const {maxBodyBytes, maxSheetBytes, maxBars, maxHits, sheetIssue} = require('../core/limits.js');
 
 class EditError extends Error {
   constructor(status, message, revision) {
@@ -84,7 +85,40 @@ function validateSticking(rows, events, discardMissing = false) {
   return labels;
 }
 
-function validateEdits(input, timeline) {
+// Keep the five legacy event lanes. Optional GM variants have the same
+// identity as sticking, including occurrence for simultaneous strikes.
+function validateDetails(rows, events, discardMissing = false) {
+  if (!Array.isArray(rows) || rows.length > instruments.length * maxHits)
+    invalid('细分鼓件标记无效。');
+  if (!rows.length) return [];
+  const counts = new Map();
+  for (const [id, times] of Object.entries(events)) {
+    for (const time of times) {
+      const key = id + ':' + time;
+      counts.set(key, (counts.get(key) || 0) + 1);
+    }
+  }
+  const seen = new Set();
+  const result = [];
+  for (const row of rows) {
+    const {instrument, time, occurrence, midi} = row ?? {};
+    if (!instruments.includes(instrument) || !drumNotes[instrument].includes(midi) ||
+        !Number.isFinite(time) || !Number.isSafeInteger(occurrence) || occurrence < 0)
+      invalid('细分鼓件与鼓轨不匹配。');
+    const key = instrument + ':' + time;
+    if (occurrence >= (counts.get(key) || 0)) {
+      if (discardMissing) continue;
+      invalid('细分鼓件必须对应现有击打。');
+    }
+    const hit = key + ':' + occurrence;
+    if (seen.has(hit)) invalid('一次击打只能指定一种鼓件。');
+    seen.add(hit);
+    if (midi !== drumNotes[instrument][0]) result.push({instrument,time,occurrence,midi});
+  }
+  return result;
+}
+
+function validateEdits(input, timeline, {discardMissingDetails = false} = {}) {
   const {durationSeconds: duration} = timeline;
   if (!input || !Number.isSafeInteger(input.revision) || input.revision < 0) {
     invalid('请提交有效的当前修订号。');
@@ -109,7 +143,10 @@ function validateEdits(input, timeline) {
   const annotations = input.annotations === undefined ? undefined : validateAnnotations(input.annotations, duration);
   const reviewMarkers = input.reviewMarkers === undefined ? undefined : validateReviewMarkers(input.reviewMarkers, duration);
   const sticking = input.sticking === undefined ? undefined : validateSticking(input.sticking, events);
-  return {events, bars, annotations, reviewMarkers, sticking};
+  const cleaned = {events, bars, annotations, reviewMarkers, sticking};
+  if (input.drumDetails !== undefined)
+    cleaned.drumDetails = validateDetails(input.drumDetails, events, discardMissingDetails);
+  return cleaned;
 }
 
 // An analysis must also be editable and portable. Bar zero may precede the first detected beat.
@@ -182,7 +219,7 @@ function loadEdits(file, timeline) {
 // The revision number can repeat after restoring an older library. Check
 // the editor's actual starting point under the same lock as the replacement.
 function saveEdits(file, input, timeline, checkBase) {
-  const changes = validateEdits(input, timeline);
+  const changes = validateEdits(input, timeline, {discardMissingDetails:true});
   const lockFile = `${file}.lock`;
   const temporaryFile = `${file}.${crypto.randomUUID()}.tmp`;
   fs.mkdirSync(path.dirname(file), {recursive: true});
@@ -209,6 +246,9 @@ function saveEdits(file, input, timeline, checkBase) {
       reviewMarkers: changes.reviewMarkers ?? prior?.reviewMarkers ?? [],
       sticking: changes.sticking ?? validateSticking(prior?.sticking ?? [], changes.events, true),
     };
+    if (!changes.drumDetails && prior?.drumDetails) {
+      saved.drumDetails = validateDetails(prior.drumDetails, changes.events, true);
+    }
     // Validate the final document including any fields retained from a legacy client.
     const issue = sheetIssue(saved);
     if (issue) throw new EditError(413, issue);

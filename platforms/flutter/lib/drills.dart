@@ -5,7 +5,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'audio.dart';
-import 'score_model.dart' show isMetal;
+import 'score_model.dart' show isMetal, upperVoice, notationLabels, planBeat;
 import 'score_painter.dart' show StaffInk;
 import 'drill_sound.dart';
 import 'drill_transport.dart';
@@ -47,6 +47,8 @@ class _DrillsPageState extends State<DrillsPage> {
   String? _error;
   int _bpm = 60, _cursor = 0, _prep = 0;
   bool _staff = false;
+  String _notation = 'textbook', _sticking = 'auto';
+  static const _modes = {'auto': '自动手序', 'all': '全部手序', 'off': '隐藏手序'};
   bool _lead = true, _loop = true, _click = true, _left = false;
   bool _running = false, _finished = false, _located = false;
   final _player = DrillTransport();
@@ -309,6 +311,8 @@ class _DrillsPageState extends State<DrillsPage> {
       _demo = x['demo'] != false;
       _click = x['click'] != false;
       _staff = x['staff'] == true;
+      if (notationLabels.containsKey(x['notation'])) _notation = x['notation'];
+      if (_modes.containsKey(x['sticking'])) _sticking = x['sticking'];
       _left = x['left'] == true;
       _showHands = x['hands'] == true;
       _group = _filters.containsKey(x['group'])
@@ -341,6 +345,8 @@ class _DrillsPageState extends State<DrillsPage> {
           'left': _left,
           'hands': _showHands,
           'staff': _staff,
+          'notation': _notation,
+          'sticking': _sticking,
           'group': _group,
           'query': _search.text,
           'mute': _muted.toList(),
@@ -976,8 +982,49 @@ class _DrillsPageState extends State<DrillsPage> {
                           _follow(_cursor);
                         },
                       ),
-                    if (_staff)
+                    if (_staff) ...[
+                      for (final preset in [notationLabels, _modes])
+                        PopupMenuButton<String>(
+                          tooltip: preset == notationLabels ? '记谱方式' : '左右手标记',
+                          itemBuilder: (_) => [
+                            for (final e in preset.entries)
+                              CheckedPopupMenuItem(
+                                value: e.key,
+                                checked:
+                                    e.key ==
+                                    (preset == notationLabels
+                                        ? _notation
+                                        : _sticking),
+                                child: Text(e.value),
+                              ),
+                          ],
+                          onSelected: (value) {
+                            setState(() {
+                              if (preset == notationLabels) {
+                                _notation = value;
+                              } else {
+                                _sticking = value;
+                              }
+                            });
+                            _save();
+                          },
+                          child: Padding(
+                            padding: const EdgeInsets.all(8),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  preset[preset == notationLabels
+                                      ? _notation
+                                      : _sticking]!,
+                                ),
+                                const Icon(Icons.arrow_drop_down, size: 16),
+                              ],
+                            ),
+                          ),
+                        ),
                       _text('× 镲片或边击　● 鼓面　点谱定位', size: 13, color: muted),
+                    ],
                   ],
                 ),
                 for (int bar = 0; bar < _current['bars']; bar++) _measure(bar),
@@ -1199,6 +1246,8 @@ class _DrillsPageState extends State<DrillsPage> {
       _prep == 0 ? _cursor : -1,
       _mirror,
       scale,
+      notation: _notation,
+      sticking: _sticking,
     );
     final lead = DrillStaff.lead * scale;
     final step = painter.spacing(width) * scale;
@@ -1604,8 +1653,11 @@ class DrillStaff extends CustomPainter {
     this.length,
     this.cursor,
     this.mirror,
-    this.scale,
-  );
+    this.scale, {
+    this.notation = 'textbook',
+    this.sticking = 'auto',
+  });
+  final String notation, sticking;
   final _Data exercise;
   final int start, length, cursor;
   final bool mirror;
@@ -1629,7 +1681,7 @@ class DrillStaff extends CustomPainter {
     final cells = exercise['cells'] as List;
     final voices = (exercise['drums'] as Map).keys
         .cast<String>()
-        .map(isMetal)
+        .map((id) => upperVoice(id, notation))
         .toSet();
     double x(int i) => lead + (i + .5) * step;
     final ink = StaffInk(canvas, x);
@@ -1657,21 +1709,14 @@ class DrillStaff extends CustomPainter {
       }
       for (final metal in voices) {
         ink.voice(
-          [
+          planBeat([
             for (int i = beat; i < beat + sub; i++)
-              (
-                slot: i,
-                length: sub == 1
-                    ? 4
-                    : sub <= 3
-                    ? 2
-                    : 1,
-                drums: <String>{
-                  for (final hit in cells[start + i]['hits'])
-                    if (isMetal(hit['id']) == metal) hit['id'] as String,
-                },
-              ),
-          ],
+              <String>{
+                for (final hit in cells[start + i]['hits'])
+                  if (upperVoice(hit['id'], notation) == metal)
+                    hit['id'] as String,
+              },
+          ], beat),
           !metal,
           voices.length == 1
               ? 67
@@ -1681,12 +1726,23 @@ class DrillStaff extends CustomPainter {
         );
       }
     }
+    final previous = <String, String>{};
     for (int i = 0; i < length; i++) {
       final cell = cells[start + i];
       final t = exercise['technique']?['${start + i}'];
       if (t?['accent'] == true) ink.text('>', x(i), 43, size: 15);
       for (final hit in cell['hits']) {
-        if (hit['limb'] == '脚') continue;
+        if (hit['limb'] == '脚' || sticking == 'off') continue;
+        final id = hit['id'] as String;
+        final limb = hit['limb'] as String;
+        final changed = previous[id] != limb;
+        previous[id] = limb;
+        if (sticking == 'auto' &&
+            exercise['hands'] != true &&
+            exercise['number'] == null &&
+            t == null &&
+            !changed)
+          continue;
         final label =
             hand(t?['grace'] as String? ?? '').toLowerCase() +
             hand(hit['limb']) +
@@ -1708,6 +1764,8 @@ class DrillStaff extends CustomPainter {
       old.start != start ||
       old.length != length ||
       old.cursor != cursor ||
+      old.notation != notation ||
+      old.sticking != sticking ||
       old.mirror != mirror ||
       old.scale != scale;
 }

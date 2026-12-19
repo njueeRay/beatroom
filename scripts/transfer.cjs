@@ -11,7 +11,7 @@ const {pipeline} = require('node:stream/promises');
 const {validateAnalysis, validateEdits} = require('./practice-edits.cjs');
 
 const MiB = 1024 ** 2;
-const {headerSize, maxHeader, maxArchive, maxHistory, maxBars, maxHits, maxSheetBytes} = require('../web/limits.js');
+const {headerSize, maxHeader, maxArchive, maxHistory, maxBars, maxHits, maxSheetBytes} = require('../core/limits.js');
 const tracks = ['input.wav', 'drums.wav', 'drumless.wav'];
 const basic = ['timeline.json', 'events.json'];
 const revisionFile = /^edits-r([1-9]\d{0,8})\.json$/;
@@ -42,7 +42,7 @@ function check(ok, message = '备份数据无效，请检查文件是否完整�
   if (!ok) throw new TransferError(message, status);
 }
 
-const {validPhraseLibrary, validSpeed, validMemory, validCutMode, validPhraseCuts} = require('../web/clip-settings.js');
+const {validPhraseLibrary, validSpeed, validMemory, validCutMode, validPhraseCuts} = require('../core/clip-settings.js');
 
 function phraseState(data, validRange) {
   check(validPhraseLibrary(data, validRange), '练习片段或段落与这首歌不匹配。');

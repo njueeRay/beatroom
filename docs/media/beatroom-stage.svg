@@ -1,0 +1,102 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="340" viewBox="0 0 1280 340">
+  <title>Beatroom • Local drum practice</title>
+  <desc>An eight-note groove in four-four time. The orange playhead lands on the snare on beat two. Two drumsticks cross above an orange snare drum.</desc>
+
+  <path fill="#fcf8ee" d="M0 0H1280V340H0Z"/>
+  <circle cx="992" cy="170" r="257" fill="#ffe4cb"/>
+  <g transform="translate(62 48) scale(1.38)">
+    <rect width="64" height="64" rx="17" fill="#ed510d"/>
+    <path fill="#fff" fill-rule="evenodd" d="M14 14h19c9 0 14 4.2 14 11 0 3.6-1.8 6.4-5 8 4.8 1.3 7 4.8 7 9 0 7.2-5.8 11-15 11H11l5-28h10l-3.4 19H34c3.2 0 5-1.3 5-3.5S37.3 37 34 37h-7l1.4-8H33c2.8 0 4.4-1.2 4.4-3.3S35.8 22.5 33 22.5H12.5Z"/>
+    <path fill="#ffdc86" d="M44 13.8 50.5 6.5a3.3 3.3 0 0 1 4.8 4.6l-7.5 6.4Z"/>
+  </g>
+  <g fill="#20232c" font-family="Arial, Helvetica, sans-serif" font-weight="bold">
+    <text x="170" y="129" font-size="104" letter-spacing="-6">Beatroom</text>
+    <text x="64" y="178" font-size="18" letter-spacing="5">LOCAL DRUM PRACTICE</text>
+    <text x="63" y="226" font-size="14" letter-spacing="1.5">HI-HAT</text>
+    <text x="63" y="254" font-size="14" letter-spacing="1.5">SNARE</text>
+    <text x="63" y="282" font-size="14" letter-spacing="1.5">KICK</text>
+  </g>
+  <g transform="translate(192 221)">
+    <rect x="-32" y="-14" width="512" height="84" fill="#f3ecde"/>
+    <path stroke="#d6c9b6" d="M-32 14H480M-32 42H480M96-14V70M224-14V70M352-14V70"/>
+    <rect x="96" y="-14" width="64" height="84" fill="#ffd1ad"/>
+    <path stroke="#ed510d" stroke-width="3" d="M96-22V74"/>
+    <circle cx="96" cy="-21" r="5" fill="#ed510d"/>
+    <g transform="translate(0 0)" fill="#20232c">
+      <g transform="translate(0 0)" stroke="#20232c" stroke-width="3.5" stroke-linecap="round">
+      <path d="M-6-6L6 6M-6 6L6-6"/>
+    </g>
+      <g transform="translate(64 0)" stroke="#20232c" stroke-width="3.5" stroke-linecap="round">
+      <path d="M-6-6L6 6M-6 6L6-6"/>
+    </g>
+      <circle r="7.5" cy="56"/>
+    </g><g transform="translate(256 0)" fill="#20232c">
+      <g transform="translate(0 0)" stroke="#20232c" stroke-width="3.5" stroke-linecap="round">
+      <path d="M-6-6L6 6M-6 6L6-6"/>
+    </g>
+      <g transform="translate(64 0)" stroke="#20232c" stroke-width="3.5" stroke-linecap="round">
+      <path d="M-6-6L6 6M-6 6L6-6"/>
+    </g>
+      <circle r="7.5" cy="56"/>
+    </g>
+    <g transform="translate(128 0)" stroke="#20232c" stroke-width="3.5" stroke-linecap="round">
+      <path d="M-6-6L6 6M-6 6L6-6"/>
+    </g><g transform="translate(192 0)" stroke="#20232c" stroke-width="3.5" stroke-linecap="round">
+      <path d="M-6-6L6 6M-6 6L6-6"/>
+    </g>
+    <g transform="translate(384 0)" stroke="#20232c" stroke-width="3.5" stroke-linecap="round">
+      <path d="M-6-6L6 6M-6 6L6-6"/>
+    </g><g transform="translate(448 0)" stroke="#20232c" stroke-width="3.5" stroke-linecap="round">
+      <path d="M-6-6L6 6M-6 6L6-6"/>
+    </g>
+    <circle cx="128" cy="28" r="8" fill="#ed510d"/>
+    <circle cx="384" cy="28" r="7.5" fill="#20232c"/>
+  </g>
+  <g transform="translate(990 145) rotate(-7)" stroke="#20232c" stroke-width="4" stroke-linejoin="round">
+    <ellipse cy="117" rx="182" ry="36" fill="#e8b68e" stroke="none"/>
+    <path fill="#fcf8ee" d="M-184 0H184V90A184 50 0 0 1-184 90Z"/>
+    <path fill="#f45613" d="M-184 4H184V80A184 50 0 0 1-184 80Z"/>
+    <path fill="#bd3708" stroke="none" d="M105 39Q171 25 182 7V80Q180 105 105 119Z"/>
+    <path fill="#ff8744" stroke="none" d="M-180 78V14L-113 43V116Q-177 101-180 78Z"/>
+    <g transform="translate(-170 23)" fill="#fcf8ee" stroke="#20232c" stroke-width="3">
+      <rect x="-4" y="0" width="8" height="75"/>
+      <rect x="-8" y="17" width="16" height="41" rx="5"/>
+      <path d="M-2 24v26" stroke="#cbbfa8"/>
+    </g><g transform="translate(-111 43)" fill="#fcf8ee" stroke="#20232c" stroke-width="3">
+      <rect x="-4" y="0" width="8" height="75"/>
+      <rect x="-8" y="17" width="16" height="41" rx="5"/>
+      <path d="M-2 24v26" stroke="#cbbfa8"/>
+    </g>
+    <g transform="translate(-37 54)" fill="#fcf8ee" stroke="#20232c" stroke-width="3">
+      <rect x="-4" y="0" width="8" height="75"/>
+      <rect x="-8" y="17" width="16" height="41" rx="5"/>
+      <path d="M-2 24v26" stroke="#cbbfa8"/>
+    </g><g transform="translate(45 54)" fill="#fcf8ee" stroke="#20232c" stroke-width="3">
+      <rect x="-4" y="0" width="8" height="75"/>
+      <rect x="-8" y="17" width="16" height="41" rx="5"/>
+      <path d="M-2 24v26" stroke="#cbbfa8"/>
+    </g>
+    <g transform="translate(115 43)" fill="#fcf8ee" stroke="#20232c" stroke-width="3">
+      <rect x="-4" y="0" width="8" height="75"/>
+      <rect x="-8" y="17" width="16" height="41" rx="5"/>
+      <path d="M-2 24v26" stroke="#cbbfa8"/>
+    </g><g transform="translate(171 22)" fill="#fcf8ee" stroke="#20232c" stroke-width="3">
+      <rect x="-4" y="0" width="8" height="75"/>
+      <rect x="-8" y="17" width="16" height="41" rx="5"/>
+      <path d="M-2 24v26" stroke="#cbbfa8"/>
+    </g>
+    <circle cx="4" cy="92" r="6" fill="#ffdc86"/>
+    <path fill="#fcf8ee" d="M-188 0H188V9A188 51 0 0 1-188 9Z"/>
+    <ellipse rx="188" ry="51" fill="#fcf8ee"/>
+    <ellipse cy="2" rx="175" ry="42" stroke-width="2.5" fill="#fffdf7"/>
+    <g transform="translate(-45 9) rotate(-21)" fill="#ffdc86" stroke="#20232c" stroke-width="3">
+      <path d="M0-4L257-8Q270-8 270 0T257 8L0 4Q-5 10-12 4T-12-4Q-5-10 0-4Z"/>
+      <path d="M45 0L258-3" stroke="#fff3cf" stroke-linecap="round"/>
+    </g>
+    <g transform="translate(52 19) rotate(210)" fill="#ffdc86" stroke="#20232c" stroke-width="3">
+      <path d="M0-4L257-8Q270-8 270 0T257 8L0 4Q-5 10-12 4T-12-4Q-5-10 0-4Z"/>
+      <path d="M45 0L258-3" stroke="#fff3cf" stroke-linecap="round"/>
+    </g>
+    <path fill="none" stroke-linecap="round" stroke-width="6" d="M-20-68L-32-85M1-74L4-108M24-66L38-83"/>
+  </g>
+</svg>

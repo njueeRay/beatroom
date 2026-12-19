@@ -77,7 +77,7 @@ test('mixed subdivisions require exact measured positions and reject skipped bea
     beats,number:i+1,start:beats[0],end:i+1}))};
   const spans=[{...section,indices:[0,1,3,4]}];
   const data=await alignGuide({...guide,spans},local,drumTrack());
-  const {clockFromGuide}=require('../../web/clock-review.js');
+  const {clockFromGuide}=require('../../core/clock-review.js');
   const plan=clockFromGuide(local.bars,data.alignment.sections[0]);
   assert.deepEqual(plan.rows[0].beats,[0,.5,1,1.5]);
   for (const indices of [[0,1,2,4],[1,2,3,4],[0,1,1,4],[0,1,3,5],null]) {

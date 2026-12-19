@@ -7,45 +7,10 @@ const fs = require('node:fs');
 const {score, installDemo} = require('../../scripts/demo.cjs');
 const {backupPath, saveEdits, validateEdits} = require('../../scripts/practice-edits.cjs');
 const {listRevisions, fork} = require('../../scripts/revisions.cjs');
-const {mergeRevisions, revisionSummary} = require('../../web/revisions.js');
 
 function initial() {
   return {...score(), revision: 1, reviewMarkers: [], sticking: []};
 }
-
-test('merge preserves concurrent unison, duplicate strikes, and independent text edits', () => {
-  const base = initial();
-  base.events.snare.unshift(.75);
-  const local = structuredClone(base);
-  const disk = structuredClone(base);
-  local.sticking.push({instrument:'snare', occurrence:1, time:.75, hand:'L'});
-  disk.sticking.push({instrument:'hihat', occurrence:0, time:.75, hand:'R'});
-  disk.annotations[1].text = 'take two';
-  local.annotations.shift();
-  disk.revision++;
-  const {result, conflicts} = mergeRevisions(base, local, disk);
-  assert.deepEqual(conflicts, []);
-  assert.equal(result.revision, 2);
-  assert.equal(result.sticking.length, 2);
-  assert.equal(result.annotations[0].text, 'take two');
-  assert.deepEqual(result.events.snare, base.events.snare);
-  assert.match(revisionSummary(disk, result), /手别 1 处.*文字 1 处/);
-  validateEdits(result, {bars:base.bars, durationSeconds:24});
-});
-
-test('never auto-resolve a deleted hit with new sticking or two competing calibrations', () => {
-  const base = initial(), local = initial(), disk = initial();
-  local.events.snare.shift();
-  disk.sticking.push({instrument:'snare', occurrence:0, time:.75, hand:'L'});
-  local.bars[1].beats[2] += .01;
-  disk.bars[1].beats[2] -= .01;
-  local.annotations[0].text = 'left';
-  disk.annotations[0].text = 'right';
-  const {result, conflicts} = mergeRevisions(base, local, disk);
-  assert.equal(result, null);
-  assert.equal(conflicts.length, 3);
-  assert.match(revisionSummary(local, disk), /鼓点.*手别.*拍表.*文字/);
-});
 
 function temporary(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'revision-'));

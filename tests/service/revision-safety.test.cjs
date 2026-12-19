@@ -4,9 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
-const vm = require('node:vm');
 const {Readable} = require('node:stream');
-const {mergeRevisions} = require('../../web/revisions.js');
 const {backupPath, loadEdits, saveEdits, validateEdits} = require('../../scripts/practice-edits.cjs');
 const {handleRevisions} = require('../../scripts/revisions.cjs');
 
@@ -20,57 +18,6 @@ const score = (revision = 1) => ({
   events:{kick:[], snare:[1], tom:[], hihat:[], cymbal:[]},
   annotations:[{id:'a', kind:'lyric', start:.75, end:null, text:'一起'}],
   reviewMarkers:[{id:'m', time:1, text:'复核'}], sticking:[],
-});
-
-test('different replacements of one removed strike need a choice, even across instruments or times', () => {
-  for (const replacement of [1, 1.02, null]) {
-    const base = score(), ours = score(), theirs = score(2);
-    ours.events.snare = [];
-    ours.events.kick.push(1);
-    theirs.events.snare = [];
-    if (replacement !== null) theirs.events.tom.push(replacement);
-    const before = structuredClone([base, ours, theirs]);
-    for (const [a, b] of [[ours, theirs], [theirs, ours]]) {
-      const {result, conflicts} = mergeRevisions(base, a, b);
-      assert.equal(result, null);
-      assert.ok(conflicts.length);
-    }
-    assert.deepEqual([base, ours, theirs], before);
-  }
-});
-
-test('identical replacements, independent insertions and simultaneous hits are idempotent', () => {
-  for (const when of [1.25, 1.5]) {
-    const base = score(), ours = score(), theirs = score(2);
-    ours.events.snare.push(1.25);
-    theirs.events.hihat.push(when);
-    const {result} = mergeRevisions(base, ours, theirs);
-    assert.deepEqual(result.events.snare, [1,1.25]);
-    assert.deepEqual(result.events.hihat, [when]);
-    assert.deepEqual(mergeRevisions(base, result, theirs).result, result);
-    assert.deepEqual(mergeRevisions(theirs, result, theirs).result, result);
-  }
-  const replacement = score();
-  replacement.events.snare = [];
-  replacement.events.kick = [1];
-  assert.deepEqual(mergeRevisions(score(), replacement, structuredClone(replacement)).result, replacement);
-});
-
-test('stable duplicate occurrences retain independent hands, ambiguous renumbering is blocked', () => {
-  const base = score();
-  base.events.snare.push(1);
-  const ours = structuredClone(base), theirs = structuredClone(base);
-  ours.sticking = [hand(0,'L')];
-  theirs.sticking = [hand(1,'R')];
-  const merged = mergeRevisions(base, ours, theirs).result;
-  assert.deepEqual(merged.sticking, [hand(1,'R'),hand(0,'L')]);
-  validateEdits(merged, timeline);
-  assert.deepEqual(mergeRevisions(base, merged, theirs).result, merged);
-  theirs.sticking = [hand(0,'R')];
-  assert.equal(mergeRevisions(base, ours, theirs).result, null);
-  theirs.events.snare.pop();
-  theirs.sticking = [];
-  assert.equal(mergeRevisions(base, ours, theirs).result, null);
 });
 
 function context(t) {
@@ -209,40 +156,5 @@ test('offsetting a downbeat keeps only the original exceptional meter and its ex
     const invalid = structuredClone(next);
     Object.assign(invalid.bars[0], changes);
     assert.throws(() => validateEdits(invalid, timeline), {status:400});
-  }
-});
-
-test('read-only preview skips a broken history, never offers to copy missing tracks or an invalid score', async () => {
-  const source = fs.readFileSync(require.resolve('../../web/revisions.js'), 'utf8');
-  for (const [hasTrack, hasHistory] of [[true,true],[false,true],[true,false]]) {
-    const elements = new Map();
-    function get(id) {
-      if (!elements.has(id)) elements.set(id, {
-        selectedIndex:0, options:[], get value() { return this.options[this.selectedIndex].value; },
-        add(opt) { this.options.push(opt); }, replaceChildren() { this.options = []; }, append() {},
-      });
-      return elements.get(id);
-    }
-    const calls = [];
-    const sandbox = {
-      get, draft:score(0), baseDraft:() => score(0), revision:() => 0, saving:false, calibrationPending:false,
-      crypto:{randomUUID:() => 'tab'}, songQuery:'?song=id', document:{createElement:() => ({})},
-      Option:class {constructor(text, value) { this.textContent = text; this.value = value; }},
-      project:{projectId:'id', recoveryRequired:true, tracks:{original:true, drums:hasTrack, backing:true}},
-      fetch:async (url, options) => {
-        assert.equal(options.method, undefined);
-        calls.push(url);
-        const index = url.endsWith('revisions?song=id');
-        const ok = index || (hasHistory && url.endsWith('1.json?song=id'));
-        const body = index ? {versions:[{revision:2},{revision:1}]} : ok ? score(1) : {error:'历史损坏'};
-        return {ok, json:async () => body};
-      },
-    };
-    vm.runInNewContext(source + '\ncreateRevisionTools({apply:s => {draft=s}}).init()', sandbox);
-    await new Promise(resolve => setImmediate(resolve));
-    assert.deepEqual(calls, ['','/2.json','/1.json'].map(route => '/api/revisions' + route + '?song=id'));
-    assert.equal(get('revision-restore').disabled, !(hasTrack && hasHistory));
-    assert.equal(sandbox.draft.revision, hasHistory ? 1 : 0);
-    if (!hasHistory) assert.match(get('revision-diff').textContent, /保留原目录.*备份/);
   }
 });

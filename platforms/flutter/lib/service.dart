@@ -358,13 +358,16 @@ class LocalService {
     String path,
     Data practice,
     bool split, {
+    String? notation,
     bool media = true,
     bool personal = true,
     String visibility = '',
     Future<bool> Function(int total, int recent)? confirmHistory,
   }) async {
     final id = song['projectId'], rev = song['edits']?['revision'] ?? 0;
-    final style = split ? 'split' : 'up';
+    final style = type == 'musicxml' && notation != null
+        ? notation
+        : (split ? 'split' : 'up');
     HttpClientResponse res;
     if (type == 'beatroom') {
       final plan = await json('/api/transfer/history', body: {'song': id});

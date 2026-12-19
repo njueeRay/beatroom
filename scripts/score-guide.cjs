@@ -1,6 +1,6 @@
 'use strict';
 const {readLayout}=require('./practice-waveform.cjs');
-const {guideBeats}=require('../web/clock-review.js');
+const {guideBeats}=require('../core/clock-review.js');
 const kit=['kick','snare','tom','hihat','cymbal'];
 const names=['底鼓','军鼓','通鼓','踩镲','其他镲'];
 // Shared with match_onsets in build-timeline.py. Only comparisons use

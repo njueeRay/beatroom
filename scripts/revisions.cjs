@@ -7,7 +7,7 @@ const {isDeepStrictEqual} = require('node:util');
 const {EditError, backupPath, parseStoredEdits, readEditRequest, saveEdits, validateEdits, validateAnalysis} = require('./practice-edits.cjs');
 
 const {durationOfWave} = require('./practice-import.cjs');
-const {sheetIssue} = require('../web/limits.js');
+const {sheetIssue} = require('../core/limits.js');
 const fsp = fs.promises;
 
 async function listRevisions(editFile) {

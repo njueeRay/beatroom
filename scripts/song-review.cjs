@@ -7,7 +7,7 @@ const os = require('node:os');
 const {parseArgs} = require('node:util');
 const {execFileSync} = require('node:child_process');
 const {randomUUID} = require('node:crypto');
-const {listeningChecks} = require('../web/listen-checks.js');
+const {listeningChecks} = require('../core/listen-checks.js');
 const {basis} = require('./reference.cjs');
 
 const usage = 'song-review.cjs --port 8793 (--audio FILE | --song ID) [--out FILE] [--send | --guide FILE]\n' +

@@ -36,6 +36,15 @@ class ScoreDraft {
     bars = _rows(edits['bars'] ?? project['timeline']['bars']);
     annotations = _rows(edits['annotations']);
     markers = _rows(edits['reviewMarkers']);
+    _hasDetailMap = edits.containsKey('drumDetails');
+    for (final row in edits['drumDetails'] ?? const []) {
+      details[(
+            drum: row['instrument'],
+            time: secondsOf(row),
+            occurrence: row['occurrence'],
+          )] =
+          row['midi'];
+    }
     for (final row in edits['sticking'] ?? const []) {
       final Strike anchor = (
         drum: row['instrument'],
@@ -47,6 +56,8 @@ class ScoreDraft {
   }
 
   final Map<String, List<double>> events = {};
+  late final bool _hasDetailMap;
+  final Map<Strike, int> details = {};
   final Map<Strike, String> hands = {};
   late final List<ScoreMap> bars, annotations, markers;
 
@@ -57,6 +68,16 @@ class ScoreDraft {
       ..sort((a, b) => secondsOf(a).compareTo(secondsOf(b))),
     'reviewMarkers': markers
       ..sort((a, b) => secondsOf(a).compareTo(secondsOf(b))),
+    if (_hasDetailMap || details.isNotEmpty)
+      'drumDetails': [
+        for (final pair in details.entries)
+          {
+            'instrument': pair.key.drum,
+            'time': pair.key.time,
+            'occurrence': pair.key.occurrence,
+            'midi': pair.value,
+          },
+      ],
     'sticking': [
       for (final pair in hands.entries)
         {
@@ -68,7 +89,7 @@ class ScoreDraft {
     ],
   };
 
-  // Mirror web/regroup.js. No inference or resampling: the only candidates
+  // Mirror core/regroup.js. No inference or resampling: the only candidates
   // are existing beat boundaries, including a final one-beat fragment.
   Map<int, String> regroupChoices(int index) {
     if (index < 0 || index + 1 >= bars.length) return {};
@@ -141,9 +162,17 @@ class ScoreDraft {
     if (first < 0 || index >= list.length || list[index] != hit.time) return;
     list.removeAt(index);
     hands.remove(hit);
+    details.remove(hit);
     // Equal-time strikes are indexed separately. Removing #0 shifts only
     // its siblings, never marks on adjacent notes within the same grid cell.
     for (int i = index; i < list.length && list[i] == hit.time; i++) {
+      final midi = details.remove((
+        drum: hit.drum,
+        time: hit.time,
+        occurrence: i - first + 1,
+      ));
+      if (midi != null)
+        details[(drum: hit.drum, time: hit.time, occurrence: i - first)] = midi;
       final after = hands.remove((
         drum: hit.drum,
         time: hit.time,
@@ -245,6 +274,21 @@ class Measure {
   late final List<double> pulses;
   late final List<List<Strike>> slots;
   final List<ScoreMap> cues = [];
+  final Map<Strike, int> details = {};
+  String symbol(Strike hit) => switch (details[hit]) {
+    37 => 'rim',
+    44 => 'pedal',
+    46 => 'open',
+    51 || 59 => 'ride',
+    53 => 'bell',
+    41 => 'floorLow',
+    43 => 'floorHigh',
+    45 => 'low',
+    47 => 'lowMid',
+    48 => 'highMid',
+    50 => 'high',
+    _ => hit.drum,
+  };
   double get firstBeat => beats.isEmpty ? start : beats.first;
   bool get pickup => pulses.length > beats.length;
   String get title => number == 0 ? '开头片段' : '第 $number 小节';
@@ -293,11 +337,10 @@ class ScoreSheet {
             slot = measure.slots.length - 1;
           }
         }
-        measures[index].slots[slot].add((
-          drum: entry.key,
-          time: time,
-          occurrence: occurrence,
-        ));
+        final hit = (drum: entry.key, time: time, occurrence: occurrence);
+        measures[index].slots[slot].add(hit);
+        final midi = draft.details[hit];
+        if (midi != null) measures[index].details[hit] = midi;
       }
     }
     final items = [...draft.annotations, ...draft.markers]
@@ -325,16 +368,61 @@ class ScoreSheet {
   }
 }
 
-/// Beat-local voice rules shared with web/voices.js and MusicXML export.
+/// Beat-local voice rules shared with core/voices.js and MusicXML export.
 typedef VoiceNote = ({int slot, int length, Set<String> drums});
-List<VoiceNote> beatNotes(Measure measure, int beat, bool? metal) {
+const notationLabels = {
+  'textbook': '教材式',
+  'split': '鼓镲分层',
+  'limbs': '手脚分层',
+  'up': '统一朝上',
+};
+
+bool upperVoice(String drum, String notation) => switch (notation) {
+  'limbs' => drum != 'kick' && drum != 'pedal',
+  'textbook' => false,
+  'up' => true,
+  _ => isMetal(drum) || const {'open', 'ride', 'bell'}.contains(drum),
+};
+
+List<VoiceNote> beatNotes(
+  Measure measure,
+  int beat,
+  bool? metal, {
+  String notation = 'split',
+}) {
   final cells = [
     for (final cell in measure.slots.skip(beat * 4).take(4))
       {
         for (final hit in cell)
-          if (metal == null || isMetal(hit.drum) == metal) hit.drum,
+          if (metal == null ||
+              upperVoice(measure.symbol(hit), notation) == metal)
+            measure.symbol(hit),
       },
   ];
+  return planBeat(cells, beat * 4);
+}
+
+// Preserve the attack grid while compacting empty subdivisions. Tuplet
+// groups keep their original units, including rests under the bracket.
+List<VoiceNote> planBeat(List<Set<String>> cells, int start) {
+  final count = cells.length;
+  if (count == 2 && cells.last.isEmpty) {
+    return [(slot: start, length: 4, drums: cells.first)];
+  }
+  if (count != 4) {
+    return [
+      for (int i = 0; i < count; i++)
+        (
+          slot: start + i,
+          length: count == 1
+              ? 4
+              : count <= 3
+              ? 2
+              : 1,
+          drums: cells[i],
+        ),
+    ];
+  }
   final result = <VoiceNote>[];
   for (int n = 0; n < 4;) {
     int next = n + 1;
@@ -342,7 +430,7 @@ List<VoiceNote> beatNotes(Measure measure, int beat, bool? metal) {
       next++;
     }
     final length = next - n == 4 ? 4 : (next - n >= 2 && n.isEven ? 2 : 1);
-    result.add((slot: beat * 4 + n, length: length, drums: cells[n]));
+    result.add((slot: start + n, length: length, drums: cells[n]));
     n += length;
   }
   return result;

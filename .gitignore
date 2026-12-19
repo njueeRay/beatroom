@@ -68,7 +68,8 @@ progress-*.json
 /.vscode/
 /platforms/flutter/.dart_tool/
 /platforms/flutter/build/
-/platforms/flutter/assets/
+/platforms/flutter/assets/*
+!/platforms/flutter/assets/snare.png
 /platforms/flutter/.flutter-plugins*
 /platforms/flutter/windows/flutter/ephemeral/
 .DS_Store

@@ -1,55 +1,87 @@
 # Beatroom
 
-Beatroom 是一间开源的本地架子鼓练习室。跟着动态鼓谱听原鼓，把卡住的两拍放慢循环，再切到去鼓伴奏，自己接回整首歌。
+**简体中文** · [English](README.en.md)　｜　[下载 Windows x64 · v0.10.0](https://github.com/njueeRay/beatroom/releases/tag/v0.10.0) · [试听《夜航》](docs/media/night-ride.mp3) · [Apache-2.0](LICENSE)
 
-[下载 Windows 桌面版 v0.10.0](https://github.com/njueeRay/beatroom/releases/tag/v0.10.0) · [旧版 Web v0.8.0](https://github.com/njueeRay/beatroom/releases/tag/v0.8.0) · [English](docs/english.md) · [Apache-2.0](LICENSE) · [参与项目](CONTRIBUTING.md)
+![Beatroom 本地架子鼓练习室。踩镲每拍两下，底鼓在一、三拍，军鼓在二、四拍。橙色游标停在第二拍。](docs/media/beatroom-stage.svg)
 
-![Beatroom · 听清卡住的两拍，接回整首歌。《夜航》第 4 小节末拍到第 5 小节首拍的鼓谱与左右手提示](docs/media/social.png)
+**听清卡住的两拍，再接回整首歌。** Beatroom 是开源的本地架子鼓练习室。跟着动态鼓谱听原鼓，放慢循环难点，最后切到去鼓伴奏，自己打完整段。
 
-## 第一次打开
+## 第一首歌，从两拍开始
 
-下载 Windows x64 ZIP 与 `SHA256SUMS.txt`，[核对 SHA-256](docs/download.md)，完整解压到可写的新目录。双击 **`App/Beatroom.exe`**，在曲库打开示范曲《夜航》，按空格播放。桌面程序未签名，无需打开浏览器。示范曲和 71 条基本功均可离线练习，分析自己的 WAV 或 MP3 需要[另装引擎和模型](docs/analysis.md)。
+下载 Windows x64 ZIP 和 `SHA256SUMS.txt`，[核对校验值](docs/download.md)后完整解压到可写的新目录。双击 **`App/Beatroom.exe`**，打开示范曲《夜航》。桌面程序未签名，界面为中文。示范曲和 71 条基本功都能离线练习。
 
-**升级**　先保存草稿，退出旧版并保留原目录。Flutter 便携版请将整份 `Library` 复制到新目录，与 `App` 并列。Web 用户请先[备份整曲并携带进度](docs/transfer.md)，再在桌面版恢复。浏览器进度不会自动迁移。
+1. **圈出换段。** 打开「练习 → 选段循环」，从第 4 小节第 4 拍到第 5 小节第 1 拍，点「设为循环」。结束拍也会播放。
+2. **听清动作。** 选 75% 和「只听鼓」，按空格播放。数「四、和、一、和」，前两下打军鼓，「一」时底鼓与吊镲同时落下，最后一下补踩镲。
+3. **自己接上。** 切到「去鼓伴奏」。如果换段总慢半拍，在「练习 → 分层拆练」里先试「只练底鼓」，稳了再加双手。
 
-[试听《夜航》 · 24 秒](docs/media/night-ride.mp3) · [升级与回退](docs/download.md) · 源码构建见仓库内 `platforms/flutter/README.md`
+![《夜航》跨小节循环。75% 速度下，橙色标出第 4 小节的末拍](docs/media/flutter-practice.png)
 
-## 听清《夜航》第四小节的两下军鼓
+## 练自己的歌
 
-1. 打开「练习」→「选段循环」，起点填 **第 4 小节第 4 拍**，终点填 **第 5 小节第 1 拍**，点「设为循环」。末拍也会完整播放。
-2. 在底部把速度调到 **75%**，选「只听鼓」，按播放。数「四、和、一、和」，头两下打军鼓，「一」时底鼓与吊镲同时落下，最后一下补踩镲。
-3. 切到「去鼓伴奏」自己接上。手脚配合有困难时，打开「练习」→「分层拆练」，从「只练底鼓」开始。
+```mermaid
+flowchart LR
+  A["导入 WAV / MP3"] --> B["本机分轨与识别"]
+  B --> C["听原鼓 · 看鼓谱"]
+  C --> D["选段慢练"]
+  D --> E["去鼓伴奏合练"]
+  E -->|再练难点| D
+  C -->|听到出入| F["校谱并保存"]
+  F --> C
+  F --> G["PDF · MIDI · MusicXML"]
+```
 
-![Flutter 开发版练习界面。示范曲《夜航》以 60 BPM 循环，橙色标出第 4 小节的末拍](docs/media/flutter-practice.png)
+| 练习目标 | 操作 |
+| --- | --- |
+| 找到副歌 | 导入 LRC，在「练习 → 定位 → 歌词与提示」跳转，存为书签 |
+| 拆开手脚 | 切换节奏格和五线谱，对照左右手标记，按拍循环 |
+| 修正鼓点 | 在「校谱」对听原鼓与谱面。按 Ctrl+E 编辑，按 Ctrl+S 保存 |
+| 带走练习成果 | 「校谱 → 导出与备份」可打印 PDF、导出 MIDI 或 MusicXML，也可备份整曲和进度 |
 
-## 在节奏格和五线谱之间切换
+分析自己的录音需要[另装引擎和模型](docs/analysis.md)。每首上限 300 MiB，本机 CPU 一次处理一首。只导入有权使用的音频。弱音、鼓件和拍号都可能识别出错，建议先[复听可疑片段](docs/benchmark.md)。《夜航》由同一份编排生成音频和谱面，不能用它评估真实转录准确率。练习轮数记录播放过程，应用不会监听或给演奏打分。
 
-在「基本功」按练习目标或类别找动作。可以搜「手脚不协调」或「加花 通鼓」，也可以按 PAS 编号查找。
+## 基本功，练到能读懂谱
 
-![Flutter 基本功。第一、三拍各踩两下底鼓，第二拍同时敲踩镲和军鼓](docs/media/flutter-drills.png)
+试试「基本功 → 常用节奏 → 基础节奏型 03」。右手均匀敲八下，右脚在「一、和」与「三、和」连踩，左手只打第二、四拍。先看节奏格，再切到五线谱，练习位置会保留。点进练习区后，左右方向键逐格移动，空格播放或暂停。
 
-在「基本功」的「常用节奏」中选「基础节奏型 03」。右手均匀敲八下踩镲，右脚在「一、和」与「三、和」连踩，左手只打第二、四拍。先看节奏格，再切到五线谱，练习位置会保留。练习区获得焦点时，按左右方向键逐格移动，按空格播放或暂停。
+![基础节奏型 03 的手脚配合与节奏格](docs/media/flutter-drills.png)
 
-## 换成自己的歌
+也可以搜「手脚不协调」「加花 通鼓」或 PAS 编号，找到下一条练习。
 
-1. 在曲库检查分析环境，导入有权使用的 WAV 或 MP3。分析完成后，对照原曲、鼓轨和去鼓伴奏跟练。
-2. 选「练习」→「定位」→「歌词与提示」找回副歌。选好难点后保存书签，方便下次复练。
-3. 在「校谱」里对听原鼓和谱面。需要修改时按 Ctrl+E，改好后按 Ctrl+S。打开「校谱」→「导出与备份」，选 PDF、MIDI、MusicXML 或整曲包。
+## 与 MuseScore Studio 一起校谱
 
-分析上限为每首 300 MiB，本机 CPU 一次处理一首。机器可能漏掉弱音、认错鼓件或拆错小节。可在「校谱」里查看[建议复听与实测误差](docs/benchmark.md)。《夜航》的声音和谱由同一份编排生成，不能用它衡量真实录音转录准确率。练习轮数只反映播放过程，软件没有监听或给你的演奏打分。
+**正式版 v0.10.0** 支持导出 MusicXML。用 MuseScore Studio 打开文件，就可以调整鼓谱、排版和打印。保留一份可继续编辑的 MSCZ 工程。
 
-## 使用旧 Web 版
+**开发中 · 尚未包含在 v0.10.0**　将修改另存为 MusicXML 或 MXL。在 Beatroom 打开同一首歌，选择「校谱 → 导入乐谱并对齐」，选鼓轨，自动匹配或指定起始小节。展开差异，只勾选要接受的小节，放入草稿后复听再保存。也可导入通道 10 的 MIDI 鼓轨。
 
-[Windows v0.8.0](https://github.com/njueeRay/beatroom/releases/tag/v0.8.0) 请双击 `Beatroom.cmd`，保留终端，在 Chrome 或 Edge 打开 `http://127.0.0.1:8793/`。从源码运行 Web 版需 Node.js 22，在仓库根目录执行 `node scripts/practice-server.cjs`，打开 `http://127.0.0.1:8791/`。两个端口分别保存浏览器进度。
+可从「校谱 → 谱面版本」为原谱或草稿命名，恢复后先复听再保存。命名版本仅保存在本机，整曲备份不包含这些快照。开发版也支持部分 Guitar Pro 7/8 的 .gp 鼓轨，遇到反复或复杂记号请先展开并转成 MusicXML。
 
-以下图解对应 Web 界面，桌面版菜单有所不同。Android 和 macOS 暂无公开安装包。
+重复段落可能有相同的鼓点，请对照歌词确认起点。交换以击打和拍位为主，外部编辑器的分页和排版可能改变。
 
-[两拍跟练](docs/practice.md) · [背谱练习](docs/memory.md) · [校谱与恢复](docs/review.md) · [参考谱复核](docs/cross-check.md) · [打印排版](docs/printing.md)
+## 桌面架构
 
-## 参与和排障
+Flutter 是唯一客户端。窗口启动本机服务，关闭时一并退出。旧版网页源码保留在 [v0.10.0](https://github.com/njueeRay/beatroom/releases/tag/v0.10.0) 历史版本。
 
-遇到问题，先看[常见问题](SUPPORT.md)。如果能用《夜航》复现，请告诉我们**哪一小节、哪一拍、哪条音轨、什么速度**。详情见[贡献说明](CONTRIBUTING.md)和[行为准则](CODE_OF_CONDUCT.md)。
+```mermaid
+flowchart TB
+  UI["Flutter · 曲库、练习、校谱"] <--> Host["Win32 · 窗口、文件、音频"]
+  UI <-->|本机回环 API| Service["Node.js · 随应用启动与退出"]
+  Service <--> Data["本地曲库 · 音轨、拍表、修订"]
+  Service --> Engine["可选分析引擎 · 分轨与转录"]
+  Engine --> Data
+  UI --> Paper["A4 打印"]
+  Service --> Score["MIDI / MusicXML"]
+```
 
-服务仅供本机使用。请勿公开个人录音、歌词、备份或原始日志。潜在安全问题请[私下报告](SECURITY.md)。
+[程序结构](docs/architecture.md) · [运行与数据边界](docs/runtime.md) · [Flutter 源码构建](platforms/flutter/README.md) · [更新记录](CHANGELOG.md)
 
-[数据和运行边界](docs/runtime.md) · [代码结构](docs/architecture.md) · [更新记录](CHANGELOG.md) · [标志和演示素材](docs/media.md) · [依赖与来源](docs/attribution.md)
+## 升级与迁移
+
+升级前保存草稿、退出旧版，保留原目录。将整个 Library 复制到新目录，与 App 并列。Web 用户请先[备份整曲并携带进度](docs/transfer.md)，浏览器进度不会自动迁移。详见[升级与回退](docs/download.md)。目前没有公开的 Android 或 macOS 安装包。
+
+练习指南 · [两拍跟练](docs/practice.md) · [背谱](docs/memory.md) · [校谱与恢复](docs/review.md) · [参考谱](docs/cross-check.md) · [打印](docs/printing.md)
+
+## 一起改进 Beatroom
+
+如果能用《夜航》复现问题，请告诉我们小节、拍位、音轨和速度。功能变更通过 Pull Request 合入 main。请勿公开个人录音、歌词、备份或原始日志。安全问题请[私下报告](SECURITY.md)。
+
+[常见问题](SUPPORT.md) · [贡献说明](CONTRIBUTING.md) · [行为准则](CODE_OF_CONDUCT.md) · [品牌与演示素材](docs/media.md) · [依赖与来源](docs/attribution.md)

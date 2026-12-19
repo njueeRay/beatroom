@@ -10,13 +10,21 @@ class ScorePrinter {
   final ScoreSheet sheet;
 
   /// Coordinates start at (0,0). The caller adds bar numbers and cue text.
-  void paint(Canvas canvas, Size size, int index, double scale, bool split) {
+  void paint(
+    Canvas canvas,
+    Size size,
+    int index,
+    double scale,
+    bool split, {
+    String? notation,
+  }) {
     final staff = StaffPainter(
       sheet.measures[index],
       sheet.draft.hands,
       _ratio(scale),
       true,
       split,
+      notation: notation,
     );
     staff.paint(canvas, size);
   }
@@ -46,6 +54,7 @@ class ScoreView extends StatefulWidget {
     required this.scale,
     required this.playing,
     required this.split,
+    this.notation,
     required this.loopStart,
     required this.loopEnd,
     required this.follow,
@@ -67,6 +76,7 @@ class ScoreView extends StatefulWidget {
   final ValueChanged<double> onSeek;
   final ValueChanged<int>? onEdit;
   final int columns;
+  final String? notation;
   final bool playing, split, follow;
   final int? loopStart, loopEnd;
 
@@ -230,6 +240,7 @@ class _ScoreViewState extends State<ScoreView> {
                           signature: beginning,
                           scale: scale,
                           split: widget.split,
+                          notation: widget.notation,
                           inLoop: inLoop,
                         );
                       },
@@ -272,6 +283,7 @@ class _PrintedMeasure extends StatelessWidget {
     required this.signature,
     required this.scale,
     required this.split,
+    this.notation,
     required this.inLoop,
   });
 
@@ -281,6 +293,7 @@ class _PrintedMeasure extends StatelessWidget {
   final ValueChanged<double> onSeek;
   final ValueChanged<int>? onEdit;
   final double scale;
+  final String? notation;
   final bool signature, split, inLoop, grid, masked;
   final Set<String> hidden;
   final String? section;
@@ -498,6 +511,7 @@ class _PrintedMeasure extends StatelessWidget {
                                       ratio,
                                       signature,
                                       split,
+                                      notation: notation,
                                       compactMargins: tight,
                                     ),
                                   ),

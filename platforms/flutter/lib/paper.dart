@@ -20,13 +20,15 @@ Future<void> exportPdf(
   String path,
   int columns,
   double scale,
-  bool split,
-) async {
+  bool split, {
+  String? notation,
+}) async {
   final book = _Book(
     song,
     columns == 0 ? 3 : columns.clamp(1, 4).toInt(),
     scale.isFinite ? scale.clamp(.75, 1.5).toDouble() : 1.0,
     split,
+    notation,
   );
   if (book.pages.isEmpty) throw const RoomError('当前曲目没有可打印的小节。');
   await publishFile(path, _encode(book));
@@ -100,7 +102,7 @@ class _Page {
 }
 
 class _Book {
-  _Book(ScoreMap song, this.columns, this.scale, this.split)
+  _Book(ScoreMap song, this.columns, this.scale, this.split, this.notation)
     : printer = ScorePrinter(song),
       title = (song['title'] ?? '鼓谱').toString(),
       revision = song['edits']?['revision'] ?? 0,
@@ -119,6 +121,7 @@ class _Book {
   final double scale;
   final double? tempo;
   final bool split;
+  final String? notation;
   final pages = <_Page>[];
   final notes = <(String, String)>[];
   List<Measure> get measures => printer.sheet.measures;
@@ -202,7 +205,14 @@ class _Book {
         );
         canvas.save();
         canvas.translate(x, y + 28);
-        printer.paint(canvas, Size(width, staff), index + j, ratio, split);
+        printer.paint(
+          canvas,
+          Size(width, staff),
+          index + j,
+          ratio,
+          split,
+          notation: notation,
+        );
         canvas.restore();
         if (captions[j].isNotEmpty) {
           _text(canvas, captions[j], x, y + 28 + staff, width, lines: null);
@@ -248,7 +258,7 @@ class _Book {
         : '原速未标注';
     _text(
       canvas,
-      '$source    /    ${split ? "镲上鼓下" : "符杆朝上"}    /    修订 $revision',
+      '$source    /    ${notationLabels[notation] ?? (split ? "镲上鼓下" : "符杆朝上")}    /    修订 $revision',
       _left,
       123,
       _usable - 260,
@@ -410,8 +420,14 @@ Stream<List<int>> _encode(_Book book) async* {
 }
 
 class PageProof extends CustomPainter {
-  PageProof(ScoreMap song, int columns, double scale, bool split, int page)
-    : book = _Book(song, columns, scale.clamp(.75, 1.5), split) {
+  PageProof(
+    ScoreMap song,
+    int columns,
+    double scale,
+    bool split,
+    int page, {
+    String? notation,
+  }) : book = _Book(song, columns, scale.clamp(.75, 1.5), split, notation) {
     index = page.clamp(0, book.pages.length - 1);
   }
   final _Book book;

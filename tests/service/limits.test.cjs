@@ -26,7 +26,7 @@ test('a new save must be portable, while a larger old revision stays readable', 
   assert.equal(saveEdits(file,{...score(1),revision:1},timeline).revision,2);
 });
 test('request byte count includes the project and UTF-8, with a separate BRP1 envelope', () => {
-  const limits = require('../../web/limits.js');
+  const limits = require('../../core/limits.js');
   const payload = {...score(1),projectId:'0'.repeat(64),text:'音乐'};
   payload.text += 'x'.repeat(1048576 - Buffer.byteLength(JSON.stringify(payload)));
   assert.equal(limits.writeIssue(payload),'');
@@ -37,7 +37,7 @@ test('request byte count includes the project and UTF-8, with a separate BRP1 en
   assert.ok(limits.fileIssue(limits.maxFileBytes+1));
 });
 test('five thousand bars fit the sheet, one extra fails before writing', () => {
-  const limits = require('../../web/limits.js');
+  const limits = require('../../core/limits.js');
   const data = score(1);
   data.bars = Array(5000).fill(data.bars[0]);
   assert.equal(limits.writeIssue(data),'');

@@ -13,8 +13,7 @@ body:
       label: 启动方式
       options:
         - Windows x64 桌面版（Beatroom.exe）
-        - Windows x64 Web 版（Beatroom.cmd）
-        - 源码（Flutter 或 Web）
+        - 源码（Flutter）
         - 其他或不确定
     validations:
       required: true
@@ -22,7 +21,7 @@ body:
     id: environment
     attributes:
       label: 运行环境
-      description: 系统及应用版本。桌面版请补充窗口尺寸和缩放比例，Web 版请附浏览器版本。源码请补充提交号。
+      description: 系统及应用版本。桌面版请补充窗口尺寸和缩放比例。源码请补充提交号。
       placeholder: Windows 11，Beatroom v0.10.0，1440 × 900，125%
     validations:
       required: true

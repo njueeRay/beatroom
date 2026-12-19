@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const {normaliseBars, locate, assignEvents, draft} = require('../../web/score-time.js');
+const {normaliseBars, locate, assignEvents, draft} = require('../../core/score-time.js');
 
 test('pickup, half-open boundary, unison and duplicate references are independent', () => {
   const bars = normaliseBars({bars:[

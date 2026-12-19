@@ -1,4 +1,4 @@
-"""Compile development icons from web/mark.svg into a new output directory.
+"""Compile development icons from platforms/brand/mark.svg into a new output directory.
 
 Run from a source checkout with Python 3.10+, Pillow, Playwright and Chrome.
 No tools or compiled icons are added to the portable app.
@@ -11,7 +11,7 @@ import json
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
-SOURCE = Path(__file__).resolve().parents[2] / 'web/mark.svg'
+SOURCE = Path(__file__).resolve().parents[2] / 'platforms/brand/mark.svg'
 ANDROID = 'http://schemas.android.com/apk/res/android'
 DENSITIES = {'mdpi': 48, 'hdpi': 72, 'xhdpi': 96, 'xxhdpi': 144, 'xxxhdpi': 192}
 WINDOWS = (16, 20, 24, 32, 40, 48, 64, 96, 128, 256)
@@ -134,7 +134,7 @@ def compile_icons(folder):
     proof.save(folder / 'proof.png')
     hashes = {p.relative_to(folder).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
               for p in sorted(folder.rglob('*')) if p.is_file()}
-    manifest = {'source': 'web/mark.svg', 'sha256': hashlib.sha256(raw).hexdigest(), 'files': hashes}
+    manifest = {'source': 'platforms/brand/mark.svg', 'sha256': hashlib.sha256(raw).hexdigest(), 'files': hashes}
     (folder / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n', encoding='utf-8', newline='\n')
     print(f'Built and checked {len(hashes)} files in {folder}.')
 

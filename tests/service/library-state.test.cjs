@@ -8,7 +8,6 @@ const {Readable} = require('node:stream');
 const {randomUUID} = require('node:crypto');
 const {createCatalog} = require('../../scripts/catalog.cjs');
 const {createImporter, publishAnalysis, analysisArgs} = require('../../scripts/practice-import.cjs');
-const {browserPaths, findBrowser} = require('../../scripts/diagnostics.cjs');
 
 const id = i => i.toString(16).padStart(64,'0');
 async function fixture(t) {
@@ -81,10 +80,8 @@ test('one publication check for both import paths rejects broken files and cance
   assert.ok((await fs.stat(stage)).isDirectory());
 });
 
-test('application assets and writable data live separately, browser discovery skips directories',async t=>{
+test('application assets and writable data live separately',async t=>{
   const root = await fixture(t);
-  assert.ok(Array.isArray(browserPaths));
-  assert.equal(findBrowser([root]),null);
   const args = analysisArgs(root,'test.wav','out',false);
   assert.equal(args[args.indexOf('-File')+1],path.resolve(__dirname,'../../scripts/analyze-song.ps1'));
   assert.equal(args[args.indexOf('-DataRoot')+1],root);

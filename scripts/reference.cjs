@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const {createHash, randomUUID} = require('node:crypto');
 const {EditError, readEditRequest, loadEdits} = require('./practice-edits.cjs');
-const {options} = require('../web/regroup.js');
+const {options} = require('../core/regroup.js');
 const drums = ['kick','snare','tom','hihat','cymbal'];
 const hash = data => createHash('sha256').update(JSON.stringify(data)).digest('hex');
 function basis(projectId, score) {

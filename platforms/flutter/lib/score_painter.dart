@@ -42,11 +42,13 @@ class StaffPainter extends CustomPainter {
     this.scale,
     this.signature,
     this.split, {
+    this.notation,
     this.compactMargins = false,
   });
   final Measure measure;
   final Map<Strike, String> hands;
   final double scale;
+  final String? notation;
   final bool signature, split, compactMargins;
 
   @override
@@ -56,6 +58,7 @@ class StaffPainter extends CustomPainter {
       old.scale != scale ||
       old.signature != signature ||
       old.split != split ||
+      old.notation != notation ||
       old.hands != hands;
 
   @override
@@ -72,7 +75,11 @@ class StaffPainter extends CustomPainter {
     canvas.save();
     canvas.translate(0, (size.height - StaffGeometry.height * ratio) / 2);
     canvas.scale(ratio);
-    _Engraver(canvas, geometry, hands).draw(split);
+    _Engraver(
+      canvas,
+      geometry,
+      hands,
+    ).draw(notation ?? (split ? 'split' : 'up'));
     canvas.restore();
   }
 }
@@ -82,12 +89,12 @@ class _Engraver extends StaffInk {
   final StaffGeometry g;
   final Map<Strike, String> hands;
 
-  void draw(bool split) {
+  void draw(String notation) {
     final bar = g.measure;
     staff(g.width, g.signature, bar.meter);
     final active = <bool>{
       for (final s in bar.slots)
-        for (final hit in s) isMetal(hit.drum),
+        for (final hit in s) upperVoice(bar.symbol(hit), notation),
     };
     if (active.isEmpty) {
       canvas.drawRect(
@@ -97,10 +104,10 @@ class _Engraver extends StaffInk {
       return;
     }
     for (int i = 0; i < bar.pulses.length; i++) {
-      if (split) {
+      if (notation != "up" && notation != "textbook") {
         for (final metal in active) {
           voice(
-            beatNotes(bar, i, metal),
+            beatNotes(bar, i, metal, notation: notation),
             !metal,
             active.length == 1
                 ? 67
@@ -110,7 +117,7 @@ class _Engraver extends StaffInk {
           );
         }
       } else {
-        voice(beatNotes(bar, i, null), false, 67);
+        voice(beatNotes(bar, i, null), notation == "textbook", 67);
       }
     }
     if (hands.isEmpty) return;
@@ -155,6 +162,15 @@ class StaffInk {
     'kick': 80.5,
     'rim': 62.5,
     'pedal': 89.5,
+    'open': 44.5,
+    'ride': 49.0,
+    'bell': 49.0,
+    'floorLow': 76.0,
+    'floorHigh': 71.5,
+    'low': 67.0,
+    'lowMid': 58.0,
+    'highMid': 53.5,
+    'high': 49.0,
   };
   void line(double x1, double y1, double x2, double y2, double thickness) {
     canvas.drawLine(
@@ -282,7 +298,19 @@ class StaffInk {
 
   void _head(double x, String id) {
     final cy = y[id]!;
-    if (isMetal(id) || id == 'rim' || id == 'pedal') {
+    if (id == 'bell') {
+      line(x - 4, cy + 3, x + 4, cy + 3, 1.4);
+      line(x - 4, cy + 3, x, cy - 4, 1.4);
+      line(x + 4, cy + 3, x, cy - 4, 1.4);
+      return;
+    }
+    if (id == 'open')
+      canvas.drawCircle(Offset(x, cy - 9), 2.8, pen..strokeWidth = 1.2);
+    if (isMetal(id) ||
+        id == 'rim' ||
+        id == 'pedal' ||
+        id == 'ride' ||
+        id == 'open') {
       if (id == 'cymbal') line(x - 7, 40, x + 7, 40, 1);
       line(x - 3.8, cy - 3.8, x + 3.8, cy + 3.8, 1.65);
       line(x - 3.8, cy + 3.8, x + 3.8, cy - 3.8, 1.65);

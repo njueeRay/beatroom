@@ -1,7 +1,7 @@
 'use strict';
 
 const fs = require('node:fs/promises');
-const {createReadStream, statSync, accessSync, constants} = require('node:fs');
+const {createReadStream} = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const crypto = require('node:crypto');
@@ -10,27 +10,6 @@ const {promisify} = require('node:util');
 
 const execute = promisify(execFile);
 const MiB = 1024 * 1024;
-const browserPaths = Object.freeze([
-  process.env.DRUM_PRACTICE_CHROME,
-  ...(process.platform === 'win32' ? [
-    path.join(process.env.ProgramFiles || 'C:/Program Files', 'Google/Chrome/Application/chrome.exe'),
-    path.join(process.env['ProgramFiles(x86)'] || 'C:/Program Files (x86)', 'Microsoft/Edge/Application/msedge.exe'),
-    process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'Google/Chrome/Application/chrome.exe'),
-  ] : process.platform === 'darwin' ? [
-    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-    '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
-  ] : []),
-].filter(Boolean));
-
-function findBrowser(files = browserPaths) {
-  return files.find(file => {
-    try {
-      accessSync(file, constants.X_OK);
-      const stat = statSync(file);
-      return stat.isFile() && stat.size > 0;
-    } catch { return false; }
-  }) ?? null;
-}
 
 function paths(root) {
   const runtime = path.resolve(process.env.BEATROOM_RUNTIME || path.join(root, '.local', 'runtime'));
@@ -101,7 +80,6 @@ async function diagnose(root) {
     'uvicorn', 'pretty_midi', 'music21', 'numpy', 'librosa', 'soundfile', 'mido'];
   const pythonCode = 'import sys, importlib.util as u;print(sys.version.split()[0]+"|"+",".join(' +
     'x for x in ' + JSON.stringify(deps) + ' if u.find_spec(x) is None))';
-  const pdf = Boolean(findBrowser());
   const [python, pwsh, ffprobe, ffmpeg, engine, free] = await Promise.all([
     available(p.python, ['-I', '-B', '-c', pythonCode]), available('pwsh.exe', ['-NoProfile', '-Version']),
     available('ffprobe', ['-version']), available('ffmpeg', ['-version']),
@@ -138,12 +116,10 @@ async function diagnose(root) {
   add('writable', '写入权限', free !== null, free === null ? '请检查曲库和临时目录的写入权限。' : '曲库和临时目录均可写');
   add('disk', '可用空间', free >= 512 * MiB, free === null ? '无法读取剩余空间。' :
     Math.floor(free / MiB) + ' MiB 可用，至少需 512 MiB，长音频需要更多空间。');
-  add('pdf', 'PDF 导出', pdf, pdf ? '已找到本机浏览器' :
-    '未找到 Chrome 或 Edge，可使用浏览器的打印功能。', false);
-  return {ready: checks.every(c => c.ok || !c.required), checks, freeBytes: free, pdf};
+  return {ready: checks.every(c => c.ok || !c.required), checks, freeBytes: free};
 }
 
-module.exports = {diagnose, paths, storage, browserPaths, findBrowser};
+module.exports = {diagnose, paths, storage};
 if (require.main === module) {
   const home = process.argv[2] === '--home' ? process.argv[3] : path.resolve(__dirname, '..');
   if (!home || !path.isAbsolute(home)) throw new Error('请提供曲库根目录的绝对路径。');
