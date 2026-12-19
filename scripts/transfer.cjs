@@ -57,6 +57,10 @@ function phraseState(data, validRange) {
   };
 }
 
+const storedSpeed = value => typeof value === 'string' &&
+  String(Number(value)) === value && validSpeed(Number(value));
+const storedTrack = value => ['original','drums','backing'].includes(value);
+
 function browserState(practice, stems, duration) {
   check(stems == null || ['up', 'split'].includes(stems), '符干偏好无效。');
   if (practice == null) return {stems: stems ?? null, practice: null};
@@ -64,8 +68,7 @@ function browserState(practice, stems, duration) {
   const validStart = n => Number.isFinite(n) && n >= 0 && n < duration;
   const validRange = r => validStart(r?.start) && Number.isFinite(r.end) && r.start < r.end && r.end <= duration;
   check((validStart(time) || time === duration) &&
-    typeof speed === 'string' && String(Number(speed)) === speed && validSpeed(Number(speed)) &&
-    ['original','drums','backing'].includes(track) && validRange(range) &&
+    storedSpeed(speed) && storedTrack(track) && validRange(range) &&
     Array.isArray(bookmarks) && bookmarks.length <= 100, '进度或循环区间与这首歌不匹配。');
   if (practice.memory !== undefined) check(validMemory(practice.memory, duration), '背谱练习记录与这首歌不匹配。');
   const phrases = practice.phrases === undefined ? undefined : phraseState(practice.phrases,validRange);
@@ -85,7 +88,11 @@ function browserState(practice, stems, duration) {
     bookmarks: bookmarks.map(item => {
       check(validStart(item?.start) && (item.end === null || validRange(item)) &&
         titleOK(item.name) && item.name.length <= 60, '书签名称或位置无效。');
-      return {start: item.start, end: item.end, name: item.name, ...cuts(item)};
+      check(item.speed === undefined || storedSpeed(item.speed), '书签速度无效。');
+      check(item.track === undefined || storedTrack(item.track), '书签音轨无效。');
+      return {start: item.start, end: item.end, name: item.name, ...cuts(item),
+        ...(item.speed === undefined ? {} : {speed: item.speed}),
+        ...(item.track === undefined ? {} : {track: item.track})};
     }),
   }};
 }

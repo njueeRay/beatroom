@@ -6,6 +6,45 @@ import 'style.dart';
 import 'score_model.dart';
 import 'score.dart';
 import 'room.dart';
+import 'service.dart' show RoomError;
+
+/// One beat of context at each end, including across meter changes.
+/// Reject the original selection before padding so invalid inputs stay visible.
+({int first, int from, int last, int to}) withBeatContext(
+  List bars,
+  int first,
+  int from,
+  int last,
+  int to,
+) {
+  int count(int i) => (bars[i]['beats'] as List).length;
+  if (from < 1 || from > count(first) || to < 1 || to > count(last)) {
+    throw RoomError('起始拍应为 1–${count(first)}，结束拍应为 1–${count(last)}');
+  }
+  if (first == last && from > to) {
+    throw const RoomError('结束拍不能早于起始拍');
+  }
+  if (from > 1) {
+    from--;
+  } else if (first > 0) {
+    first--;
+    from = count(first);
+  }
+  if (to < count(last)) {
+    to++;
+  } else if (last + 1 < bars.length) {
+    last++;
+    to = 1;
+  }
+  return (first: first, from: from, last: last, to: to);
+}
+
+String beatWords(int n) {
+  const words = '零一二三四五六七八九';
+  if (n < 1 || n >= 100) return '$n';
+  if (n < 10) return words[n];
+  return '${n < 20 ? '' : words[n ~/ 10]}十${n % 10 == 0 ? '' : words[n % 10]}';
+}
 
 class Practice extends StatefulWidget {
   const Practice({
@@ -81,6 +120,7 @@ class _PracticeState extends State<Practice> {
     var lastBeat = precise ? '${beatAt(r.end - .0001)}' : '';
     String? issue;
     bool early = r.earlyAttack;
+    var contextBeat = false;
     await showDialog<void>(
       context: context,
       builder: (c) => StatefulBuilder(
@@ -146,7 +186,16 @@ class _PracticeState extends State<Practice> {
                   ],
                 ),
                 const SizedBox(height: 8),
-                if (firstBeat.isNotEmpty || lastBeat.isNotEmpty)
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  title: const Text('前后各带一拍'),
+                  value: contextBeat,
+                  onChanged: (v) => update(() => contextBeat = v == true),
+                ),
+                if (contextBeat)
+                  const Text('按实际拍点扩展循环，到曲首或曲尾为止。')
+                else if (firstBeat.isNotEmpty || lastBeat.isNotEmpty)
                   const Text('包含结束拍，按谱面拍点播放。')
                 else
                   CheckboxListTile(
@@ -179,15 +228,24 @@ class _PracticeState extends State<Practice> {
                   update(() => issue = '请输入有效的起止小节');
                   return;
                 }
-                if (firstBeat.isNotEmpty || lastBeat.isNotEmpty) {
+                if (contextBeat ||
+                    firstBeat.isNotEmpty ||
+                    lastBeat.isNotEmpty) {
                   try {
+                    final from = firstBeat.isEmpty
+                        ? 1
+                        : int.tryParse(firstBeat) ?? 0;
+                    final to = lastBeat.isEmpty
+                        ? (r.bars[y]['beats'] as List).length
+                        : int.tryParse(lastBeat) ?? 0;
+                    final span = contextBeat
+                        ? withBeatContext(r.bars, x, from, y, to)
+                        : (first: x, from: from, last: y, to: to);
                     r.selectBeats(
-                      r.bars[x]['number'],
-                      firstBeat.isEmpty ? 1 : int.tryParse(firstBeat) ?? 0,
-                      r.bars[y]['number'],
-                      lastBeat.isEmpty
-                          ? (r.bars[y]['beats'] as List).length
-                          : int.tryParse(lastBeat) ?? 0,
+                      r.bars[span.first]['number'],
+                      span.from,
+                      r.bars[span.last]['number'],
+                      span.to,
                     );
                   } catch (e) {
                     update(() => issue = e.toString());
@@ -230,13 +288,69 @@ class _PracticeState extends State<Practice> {
         ? r.end
         : null;
     if (mark >= r.duration) return;
-    final title = await ask(
-      context,
-      '新建书签',
-      '第 ${r.bars[r.locate(mark)]['number']} 小节',
+    var rate = false, source = false;
+    var name = '第 ${r.bars[r.locate(mark)]['number']} 小节';
+    final options = r.bookmarkOptions(rate: true, source: true);
+    final title = await showDialog<String>(
+      context: context,
+      builder: (c) => StatefulBuilder(
+        builder: (c, update) => AlertDialog(
+          title: const Text('新建书签'),
+          scrollable: true,
+          content: SizedBox(
+            width: 340,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextFormField(
+                  initialValue: name,
+                  maxLength: 60,
+                  autofocus: true,
+                  selectAllOnFocus: true,
+                  onChanged: (v) => update(() => name = v),
+                  onFieldSubmitted: (v) {
+                    if (v.trim().isNotEmpty) Navigator.pop(c, v.trim());
+                  },
+                ),
+                CheckboxListTile(
+                  value: rate,
+                  title: Text(
+                    '记住速度 · ${(double.parse(options['speed']) * 100).round()}%',
+                  ),
+                  onChanged: (v) => update(() => rate = v == true),
+                ),
+                if (options.containsKey('track'))
+                  CheckboxListTile(
+                    value: source,
+                    title: Text('记住音轨 · ${tracks[options['track']]}'),
+                    onChanged: (v) => update(() => source = v == true),
+                  ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(c),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: name.trim().isEmpty
+                  ? null
+                  : () => Navigator.pop(c, name.trim()),
+              child: const Text('保存'),
+            ),
+          ],
+        ),
+      ),
     );
     if (title == null || title.isEmpty || !mounted) return;
-    r.bookmarks.add({'name': title, 'start': mark, 'end': until});
+    r.bookmarks.add({
+      'name': title,
+      'start': mark,
+      'end': until,
+      if (rate) 'speed': options['speed'],
+      if (source) 'track': options['track'],
+    });
     r.persist();
     setState(() {});
   }
@@ -258,21 +372,23 @@ class _PracticeState extends State<Practice> {
                     ListTile(
                       title: Text(entry['name']),
                       subtitle: Text(
-                        clock(entry['start']) +
-                            (entry['end'] == null
-                                ? ''
-                                : ' – ${clock(entry['end'])}'),
+                        [
+                          clock(entry['start']) +
+                              (entry['end'] == null
+                                  ? ''
+                                  : ' – ${clock(entry['end'])}'),
+                          if (double.tryParse('${entry['speed']}')
+                              case final double n when n >= .5 && n <= 1.25)
+                            '${(n * 100).round()}%',
+                          if (tracks[entry['track']] case final String name)
+                            name,
+                        ].join(' · '),
                       ),
                       onTap: () {
                         Navigator.pop(c);
                         widget.run(() {
-                          r.setLoop(
-                            entry['end'] == null
-                                ? null
-                                : seconds(entry['start']),
-                            entry['end'] == null ? null : seconds(entry['end']),
-                          );
-                          r.seek(seconds(entry['start']));
+                          if (!r.openBookmark(entry))
+                            tell(context, '原书签音轨不可用，已保留当前音轨。');
                         });
                       },
                       trailing: IconButton(
@@ -405,6 +521,14 @@ class _PracticeState extends State<Practice> {
                         () => r.showHands = !r.showHands,
                       ),
 
+                      FilterChip(
+                        label: const Text('中文数拍'),
+                        selected: showCount,
+                        onSelected: (v) {
+                          setState(() => showCount = v);
+                          update(() {});
+                        },
+                      ),
                       toggle('自动跟谱', r.follow, () => r.follow = !r.follow),
                     ],
                   ),
@@ -424,6 +548,41 @@ class _PracticeState extends State<Practice> {
   );
 
   bool focus = false;
+  bool showCount = false;
+  double? focusScale;
+  double get displayScale =>
+      focus && r.loop ? focusScale ?? math.max(r.scale, 1.25) : r.scale;
+
+  void zoom(double delta) {
+    final value = (displayScale + delta).clamp(.75, 1.5).toDouble();
+    if (focus && r.loop) {
+      setState(() => focusScale = value);
+    } else {
+      setState(() => r.scale = value);
+      r.persist();
+    }
+  }
+
+  Widget countAlong(int beats) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (var i = 1; i <= beats; i++)
+          Container(
+            width: 30,
+            alignment: Alignment.center,
+            color: r.beat == i ? accent : null,
+            child: label(
+              beatWords(i),
+              size: 18,
+              weight: heavy,
+              color: r.beat == i ? paper : muted,
+            ),
+          ),
+      ],
+    );
+  }
+
   void _fullscreen(bool active) {
     final call = ffi.DynamicLibrary.executable()
         .lookupFunction<ffi.Void Function(ffi.Int32), void Function(int)>(
@@ -434,6 +593,7 @@ class _PracticeState extends State<Practice> {
 
   void _changeFocus() {
     _fullscreen(!focus);
+    focusScale = null;
     setState(() => focus = !focus);
   }
 
@@ -509,21 +669,127 @@ class _PracticeState extends State<Practice> {
     r.rounds = 0;
   }
 
+  Future<void> speedTraining() async {
+    final active = r.training;
+    var initial =
+        active?.initial ?? (r.speed < 1 ? (r.speed * 100).round() : 75);
+    var target = active?.target ?? 100;
+    var every = active?.every ?? 2;
+    var step = active?.step ?? 5;
+    final decision = await showDialog<String>(
+      context: context,
+      builder: (c) => StatefulBuilder(
+        builder: (c, update) {
+          Widget field(
+            String text,
+            int value,
+            Iterable<int> choices,
+            ValueChanged<int> change,
+            String suffix,
+          ) => Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(text),
+              DropdownButton<int>(
+                value: value,
+                items: [
+                  for (final n in choices)
+                    DropdownMenuItem(value: n, child: Text('$n$suffix')),
+                ],
+                onChanged: (n) {
+                  if (n != null) update(() => change(n));
+                },
+              ),
+            ],
+          );
+          return AlertDialog(
+            title: Text(r.loop ? '循环提速' : '本小节提速'),
+            scrollable: true,
+            content: SizedBox(
+              width: 300,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  field(
+                    '起始速度',
+                    initial,
+                    ({initial, for (var i = 50; i < 125; i += 5) i}.toList()
+                      ..sort()),
+                    (v) {
+                      initial = v;
+                      if (target <= initial) target = 125;
+                    },
+                    '%',
+                  ),
+                  field(
+                    '目标速度',
+                    target,
+                    [
+                      for (var i = 55; i <= 125; i += 5)
+                        if (i > initial) i,
+                    ],
+                    (v) => target = v,
+                    '%',
+                  ),
+                  field(
+                    '每档练习',
+                    every,
+                    [1, 2, 3, 4, 5, 6, 7, 8],
+                    (v) => every = v,
+                    ' 轮',
+                  ),
+                  field(
+                    '每次提高',
+                    step,
+                    [1, 2, 3, 5, 10],
+                    (v) => step = v,
+                    ' 个百分点',
+                  ),
+                  const Text('从选段开头准备，按播放开始。手动调速或关闭循环会停止提速。'),
+                ],
+              ),
+            ),
+            actions: [
+              if (active != null)
+                TextButton(
+                  onPressed: () => Navigator.pop(c, 'stop'),
+                  child: const Text('停止提速'),
+                ),
+              TextButton(
+                onPressed: () => Navigator.pop(c),
+                child: const Text('取消'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(c, 'start'),
+                child: const Text('设为循环'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    if (!mounted || decision == null) return;
+    widget.run(() {
+      if (decision == 'stop') {
+        setState(() => r.training = null);
+        return;
+      }
+      remember();
+      if (!r.loop) loopBars(r.index, r.index);
+      r.startTraining(SpeedTraining(initial, target, every, step));
+    });
+  }
+
   void train(String id) {
     if (id == 'restore') {
       restore();
       return;
     }
     remember();
-    if (id == 'ramp' || id == 'memory') {
+    if (id == 'memory') {
       if (!r.loop) loopBars(r.index, r.index);
-      if (id == 'ramp') {
-        r.ramp = !r.ramp;
-        if (r.ramp && r.speed >= 1) r.setSpeed(.75);
-      } else {
-        r.memory = !r.memory;
-        r.masked = r.memory;
-      }
+      r.memory = !r.memory;
+      r.masked = r.memory;
     } else {
       final i = r.index;
       if (id == 'fill') {
@@ -655,6 +921,83 @@ class _PracticeState extends State<Practice> {
       });
   }
 
+  void overlayMixer() {
+    if (!r.overlay) {
+      if (r.solo) r.selectTrack(r.track);
+      r.setOverlay(true);
+    }
+    showDialog<void>(
+      context: context,
+      builder: (c) => StatefulBuilder(
+        builder: (c, update) {
+          Widget channel(
+            String name,
+            double value,
+            ValueChanged<double> apply,
+          ) => Column(
+            children: [
+              Row(
+                children: [
+                  Expanded(child: Text(name)),
+                  Text('${(value * 100).round()}%'),
+                ],
+              ),
+              Slider(
+                value: value,
+                divisions: 100,
+                semanticFormatterCallback: (v) => '$name ${(v * 100).round()}%',
+                onChanged: (v) => widget.run(() => update(() => apply(v))),
+              ),
+            ],
+          );
+          return AlertDialog(
+            title: const Text('谱面合成鼓叠听'),
+            scrollable: true,
+            content: SizedBox(
+              width: 340,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  channel(
+                    tracks[r.track]!,
+                    r.trackGain,
+                    (v) => r.mix(trackLevel: v),
+                  ),
+                  channel('示范鼓', r.drumGain, (v) => r.mix(drumLevel: v)),
+                  ListenableBuilder(
+                    listenable: r,
+                    builder: (_, _) => TextButton.icon(
+                      icon: Icon(
+                        r.playing || r.preparing
+                            ? Icons.pause
+                            : Icons.play_arrow,
+                      ),
+                      label: Text(r.playing || r.preparing ? '暂停' : '播放试听'),
+                      onPressed: () => widget.run(r.toggle),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => widget.run(() {
+                  r.setOverlay(false);
+                  Navigator.pop(c);
+                }),
+                child: const Text('关闭叠听'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(c),
+                child: const Text('保持叠听'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
   void command(String id) {
     switch (id) {
       case 'bookmark':
@@ -669,17 +1012,17 @@ class _PracticeState extends State<Practice> {
       case 'range':
         range();
       case 'overlay':
-        if (r.solo) r.selectTrack(r.track);
-        r.setOverlay(!r.overlay);
+        overlayMixer();
       case 'prep':
         if (r.preparing) r.pause();
         setState(() => r.countIn = !r.countIn);
         r.persist();
+      case 'ramp':
+        speedTraining();
       case 'kick':
       case 'pair':
       case 'all':
       case 'fill':
-      case 'ramp':
       case 'memory':
       case 'restore':
         train(id);
@@ -703,8 +1046,7 @@ class _PracticeState extends State<Practice> {
         'pair': '底鼓和军鼓',
         'all': '全部鼓件',
         'fill': '过门练习 · 带前后小节',
-        'ramp':
-            '${r.ramp ? '✓ ' : ''}每轮提速 5 个百分点至原速${!r.ramp && r.speed >= 1 ? '（从 75% 开始）' : ''}',
+        'ramp': r.training == null ? '循环提速…' : '✓ 循环提速 · 调整或停止…',
         'memory': '${r.memory ? '✓ ' : ''}背谱 · 隔轮遮谱',
       },
       '复核与识别…': {
@@ -738,7 +1080,7 @@ class _PracticeState extends State<Practice> {
             '分层拆练…': '分层拆练…',
             '定位…': '定位…',
             'prep': '${r.countIn ? '✓ ' : ''}预备一小节',
-            'overlay': '${r.overlay ? '✓ ' : ''}谱面合成鼓叠听',
+            'overlay': '${r.overlay ? '✓ ' : ''}谱面合成鼓叠听…',
             if (saved != null) 'restore': '退出训练 · 恢复原设置',
           };
     return PopupMenuButton<String>(
@@ -941,6 +1283,12 @@ class _PracticeState extends State<Practice> {
 
   Widget field() {
     final at = r.bars[r.index];
+    final beats = (at['beats'] as List).length;
+    final countRow =
+        showCount &&
+        !r.preparing &&
+        beats > 0 &&
+        MediaQuery.sizeOf(context).width >= 1080 + 30 * beats;
     return SizedBox(
       height: 44,
       child: Row(
@@ -949,13 +1297,16 @@ class _PracticeState extends State<Practice> {
             style: TextButton.styleFrom(padding: EdgeInsets.zero),
             onPressed: goTo,
             child: label(
-              '第 ${r.number} 小节 · 第 ${r.beat} 拍',
+              countRow
+                  ? '第 ${r.number} 小节'
+                  : '第 ${r.number} 小节 · 第 ${showCount ? beatWords(r.beat) : r.beat} 拍',
               weight: FontWeight.w500,
               color: muted,
             ),
           ),
           gap,
-          if (focus)
+          if (countRow) countAlong(beats),
+          if (focus && !countRow)
             label(
               '${at['timeSignature']}    ·    $tempoLabel',
               size: 13,
@@ -967,7 +1318,10 @@ class _PracticeState extends State<Practice> {
               child: label(
                 [
                   if (r.solo) '仅示范鼓' else if (r.overlay) '叠听示范鼓',
-                  if (r.ramp) r.speed < 1 ? '逐轮提速' : '已达原速',
+                  if (r.training case final plan?)
+                    (r.speed * 100).round() < plan.target
+                        ? '提速至 ${plan.target}%'
+                        : '已达目标',
                   if (r.memory) '隔轮遮谱',
                 ].join(' · '),
                 color: rust,
@@ -995,23 +1349,13 @@ class _PracticeState extends State<Practice> {
           }, active: r.grid),
           IconButton(
             tooltip: '缩小谱面',
-            onPressed: r.scale <= .75
-                ? null
-                : () {
-                    setState(() => r.scale -= .125);
-                    r.persist();
-                  },
+            onPressed: displayScale <= .75 ? null : () => zoom(-.125),
             icon: const Icon(Icons.remove_circle_outline, size: 20),
           ),
-          label('${(r.scale * 100).round()}%', size: 13),
+          label('${(displayScale * 100).round()}%', size: 13),
           IconButton(
             tooltip: '放大谱面',
-            onPressed: r.scale >= 1.5
-                ? null
-                : () {
-                    setState(() => r.scale += .125);
-                    r.persist();
-                  },
+            onPressed: displayScale >= 1.5 ? null : () => zoom(.125),
             icon: const Icon(Icons.add_circle_outline, size: 20),
           ),
           layoutMenu(),
@@ -1413,7 +1757,7 @@ class _PracticeState extends State<Practice> {
                           position: t,
                           onSeek: (v) => widget.run(() => r.seek(v)),
                           columns: r.columns,
-                          scale: r.scale,
+                          scale: displayScale,
                           playing: r.playing,
                           split: r.split,
                           notation: r.notation,

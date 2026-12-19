@@ -124,9 +124,23 @@ DrillSound synthesizeDrill(
 Float64List drumVoice(String id) {
   const tau = math.pi * 2;
   final random = math.Random(271);
+  const tomHz = {
+    'floorLow': 77,
+    'floorHigh': 90,
+    'low': 106,
+    'lowMid': 127,
+    'highMid': 150,
+    'high': 180,
+    'tom': 115,
+  };
+  final pitch = tomHz[id];
   final duration = switch (id) {
+    'ride' => .82,
+    'bell' => .69,
+    'open' => .48,
+    _ when pitch != null => .35,
     'cymbal' => .62,
-    'kick' || 'tom' => .35,
+    'kick' => .35,
     'snare' => .23,
     'hihat' || 'pedal' => .115,
     _ => .075,
@@ -147,9 +161,9 @@ Float64List drumVoice(String id) {
         .58 * math.sin(tau * 184 * t) * math.exp(-34 * t) +
             .28 * math.sin(tau * 327 * t) * math.exp(-38 * t) +
             .72 * grain * math.exp(-22 * t),
-      'tom' =>
+      _ when pitch != null =>
         .84 *
-                math.sin(tau * (115 * t + .8 * (1 - math.exp(-40 * t)))) *
+                math.sin(tau * (pitch * t + .8 * (1 - math.exp(-40 * t)))) *
                 math.exp(-12 * t) +
             .25 * grain * math.exp(-75 * t),
       'rim' =>
@@ -160,6 +174,19 @@ Float64List drumVoice(String id) {
         .46 * high * math.exp(-59 * t) +
             .23 * math.sin(tau * 214 * t) * math.exp(-74 * t),
       'hihat' => .56 * high * math.exp(-39 * t),
+      'open' =>
+        (.48 * high +
+                .08 * math.sin(tau * 4073 * t) +
+                .06 * math.sin(tau * 5231 * t)) *
+            math.exp(-10 * t),
+      'ride' =>
+        .42 * high * math.exp(-18 * t) +
+            (.18 * math.sin(tau * 2719 * t) + .08 * math.sin(tau * 3923 * t)) *
+                math.exp(-6 * t),
+      'bell' =>
+        .23 * high * math.exp(-57 * t) +
+            (.34 * math.sin(tau * 1231 * t) + .15 * math.sin(tau * 3077 * t)) *
+                math.exp(-8 * t),
       'cymbal' =>
         (.4 * high +
                 .14 * math.sin(tau * 2195 * t) +

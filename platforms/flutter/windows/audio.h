@@ -8,6 +8,7 @@ BR_AUDIO int br_audio_open(void* deck, const wchar_t* filename);
 BR_AUDIO int br_audio_play(void* deck);
 BR_AUDIO int br_audio_pause(void* deck);
 BR_AUDIO int br_audio_seek(void* deck, double seconds);
+BR_AUDIO int br_audio_gain(void* deck, double gain);
 BR_AUDIO int br_audio_rate(void* deck, double rate);
 BR_AUDIO int br_audio_loop(void* deck, double start, double end);  // -1, -1 to clear
 BR_AUDIO int br_audio_lead_in(void* deck, double start, double end);

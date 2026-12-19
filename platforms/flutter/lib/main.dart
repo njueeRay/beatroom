@@ -20,20 +20,23 @@ import 'score_versions.dart';
 import 'service.dart';
 import 'style.dart';
 
-void main() {
+part 'handoff.dart';
+
+void main(List<String> args) {
   WidgetsFlutterBinding.ensureInitialized();
   runApp(
     MaterialApp(
       title: 'Beatroom',
       debugShowCheckedModeBanner: false,
       theme: roomTheme,
-      home: const Home(),
+      home: Home(arguments: args),
     ),
   );
 }
 
 class Home extends StatefulWidget {
-  const Home({super.key});
+  const Home({super.key, this.arguments = const []});
+  final List<String> arguments;
   @override
   State<Home> createState() => _HomeState();
 }
@@ -71,6 +74,9 @@ class _HomeState extends State<Home> {
       await room.init();
       initialized = true;
       room.addListener(update);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !exiting) receive(widget.arguments);
+      });
       dropTimer = Timer.periodic(const Duration(milliseconds: 350), checkDrop);
     } catch (e) {
       failure = '$e';
@@ -237,6 +243,10 @@ class _HomeState extends State<Home> {
       return;
     final file = takeDrop();
     if (file == null) return;
+    if (file.toLowerCase().endsWith('.brreview')) {
+      receive(['--review', file]);
+      return;
+    }
     if (room.project != null || job != null) {
       tell(context, '请先返回曲库，等待当前操作完成再拖入。');
       return;
@@ -752,6 +762,9 @@ class _HomeState extends State<Home> {
       context,
       room.dirty ? {...room.song, 'edits': room.draft} : room.song,
       n,
+      scratch: Directory('${api.home.path}/tmp'),
+      wavePath: () => api.wave(room.song,
+          room.song['tracks']?['drums'] != null ? 'drums' : 'original'),
     );
     if (d != null) room.setDraft(d);
   });
@@ -759,10 +772,13 @@ class _HomeState extends State<Home> {
     await room.save();
     if (mounted) tell(context, '已保存修订 ${room.revision}');
   });
-  Future<void> importScore() async {
+  Future<void> importScore([String? supplied, Data? packet]) async {
     if (room.dirty) throw const RoomError('请先保存当前修改，再导入外部乐谱。');
-    final path = await chooseFile('*.musicxml;*.xml;*.mxl;*.mid;*.midi;*.gp');
+    final path =
+        supplied ??
+        await chooseFile('*.musicxml;*.xml;*.mxl;*.mid;*.midi;*.gp;*.brreview');
     if (path == null) return;
+    if (path.toLowerCase().endsWith('.brreview')) return reviewFile(File(path));
     final file = File(path);
     if (await file.length() > 16 * 1024 * 1024) {
       throw const RoomError('乐谱超过 16 MiB。');
@@ -775,32 +791,59 @@ class _HomeState extends State<Home> {
     );
     final info = await request('');
     final parts = info['parts'] as List;
-    final part = parts.length == 1
+    if (packet != null && packet['part'] >= parts.length)
+      throw const RoomError('候选鼓轨不存在。');
+    final part = packet != null
+        ? packet['part'].toString()
+        : parts.length == 1
         ? '0'
         : await pickOption('选择鼓轨', {
             for (int i = 0; i < parts.length; i++)
               '$i': '${parts[i]["name"]} · ${parts[i]["count"]} 小节',
           });
     if (part == null) return;
-    final anchor = await pickOption(
-      '将「${parts[int.parse(part)]["name"]}」对齐到《${room.song["title"]}》',
-      {'auto': '按鼓点与歌词线索匹配', 'here': '从当前第 ${room.number} 小节开始'},
-    );
+    final anchor = packet != null
+        ? 'packet'
+        : await pickOption(
+            '将「${parts[int.parse(part)]["name"]}」对齐到《${room.song["title"]}》',
+            {'auto': '按鼓点与歌词线索匹配', 'here': '从当前第 ${room.number} 小节开始'},
+          );
     if (anchor == null) return;
-    final start = anchor == 'here' ? '&start=${room.number}' : '';
+    final start = packet?['startBar'] != null
+        ? '&start=${packet!["startBar"]}'
+        : anchor == 'here'
+        ? '&start=${room.number}'
+        : '';
     final result = await request(
       '&file=${info["fingerprint"]}&part=$part$start',
     );
     if (!mounted) return;
     final review = ScoreReview(room.song, result['edits']);
-    final choice = await showDialog<ScoreChoice>(
-      context: context,
-      builder: (_) => ScoreReviewDialog(review: review, result: result),
-    );
+    final sample = _BarSample(room);
+    final ScoreChoice? choice;
+    try {
+      choice = await showDialog<ScoreChoice>(
+        context: context,
+        builder: (_) => ScoreReviewDialog(
+          review: review,
+          result: result,
+          onListen: (i, source, edits) async {
+            final bar = review.current.measures[i];
+            sample.play(
+              bar.start,
+              bar.end,
+              source == 'drums' ? null : ScoreDraft({'edits': edits}),
+            );
+          },
+        ),
+      );
+    } finally {
+      sample.stop();
+    }
     if (!mounted || choice == null) return;
     if (choice.notation != null) room.notation = choice.notation!;
     if (choice.selected.isNotEmpty) {
-      room.setDraft(review.merge(choice.selected));
+      room.setDraft(choice.edits);
       room.seek(
         review
             .current
@@ -1469,24 +1512,17 @@ Future<void> reviewReference(
       deck.open(api.wave(room.song, 'drums'));
       deck.seek(a);
     } else {
-      for (final entry in score.events.entries) {
-        final local = [
-          for (final hit in entry.value)
-            if (hit >= a && hit < b) hit - a,
-        ];
-        score.events[entry.key] = local;
-      }
       if (merge) {
         for (final bar in score.bars) {
           final double start = secondsOf(bar['start']);
-          if (start >= a && start < b) score.addHit('cymbal', start - a);
+          if (start >= a && start < b) score.addHit('cymbal', start);
         }
       }
       final file = temp = File(
         '${api.home.path}/tmp/ref-$pid-${DateTime.now().microsecondsSinceEpoch}.wav',
       );
       file.parent.createSync(recursive: true);
-      renderReferenceSample(file, score, b - a);
+      renderReferenceSample(file, score, b - a, offset: a);
       deck.open(file.absolute.path);
     }
     deck.setRate(room.speed);

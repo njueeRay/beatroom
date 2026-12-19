@@ -338,6 +338,7 @@ class Deck {
     loop_ = -1;
     end_ = wave_->frames;
     speed_ = 1;
+    gain_ = previousGain_ = 1;
   }
 
   void play() {
@@ -371,6 +372,12 @@ class Deck {
     parked_ = frames(seconds);
     clampLoop();
     if (resume && parked_ < end_) play();
+  }
+
+  void gain(double value) {
+    if (!std::isfinite(value) || value < 0 || value > 1) throw invalid;
+    gain_ = value;
+    if (!playing_) previousGain_ = value;
   }
 
   void rate(double speed) {
@@ -436,6 +443,7 @@ class Deck {
   Count completed_ = 0, submitted_ = 0;
   Count parked_ = 0, loop_ = -1, end_ = 0;
   double speed_ = 1;
+  double gain_ = 1, previousGain_ = 1;
   Renderer renderer_;
 
   Count frames(double seconds) const {
@@ -517,6 +525,17 @@ class Deck {
       auto& block = queue_[(first_+pending_)%kBuffers];
       const int count = renderer_.fill(*wave_,block.pcm.data(),int(block.pcm.size()/2));
       if (!count) break;
+      // Ramp only this deck's next buffer. Never restart a transport for volume.
+      if (gain_ != 1 || previousGain_ != 1) {
+        const double slope = (gain_ - previousGain_) / count;
+        for (int frame = 0; frame < count; ++frame) {
+          const double scale = previousGain_ + slope * (frame + 1);
+          auto* pair = block.pcm.data() + frame * 2;
+          for (int c = 0; c < 2; ++c)
+            pair[c] = int16_t(std::lround(pair[c] * scale));
+        }
+        previousGain_ = gain_;
+      }
       auto& header = block.header;
       header.dwBufferLength = DWORD(count*4);
       if (waveOutWrite(device_, &header, sizeof(header)) != MMSYSERR_NOERROR)
@@ -576,6 +595,9 @@ BR_AUDIO int br_audio_pause(void* deck) {
 }
 BR_AUDIO int br_audio_seek(void* deck, double seconds) {
   return operate(deck,[&](Deck& d){ d.seek(seconds); });
+}
+BR_AUDIO int br_audio_gain(void* deck, double gain) {
+  return operate(deck,[&](Deck& d){ d.gain(gain); });
 }
 BR_AUDIO int br_audio_rate(void* deck, double rate) {
   return operate(deck,[&](Deck& d){ d.rate(rate); });

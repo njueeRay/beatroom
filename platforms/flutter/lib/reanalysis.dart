@@ -337,17 +337,11 @@ class _ReviewState extends State<_Review> {
         player.seek(a);
       } else {
         final score = ScoreDraft(project);
-        for (final drum in score.events.keys.toList()) {
-          score.events[drum] = [
-            for (final time in score.events[drum]!)
-              if (time >= a && time < b) time - a,
-          ];
-        }
         final file = sample = File(
           '${room.api.home.path}/tmp/ab-$pid-${DateTime.now().microsecondsSinceEpoch}.wav',
         );
         file.parent.createSync(recursive: true);
-        renderReferenceSample(file, score, b - a);
+        renderReferenceSample(file, score, b - a, offset: a);
         player.open(file.absolute.path);
       }
       player.setRate(room.speed);

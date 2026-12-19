@@ -6,6 +6,7 @@ import '../lib/drill_transport.dart';
 import '../lib/main.dart' show parseLyrics;
 import 'package:flutter_test/flutter_test.dart';
 import '../lib/room.dart';
+import '../lib/score_model.dart' show ScoreDraft, drumSymbol;
 import '../lib/audio.dart';
 import '../lib/service.dart';
 
@@ -72,6 +73,58 @@ List<Data> bars(double t) => [
 ];
 
 void main() {
+  test('GM tom pitches and cymbal voices are distinct', () {
+    for (final keys in [
+      [41, 43, 45, 47, 48, 50],
+      [49, 51, 53],
+      [42, 44, 46],
+    ]) {
+      final signatures = <String>{};
+      for (final midi in keys) {
+        final drum = keys.first == 41
+            ? 'tom'
+            : keys.first == 49
+            ? 'cymbal'
+            : 'hihat';
+        final id = drumSymbol((drum: drum, time: 0.0, occurrence: 0), midi);
+        signatures.add(drumVoice(id).take(100).join(','));
+      }
+      expect(signatures.length, keys.length);
+    }
+  });
+
+  test(
+    'offset preserves absolute GM detail, duplicate strikes and hat choke across WAV blocks',
+    () {
+      final root = Directory.systemTemp.createTempSync('beatroom-tone-');
+      addTearDown(() => root.deleteSync(recursive: true));
+      final score = ScoreDraft({
+        'timeline': {'bars': bars(2)},
+        'events': {
+          'hihat': [1.99, 2.9, 3.1],
+          'cymbal': [3.5, 3.5],
+        },
+      });
+      score.details[(drum: 'hihat', time: 2.9, occurrence: 0)] = 46;
+      score.details[(drum: 'hihat', time: 3.1, occurrence: 0)] = 44;
+      score.details[(drum: 'cymbal', time: 3.5, occurrence: 1)] = 51;
+      final file = File('${root.path}/sample.wav');
+      renderReferenceSample(file, score, 2, offset: 2);
+      final pcm = Int16List.sublistView(file.readAsBytesSync(), 44);
+      expect(pcm.length, 48000);
+      expect(pcm.take(21600), everyElement(0));
+      expect(pcm[25300], (drumVoice('open')[3700] * 14500).round());
+      expect(pcm[26450], (drumVoice('pedal')[50] * 14500).round());
+      expect(pcm.getRange(30000, 36000), everyElement(0));
+      expect(
+        pcm[36100],
+        (drumVoice('cymbal')[100] * 14500).round() +
+            (drumVoice('ride')[100] * 14500).round(),
+      );
+      expect(score.events['hihat'], [1.99, 2.9, 3.1]);
+    },
+  );
+
   test('bad engine paths are isolated and never overwritten', () async {
     final root = await Directory.systemTemp.createTemp('beatroom-config-');
     addTearDown(() => root.delete(recursive: true));
@@ -113,6 +166,58 @@ void main() {
     await room.close();
     dir.deleteSync(recursive: true);
   });
+  test(
+    'training counts complete loops only, caps final step and stops on manual speed',
+    () async {
+      await room.open('song');
+      room.selectBeats(1, 1, 2, 1);
+      final plan = SpeedTraining(60, 68, 2, 5);
+      room.startTraining(plan);
+      expect(deck.rate, .60);
+      expect(plan.wrap(60), isNull);
+      room.seek(1);
+      expect(plan.wrap(60), isNull);
+      expect(plan.wrap(60), isNull);
+      expect(plan.wrap(60), 65);
+      expect(plan.wrap(65), isNull);
+      expect(plan.wrap(65), 68);
+      expect(plan.wrap(68), isNull);
+      room.setSpeed(.8);
+      expect(room.training, isNull);
+      room.startTraining(SpeedTraining(60, 80, 1, 5));
+      room.setLoop(null, null);
+      expect(room.training, isNull);
+      expect(() => SpeedTraining(100, 90, 1, 5), throwsA(isA<RoomError>()));
+    },
+  );
+
+  test(
+    'optional bookmark settings survive restart and fall back on missing audio',
+    () async {
+      await room.open('song');
+      room.setSpeed(.75);
+      room.selectTrack('backing');
+      final old = <String, dynamic>{'name': 'group', 'start': 2.0, 'end': 4.0};
+      room.bookmarks.add({
+        ...old,
+        ...room.bookmarkOptions(rate: true, source: true),
+      });
+      room.setSpeed(1);
+      room.selectTrack('original');
+      room.persist();
+      final p = ProgressStore(dir)..load();
+      await room.open('song', progress: p.getFor('song'));
+      expect(room.openBookmark(old), isTrue);
+      expect([deck.rate, room.track], [1, 'original']);
+      expect(room.openBookmark(room.bookmarks.single), isTrue);
+      expect(
+        [deck.start, deck.end, deck.rate, room.track],
+        [2, 4, .75, 'backing'],
+      );
+      expect(room.openBookmark({...old, 'track': 'drums'}), isFalse);
+      expect(room.track, 'backing');
+    },
+  );
   test('two beats across a bar line survive reopening', () async {
     await room.open('song');
     room.setSpeed(.75);
