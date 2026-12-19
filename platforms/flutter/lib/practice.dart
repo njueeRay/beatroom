@@ -710,6 +710,7 @@ class _PracticeState extends State<Practice> {
       '复核与识别…': {
         'meter-review': '复听短小节',
         'clock': '拍点与分组复核…',
+        if (editable) 'find-score': '找参考谱…',
         'reference': '参考谱复核…',
         if (!recovery) 'reanalysis': '重新识别与差异对照…',
       },

@@ -53,7 +53,7 @@ Search by PAS number, 手脚不协调 (coordination) or 加花 通鼓 (tom fills
 
 **In development · not included in v0.10.0** · Export your changes as MusicXML or MXL. Open the same recording in Beatroom and choose 校谱 → 导入乐谱并对齐. Select the drum part and match automatically or anchor it to the current bar. Expand the differences, select the bars you want, then listen to the draft before saving. Channel 10 MIDI drum tracks also work.
 
-Use 校谱 → 谱面版本 to name a score or draft. Restoring a snapshot creates a draft. Named snapshots stay on this computer and are excluded from song backups. The development branch also reads a subset of Guitar Pro 7/8 .gp drum tracks. Expand repeats and export MusicXML for complex scores.
+Use 校谱 → 谱面版本 to name a score or draft. Restoring a snapshot creates a draft. Song backups can include named snapshots by explicit opt-in. Use 校谱 → 复核与识别 → 找参考谱 to copy a search query and compare duration and tempo. MIDI import offers a combined kit for split tracks. MusicXML supports simple repeats and first and second endings. The development branch also reads a subset of Guitar Pro 7/8 .gp drum tracks. Expand repeats and export MusicXML for complex scores.
 
 Repeated sections can have identical rhythms. Check the lyrics before accepting a match. The exchange focuses on hits and timing. Page breaks and layout may change.
 

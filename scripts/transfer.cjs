@@ -148,8 +148,35 @@ function checkWave(bytes, size, duration) {
   check(false, issue);
 }
 
+// Hash parsed data, not disk bytes. A restored score can have the same
+// number and song ID as an unrelated branch of the same recording.
+function scoreIdentity(timeline, events) {
+  const base = createHash('sha256').update(JSON.stringify([timeline.bars, timeline.durationSeconds, events])).digest('hex');
+  return edits => edits ? createHash('sha256').update(base).update(JSON.stringify(edits)).digest('hex') : base;
+}
+
+function validateSnapshots(payload, context) {
+  check(payload?.origin === context.origin && validId(context.origin),
+    '命名谱面与原始识别稿不匹配。');
+  const entries = payload.entries;
+  check(Array.isArray(entries) && entries.length > 0 && entries.length <= 128,
+    '请备份 1–128 个命名谱面。');
+  const names = new Set();
+  return {origin: context.origin, entries: entries.map(({name, score}) => {
+    check(typeof name === 'string' && name.trim() === name && name.length &&
+      [...name].length <= 32 && !/[\x00-\x1f]/.test(name) && !names.has(name),
+      '谱面名称无效或重复。');
+    names.add(name);
+    check(score?.bars?.length <= maxBars && score.revision <= 999999999 &&
+      Object.values(score.events ?? {}).every(a => Array.isArray(a) && a.length <= maxHits),
+      '命名谱面超过上限。');
+    const cleaned = validateEdits(score, context.timeline);
+    return {name, score: {revision:score.revision, ...cleaned}};
+  })};
+}
+
 function validateHeader(info) {
-  check(info?.version === 1, '版本不兼容，请使用支持此备份版本的 Beatroom。');
+  check(info?.version === (info?.snapshots === undefined ? 1 : 2), '版本不兼容，请使用支持此备份版本的 Beatroom。');
   const {song, media, duration, title, bpm, files} = info;
   check(validId(song) && titleOK(title) && typeof media === 'boolean' &&
     Number.isFinite(duration) && duration > 0 && (bpm == null || Number.isFinite(bpm) && bpm > 0) &&
@@ -190,7 +217,11 @@ function verifySheet(doc, name, context) {
     return;
   }
   const initial = name === 'events.json';
-  if (initial) return validateAnalysis(context.timeline, doc?.events, context.duration);
+  if (initial) {
+    validateAnalysis(context.timeline, doc?.events, context.duration);
+    context.origin = scoreIdentity(context.timeline, doc.events)(null);
+    return;
+  }
   const input = doc;
   check(input?.events && Array.isArray(input.bars) && input.bars.length <= maxBars &&
     input.bars.every(b => Array.isArray(b?.beats) && b.beats.length <= 32 &&
@@ -267,7 +298,7 @@ async function preflight(dir, song) {
   return {revision, revisions, maxRecent, token};
 }
 
-async function prepare(root, {song, media = true, practice, stems, title, historySelection}) {
+async function prepare(root, {song, media = true, practice, stems, title, historySelection, snapshots}) {
   const data = path.join(root, 'data');
   const {dir, project, catalog} = await projectAt(data, song);
   const duration = project.durationSeconds;
@@ -293,12 +324,14 @@ async function prepare(root, {song, media = true, practice, stems, title, histor
   for (const name of tracks) files.push(await record(dir, name, context));
   const label = [catalog.title, title, shorten(path.parse(String(project.sourceName ?? '')).name, 80)].find(titleOK);
   const info = {
-    version: 1, song, media, title: label ?? '练习曲', favorite: catalog.favorite === true, files,
+    version: snapshots === undefined ? 1 : 2,
+    ...(snapshots === undefined ? {} : {snapshots:validateSnapshots(snapshots, context)}),
+    song, media, title: label ?? '练习曲', favorite: catalog.favorite === true, files,
     demo: project.demo === true, bpm: project.estimatedBpm || null, duration, ...browserState(practice, stems, duration),
   };
   const {docsSize, mediaSize} = validateHeader(info);
   const json = Buffer.from(JSON.stringify(info));
-  check(json.length <= maxHeader, '备份清单过大。', 413);
+  check(json.length <= maxHeader, '备份清单超过 4 MiB，请取消附带命名谱面或练习进度。', 413);
   const header = Buffer.alloc(headerSize);
   header.write('BRP1');
   header.writeUInt32LE(json.length, 4);
@@ -464,9 +497,10 @@ async function receive(req, root, restore, query, space) {
       }
     }
     await source.end();
+    const snapshots = info.version === 2 ? validateSnapshots(info.snapshots, context) : null;
     const names = !present ? {targetTitle: title, conflict: false, prior: null} : await previewTitle(data, info);
     const result = {
-      version: 1, song, title, favorite, duration, bpm, media, demo: info.demo === true, docsSize, mediaSize, free, required,
+      version: info.version, snapshotCount: snapshots?.entries.length ?? 0, song, title, favorite, duration, bpm, media, demo: info.demo === true, docsSize, mediaSize, free, required,
       token: token.toString('hex'), history: Math.max(0, files.length - 6), ...context.summary, ...names, ...state,
       revisions: files.map(file => file.name).filter(name => revisionFile.test(name)).map(revisionNumber),
     };
@@ -481,7 +515,30 @@ async function receive(req, root, restore, query, space) {
       await fsp.writeFile(path.join(staging, 'catalog.json'),
         JSON.stringify({title: result.targetTitle, favorite}), {flag: 'wx'});
       check(!req.aborted && !req.socket.destroyed, '恢复已中断。', 409);
-      await fsp.rename(staging, path.join(data, projectId));
+      // The new project is published last. Never replace another song's vault.
+      let vault;
+      if (snapshots) {
+        const folder = path.join(root, 'scores');
+        await fsp.mkdir(folder, {recursive:true});
+        await directory(folder);
+        const group = Object.fromEntries(snapshots.entries.map(e => [e.name, e.score]));
+        vault = path.join(folder, projectId + '.json');
+        const handle = await fsp.open(vault, 'wx');
+        try {
+          await handle.writeFile(JSON.stringify({format:1, song:projectId, scores:{[context.origin]:group}}));
+          await handle.close();
+        } catch (error) {
+          await handle.close();
+          await fsp.unlink(vault);
+          throw error;
+        }
+      }
+      try {
+        await fsp.rename(staging, path.join(data, projectId));
+      } catch (error) {
+        if (vault) await fsp.unlink(vault);
+        throw error;
+      }
       staging = null;
       result.projectId = projectId;
     }
@@ -498,7 +555,7 @@ async function requestJSON(req) {
   let size = 0;
   for await (const chunk of req.iterator({destroyOnReturn: false})) {
     size += chunk.length;
-    check(size <= maxHeader, '练习资料超过上限。', 413);
+    check(size <= maxHeader, '备份资料超过 4 MiB，请减少附带的资料。', 413);
     buffers.push(chunk);
   }
   return parse(Buffer.concat(buffers));
@@ -565,4 +622,4 @@ function createTransfer(root, {space = available} = {}) {
   return {handle};
 }
 
-module.exports = {createTransfer, exportSong};
+module.exports = {createTransfer, exportSong, scoreIdentity};

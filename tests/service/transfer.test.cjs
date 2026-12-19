@@ -344,3 +344,32 @@ test('a project-directory junction cannot export files from outside the library'
   const edits = JSON.parse(await fs.readFile(path.join(outside.dir, 'edits.json')));
   assert.deepEqual(edits, outside.edits);
 });
+
+test('named draft backup is opt-in, origin-bound and restored to an independent copy', async t => {
+  const {root, song, timeline, dir, edits} = await fixture(t);
+  const post = await serve(t, root);
+  const {events} = JSON.parse(await fs.readFile(path.join(dir, 'events.json')));
+  const origin = require('../../scripts/transfer.cjs').scoreIdentity(timeline, events)(null);
+  const entries = [{name:'教学版',score:edits}, {name:'伴奏版', score:{...edits, annotations:[]}}];
+  const {ticket} = await post('export', {song, media:false, snapshots:{origin, entries}});
+  const bytes = await post('download?ticket=' + ticket);
+  const plan = await post('inspect', bytes);
+  assert.equal(plan.snapshotCount, 2);
+  assert.equal(plan.practice, null);
+  assert.equal(plan.version, 2);
+  const {projectId} = await post('restore?token=' + plan.token + '&match=' + song, bytes);
+  assert.notEqual(projectId, song);
+  const book = JSON.parse(await fs.readFile(path.join(root, 'scores', projectId+'.json')));
+  assert.equal(book.song, projectId);
+  assert.deepEqual(book.scores[origin]['教学版'].events, edits.events);
+  assert.deepEqual(book.scores[origin]['伴奏版'].annotations, []);
+  for (const edit of [
+    x => x.snapshots.origin = '0'.repeat(64),
+    x => x.snapshots.entries[1].name = '教学版',
+    x => x.snapshots.entries[0].score.events.kick = [-1],
+    x => x.version = 1,
+  ]) await post('inspect', change(bytes, edit), 400);
+  const plain = await archive(root, song, false);
+  assert.equal((await post('inspect', plain)).snapshotCount, 0);
+  assert.equal(plain.includes(Buffer.from('教学版')), false);
+});

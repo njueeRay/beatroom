@@ -343,13 +343,21 @@ class _HomeState extends State<Home> {
     final prefs = room.project != null && key == room.id
         ? room.practice
         : room.store.getFor(key);
-    bool media = true, personal = false;
+    bool media = true, personal = false, includeScores = false;
+    final vault = ScoreVersions(api.home, key, song['r0Digest']);
+    int? count;
+    try {
+      count = (await vault.names()).length;
+    } catch (_) {
+      // A damaged collection must not prevent backing up the current song.
+    }
     if (!mounted) return;
     final accepted = await showDialog<bool>(
       context: context,
       builder: (c) => StatefulBuilder(
         builder: (c, set) => AlertDialog(
           title: const Text('备份歌曲'),
+          scrollable: true,
           content: SizedBox(
             width: 410,
             child: Column(
@@ -367,6 +375,15 @@ class _HomeState extends State<Home> {
                   value: media,
                   onChanged: (b) => set(() => media = b),
                 ),
+                if (count == null)
+                  const ListTile(title: Text('命名谱面无法读取，本次不附带'))
+                else if (count > 0)
+                  SwitchListTile(
+                    title: Text('附带 $count 个命名谱面'),
+                    subtitle: const Text('含草稿和标注，需新版恢复'),
+                    value: includeScores,
+                    onChanged: (b) => set(() => includeScores = b),
+                  ),
                 SwitchListTile(
                   title: const Text('附带个人练习进度'),
                   subtitle: Text(prefs.isEmpty ? '尚无进度' : '含位置、速度、书签和循环设置'),
@@ -409,6 +426,7 @@ class _HomeState extends State<Home> {
       room.project != null ? room.split : prefs['stems'] != 'up',
       media: media,
       personal: personal,
+      snapshots: includeScores ? await vault.forBackup() : null,
       confirmHistory: (total, recent) async =>
           mounted &&
           await confirm(
@@ -425,7 +443,7 @@ class _HomeState extends State<Home> {
     final id = room.id;
     final vault = ScoreVersions(api.home, id, room.song['r0Digest']);
     final names = await vault.names();
-    final selection = await pickOption('谱面版本 · 仅本机', {
+    final selection = await pickOption('谱面版本', {
       'new': room.dirty ? '为当前草稿命名并保留' : '为当前谱面命名并保留',
       for (var i = 0; i < names.length; i++) '$i': names[i],
       'history': '查看历史修订与原始识别稿…',
@@ -444,7 +462,7 @@ class _HomeState extends State<Home> {
         if (room.dirty) 'edits': room.draft,
       }).toEdits();
       await vault.add(label, await check(score));
-      if (mounted) tell(context, '已保留「$label」 · 仅本机，不随整曲备份导出');
+      if (mounted) tell(context, '已保留「$label」 · 备份时可勾选附带命名谱面');
       return;
     }
     final name = names[int.parse(selection)];
@@ -625,6 +643,7 @@ class _HomeState extends State<Home> {
           '${p['targetTitle']}    ·    ${clock(p['duration'])}    ·    修订 ${p['revision']}\n'
               '${p['lyrics']} 条歌词    ${p['sticking']} 个手别    ${p['markers']} 个待核点\n'
               '${p['practice'] == null ? '备份中没有练习进度。' : '包含进度及 ${p['practice']['bookmarks'].length} 个书签。'}\n'
+              "${(p['snapshotCount'] ?? 0) > 0 ? '含 ${p['snapshotCount']} 个命名谱面。' : ''}"
               '原曲库中的同名曲目会完整保留。',
           '恢复并打开',
         ))
@@ -797,6 +816,24 @@ class _HomeState extends State<Home> {
     room.pause();
     if (type == 'drills') {
       unawaited(drills());
+      return;
+    }
+    if (type == 'find-score') {
+      final title = room.song['title'];
+      final bpm = room.tempo?.round();
+      final choice = await pickOption(
+        '找参考谱 · ${clock(room.duration)}${bpm == null ? '' : ' · 约 $bpm BPM'}',
+        {
+          'midi': '复制搜索词 · $title MIDI 鼓轨',
+          'xml': '复制搜索词 · $title 鼓谱 MusicXML',
+          'import': '已有谱子，导入并对齐…',
+        },
+      );
+      if (!mounted || choice == null) return;
+      if (choice == 'import') return importScore();
+      final query = choice == 'midi' ? '$title MIDI 鼓轨' : '$title 鼓谱 MusicXML';
+      await Clipboard.setData(ClipboardData(text: query));
+      if (mounted) tell(context, '已复制，粘贴到搜索引擎。先核对录音版本、前奏和鼓轨。');
       return;
     }
     if (type == 'import-score') return importScore();

@@ -41,6 +41,16 @@ class ScoreVersions {
   Future<List<String>> names() async =>
       _versions(await _book()).keys.toList().reversed.toList();
 
+  Future<Data> forBackup() async {
+    final group = _versions(await _book());
+    return {
+      'origin': origin,
+      'entries': [
+        for (final e in group.entries) {'name': e.key, 'score': e.value},
+      ],
+    };
+  }
+
   Future<void> add(String label, Data score) async {
     final name = label.trim();
     if (name.isEmpty ||

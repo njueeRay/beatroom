@@ -10,7 +10,7 @@ const {getWaveform, readLayout} = require('./practice-waveform.cjs');
 const {installDemo} = require('./demo.cjs');
 const {diagnose} = require('./diagnostics.cjs');
 const {createCatalog} = require('./catalog.cjs');
-const {createTransfer} = require('./transfer.cjs');
+const {createTransfer, scoreIdentity} = require('./transfer.cjs');
 const {createReanalysis} = require('./reanalysis.cjs');
 const {handleRevisions} = require('./revisions.cjs');
 
@@ -57,13 +57,6 @@ function getProject(projectId) {
   }
   const title = catalog.title(projectId, projectId === sampleId ? 'Sax, Rock, and Roll' : path.parse(project.sourceName).name);
   return {projectId, projectDir, editFile, readJson, project, title, artist: projectId === sampleId ? 'Kevin MacLeod' : ''};
-}
-
-// Hash parsed data, not disk bytes. A restored score can have the same
-// number and song ID as an unrelated branch of the same recording.
-function scoreIdentity(timeline, events) {
-  const base = createHash('sha256').update(JSON.stringify([timeline.bars, timeline.durationSeconds, events])).digest('hex');
-  return edits => edits ? createHash('sha256').update(base).update(JSON.stringify(edits)).digest('hex') : base;
 }
 
 function localRequest(req) {
