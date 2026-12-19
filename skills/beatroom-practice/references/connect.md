@@ -1,0 +1,18 @@
+# 连接桌面版
+
+Windows 便携版，在用户实际启动的 Beatroom.exe 所在 App 目录运行 PowerShell。以下变量供其他场景复用。自定义存储时先确认与桌面进程指向同一曲库。
+
+```powershell
+$runtime = (Resolve-Path ./runtime/node.exe).Path
+$cli = (Resolve-Path ./scripts/beatroom.cjs).Path
+$library = if ($env:BEATROOM_DESKTOP_HOME) {
+  (Resolve-Path -LiteralPath $env:BEATROOM_DESKTOP_HOME).Path
+} elseif (Test-Path ./portable) { (Resolve-Path ../Library).Path }
+else { throw '请确认当前桌面应用使用的曲库' }
+& $runtime $cli doctor --home $library
+& $runtime $cli list --home $library
+```
+
+先核对歌名、时长和版本，重名无法区分时询问用户。将完整 projectId 赋给 $id，运行 `& $runtime $cli inspect --home $library --song $id`。不要用列表序号代替。doctor 只检查配置存在性。
+
+处理交接回执时，pending 用返回的 request 查询 `& $runtime $cli status --home $library --request $request`。busy 时保留播放和草稿，不重复派发。核对窗口或回执后才报告已打开。命令报错先核对版本和输入。
