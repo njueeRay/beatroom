@@ -117,3 +117,59 @@ test('simultaneous ride, crash and pedal retain GM identities in both exports', 
     ]}), /冲突/);
   }
 });
+
+function written(pattern) {
+  const xml = buildMusicXml(score);
+  const notes = [...xml.matchAll(/<measure\b[^>]*>([\s\S]*?)<\/measure>/g)];
+  const measures = pattern.map(([left,right],i) =>
+    '<measure number="' + i + '"><barline location="left">' + left + '</barline>' +
+    notes[Math.min(i,1)][1] + '<barline location="right">' + right + '</barline></measure>');
+  return xml.slice(0, xml.indexOf('<measure ')) + measures.join('') + '</part></score-partwise>';
+}
+const begin = '<repeat direction="forward"/>';
+const end = '<repeat direction="backward"/>';
+const volta = (n, type) => '<ending number="' + n + '" type="' + type + '"/>';
+
+test('repeat count includes the original pass, keeps pickup separate and preserves voices', () => {
+  const input = written([['',''],[begin,'<repeat direction="backward" times="3"/>'],[begin,end]]);
+  const part = readScore(archive(input),'mxl').parts[0];
+  assert.deepEqual(part.bars.map(b => b.number), [0,1,1,1,2,2]);
+  assert.deepEqual(part.bars.map(b => b.beats), [1,4,4,4,4,4]);
+  assert.equal(part.bars[3].hits.find(h => h.instrument === 'snare').hand,'L');
+  assert.match(part.warnings.join(''), /展开至 6 小节/);
+});
+
+test('implicit opening repeat and two multi-measure endings follow playback order', () => {
+  const input = written([['',''],['',''],[volta(1,'start'),''],['',volta(1,'stop')+end],
+    [volta(2,'start'),''],['',volta(2,'discontinue')],['','']]);
+  const {bars} = readScore(Buffer.from(input),'xml').parts[0];
+  assert.deepEqual(bars.map(b => b.number), [0,1,2,3,0,1,4,5,6]);
+});
+
+test('unsupported navigation and excessive repeat counts never fall back to written order', () => {
+  for (const pattern of [
+    [[begin,''],[begin,end]],
+    [['',''],[begin,'']],
+    [['',''],['','<repeat direction="backward" times="5000"/>']],
+    [['',''],[volta(1,'start'),volta(1,'stop')+end]],
+    [['',''],[volta(2,'start'),volta(2,'stop')]],
+    [['',''],['',end],['',end]],
+  ]) assert.throws(() => readScore(Buffer.from(written(pattern)), 'xml'), /反复/);
+  for (const tag of ['<direction><sound dalsegno="1"/></direction>',
+    '<attributes><measure-style><measure-repeat type="start">1</measure-repeat></measure-style></attributes>']) {
+    const xml = buildMusicXml(score).replace('</measure>', tag + '</measure>');
+    assert.throws(() => readScore(Buffer.from(xml),'xml'), /反复/);
+  }
+});
+
+test('split GM kit offers a merged choice without doubling shared notes or changing source tracks', () => {
+  const track = (...pitches) => {
+    const body = Buffer.from([...pitches.flatMap(k => [0,0x99,k,90]),96,255,47,0]);
+    return Buffer.concat([Buffer.from('MTrk'),Buffer.from([0,0,0,body.length]),body]);
+  };
+  const file = Buffer.concat([Buffer.from('4d54686400000006000100030060','hex'),
+    track(42),track(36),track(38,42)]);
+  const {parts} = readScore(file,'mid');
+  assert.deepEqual(parts.map(p => p.bars[0].hits.map(h => h.midi)), [[42,36,38],[42],[36],[38,42]]);
+  assert.match(parts[0].warnings[0], /同刻/);
+});

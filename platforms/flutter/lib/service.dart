@@ -361,6 +361,7 @@ class LocalService {
     String? notation,
     bool media = true,
     bool personal = true,
+    Data? snapshots,
     String visibility = '',
     Future<bool> Function(int total, int recent)? confirmHistory,
   }) async {
@@ -388,6 +389,7 @@ class LocalService {
           if (personal && practice.isNotEmpty)
             'practice': {...practice}..remove('updatedAt'),
           if (personal) 'stems': style,
+          if (snapshots != null) 'snapshots': snapshots,
           'title': song['title'],
           'historySelection': {'token': plan['token'], 'count': recent},
         },

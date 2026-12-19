@@ -25,6 +25,12 @@ void main() {
       await v.add('入门 / 01', data);
       await v.add('标准版', {});
       expect(await ScoreVersions(home, a, b).read('入门 / 01'), data);
+      final payload = await v.forBackup();
+      expect(payload['origin'], b);
+      expect(payload['entries'], [
+        {'name': '入门 / 01', 'score': data},
+        {'name': '标准版', 'score': {}},
+      ]);
       expect(await v.names(), ['标准版', '入门 / 01']);
       expect(await ScoreVersions(home, a, a).names(), isEmpty);
       expect(await ScoreVersions(home, b, b).names(), isEmpty);

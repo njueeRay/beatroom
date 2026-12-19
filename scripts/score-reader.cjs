@@ -97,6 +97,82 @@ function unpack(data, gp = false) {
   return entry(root?.attr['full-path'], maxXml);
 }
 
+// Resolve repeats after decoding the written bars. Replaying raw XML would
+// incorrectly inherit divisions and time signatures from the end of a section.
+function playbackOrder(bars, measures, warnings) {
+  const unsupported = '反复或跳转结构无法可靠还原，请先在制谱软件中展开后导入。';
+  const result = [];
+  let start, first, ending, needSecond = false, repeated = false;
+  let hits = 0, cueSize = 0;
+  function append(bar) {
+    hits += bar.hits.length;
+    for (const text of bar.cues) cueSize += text.length + 1;
+    check(result.length < maxBars && hits <= 250000 && cueSize <= maxXml,
+      '反复展开后谱面过长，请分段导入。');
+    result.push(bar);
+  }
+  for (const [i, measure] of measures.entries()) {
+    const marks = children(measure, 'barline');
+    let close = false, plays;
+    for (const item of measure.items) {
+      check(!children(item, 'measure-style').some(style => child(style,'measure-repeat')), unsupported);
+      const sounds = item.tag === 'sound' ? [item] : children(item, 'sound');
+      for (const sound of sounds)
+        check(!['dacapo','dalsegno','tocoda','fine','forward-repeat','time-only'].some(k => k in sound.attr), unsupported);
+      check(!('time-only' in item.attr), unsupported);
+    }
+    for (const line of marks) {
+      const location = line.attr.location || 'right';
+      for (const mark of children(line, 'repeat')) {
+        const {direction, times} = mark.attr;
+        if (direction === 'forward') {
+          check(location === 'left' && start === undefined && !ending && !needSecond && times === undefined, unsupported);
+          start = i;
+        } else {
+          check(direction === 'backward' && location === 'right' && !plays, unsupported);
+          check(times === undefined || /^\d+$/.test(times), unsupported);
+          plays = Number(times ?? 2);
+          check(Number.isSafeInteger(plays) && plays >= 1 && plays <= maxBars, unsupported);
+        }
+      }
+      for (const mark of children(line,'ending')) {
+        const {type, number} = mark.attr;
+        if (type === 'start') {
+          check(location === 'left' && !ending && number === (needSecond ? '2' : '1'), unsupported);
+          ending = number;
+          if (ending === '1') first = i;
+          needSecond = false;
+        } else {
+          check(location === 'right' && (type === 'stop' || type === 'discontinue') &&
+            ending && number === ending && !close, unsupported);
+          close = true;
+        }
+      }
+    }
+    check(!needSecond, unsupported);
+    append(bars[i]);
+    if (plays) {
+      check(!ending || (ending === '1' && close && plays === 2), unsupported);
+      // A single omitted forward sign means "from the beginning".
+      check(start !== undefined || !repeated, unsupported);
+      const from = start ?? 0, stop = first ?? i+1;
+      check(from < stop, unsupported);
+      for (let pass = 1; pass < plays; pass++)
+        for (let j = from; j < stop; j++) append(bars[j]);
+      start = undefined;
+      repeated = true;
+    }
+    if (close) {
+      needSecond = ending === '1';
+      check(!needSecond || plays === 2, unsupported);
+      first = ending = undefined;
+    }
+  }
+  check(!needSecond && !ending && start === undefined, unsupported);
+  if (repeated) warnings.add('已按反复记号展开至 ' + result.length + ' 小节，请对照录音核对顺序。');
+  return result;
+}
+
 function musicXml(data) {
   const doc = xml(data);
   check(doc.tag === 'score-partwise', '请从制谱软件导出分谱式 MusicXML。');
@@ -114,7 +190,8 @@ function musicXml(data) {
     let divisions = 1, sig = signature(4,4), count = 0, missed = 0;
     const warnings = new Set();
     const bars = [];
-    for (const measure of children(part,'measure')) {
+    const measures = children(part,'measure');
+    for (const measure of measures) {
       check(bars.length < maxBars);
       let cursor = 0, span = 0, prev;
       const hits = [], cues = [];
@@ -124,7 +201,6 @@ function musicXml(data) {
           check(divisions > 0 && divisions <= 1e7);
           const time = child(item,'time');
           if (time) sig = signature(+value(time,'beats'), +value(time,'beat-type'));
-          if (child(child(item,'measure-style'),'measure-repeat')) warnings.add('小节反复请在原谱中展开后核对。');
         }
         if (item.tag === 'direction') {
           for (const group of children(item,'direction-type')) {
@@ -135,7 +211,6 @@ function musicXml(data) {
         }
         if (item.tag === 'note') for (const lyric of children(item, 'lyric'))
           cues.push(value(lyric, 'text') || '');
-        if (child(item,'repeat')) warnings.add('按书写顺序导入，未展开反复。');
         if (!['note','backup','forward'].includes(item.tag)) continue;
         if (child(item,'grace')) {
           warnings.add('装饰音未转为独立击打。');
@@ -172,7 +247,8 @@ function musicXml(data) {
         ...sig, beats:span || sig.beats, hits, cues});
     }
     if (missed) warnings.add('有 ' + missed + ' 个打击乐音符无法映射到鼓组。');
-    if (count) parts.push({id, name:value(def,'part-name') || id, bars, warnings:[...warnings]});
+    if (count) parts.push({id, name:value(def,'part-name') || id,
+      bars:playbackOrder(bars, measures, warnings), warnings:[...warnings]});
   }
   return {parts};
 }
@@ -234,6 +310,28 @@ function midi(data) {
     end = Math.max(end, tick);
     if (hits.length) parts.push({id:'T'+t, name:name || 'GM Drums '+t, hits,
       warnings:missed ? ['有 ' + missed + ' 个通道 10 音符不在鼓组映射内。'] : []});
+  }
+  if (parts.length > 1) {
+    // Some arrangements split one kit by instrument. Retain each original
+    // track as a separate choice, including genuine unisons within a track.
+    const warnings = [...new Set(parts.flatMap(p => p.warnings))];
+    const combined = [];
+    const previousTracks = new Set();
+    let overlap = false;
+    for (const part of parts) {
+      const keys = new Set();
+      for (const hit of part.hits) {
+        const key = hit.tick * 128 + hit.midi;
+        if (previousTracks.has(key)) overlap = true;
+        else combined.push(hit);
+        keys.add(key);
+      }
+      for (const key of keys) previousTracks.add(key);
+    }
+    combined.sort((a,b) => a.tick - b.tick);
+    warnings.unshift(overlap ? '不同轨的同刻同音只取第一轨，请确认各轨属于同一套鼓。'
+      : '已合并通道 10 的鼓轨，请确认各轨属于同一套鼓。');
+    parts.unshift({id:'kit', name:'合并全部鼓轨（' + parts.length + ' 轨）', hits:combined, warnings});
   }
   const boundaries = [...new Set([...meters.keys(), ...markers.keys()])].sort((a,b) => a-b);
   check(boundaries.length <= maxBars);
