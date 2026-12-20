@@ -9,7 +9,7 @@ Beatroom 的原创代码、文档与自制练习素材按 [Apache-2.0](../LICENS
 - [DrumLab](https://github.com/DomekRomek/DrumLab) 是独立调用的分析服务，参考版本的入口带有 AGPL-3.0-or-later 标识。有关许可请查看其 [上游说明](https://github.com/DomekRomek/DrumLab/blob/32d2a56a70bfcf7dfe1d1ef6782daa0790d5edbf/LICENSE.md)。
 - [Demucs](https://github.com/facebookresearch/demucs) 用于音源分离。[ADTOF-pytorch](https://github.com/xavriley/ADTOF-pytorch) 用于鼓击候选识别。[Beat This](https://github.com/CPJKU/beat_this) 用于节拍与小节首拍定位。仓库没有代为授予任何模型的再分发权。
 - 内置练习为短节奏格示例。基本功名称和分类可对照 [Percussive Arts Society](https://pas.org/rudiments/)。
-- 部分回归测试使用 Kevin MacLeod 的《Sax, Rock, and Roll》（ISRC USUAN1100086），取 00:12 至 00:42，转换为 44.1 kHz 双声道 PCM WAV。[曲目资料](https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100086)目前列出 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。历史测试记录标注 [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)，请按所用版本的来源核对。测试仅保留样本匹配标识，音乐需另行获取。
+- 部分回归测试使用 Kevin MacLeod 的《Sax, Rock, and Roll》（ISRC USUAN1100086），取 00:12 至 00:42，转换为 44.1 kHz 双声道 PCM WAV。[曲目存档与原始出处](https://commons.wikimedia.org/wiki/File:Sax,_Rock,_and_Roll_%28ISRC_USUAN1100086%29.mp3)标注 [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)。作者站点 incompetech.com 的同编号曲目页另列 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)，请核对所用版本。测试仅保留样本匹配标识，音乐需另行获取。
 
 ## Windows 便携包
 
