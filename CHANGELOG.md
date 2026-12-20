@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- 增加[实机演示](docs/demo.md)、[架构图](docs/architecture.md)、按小节提取慢练谱和逐击复听工具。
+- 修复部分多声部 MusicXML 不同结尾被重复播放的问题，调整双轨变速播放缓冲。
+
 ## [0.12.0] - 2026-12-20
 
 - 新增[练歌技能](skills/beatroom-practice/SKILL.md)，按需加载五个场景和桌面连接说明。

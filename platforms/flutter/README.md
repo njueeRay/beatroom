@@ -1,5 +1,7 @@
 # Beatroom · Windows 桌面版
 
+[安装发布版](../../docs/download.md) · [整体架构与数据流](../../docs/architecture.md) · [桌面命令](../../docs/cli.md) · [练歌技能](../../skills/beatroom-practice/SKILL.md)
+
 这份源码构建 Windows x64 的 `Beatroom.exe`。界面和乐谱由 Flutter 绘制，程序自行启动和回收本地服务。打开已有歌曲、曲库备份或示范曲无需安装分析模型。首次接触建议用《夜航》试练。
 
 ## 试一遍
@@ -36,6 +38,8 @@ New-Item -ItemType File output/preview/App/portable
 & ./output/preview/App/Beatroom.exe
 ```
 
+上面的命令构建与持续集成相同的正式窗口，目录名 preview 不会自动隔离窗口实例。若要在日常版以外试用，用新输出路径执行完整构建，追加 `--preview`。该模式使用单独的窗口标识并自动生成 `portable`，跳过手动创建标记的步骤。确认没有环境变量把测试版指向日常曲库。下方冷启动测试使用正式窗口构建。
+
 保留 App 整个目录，包含 Flutter 引擎、资源、Node、服务模块和许可证。首次使用以上便携布局时，曲库会创建在与 App 同级的 Library 下。省略 `portable` 标记时，默认放入当前用户本地应用数据目录下的 `Beatroom/FlutterPreview`。独立测试可用环境变量 `BEATROOM_DESKTOP_HOME` 指定新的绝对目录。不要同时给不同版本指定同一曲库。
 
 旧版 Web 用户先保存草稿，在原入口[备份整曲并选择携带进度](../../docs/transfer.md)，在新客户端点「恢复整曲包」。同名歌曲保留为独立副本。浏览器缓存、草稿及独立复核资料不会自动迁移。保留旧曲库，确认所有修订和音轨后再切换日常入口。
@@ -47,7 +51,9 @@ New-Item -ItemType File output/preview/App/portable
 | 模块 | 负责的行为 |
 | --- | --- |
 | `lib/main.dart`、`library.dart`、`practice.dart` | 窗口生命周期、曲库和播放操作 |
-| `lib/room.dart`、`service.dart` | 练习进度、服务进程、曲库标识、修订检查与文件提交 |
+| [room.dart](lib/room.dart) 与 [audio.dart](lib/audio.dart) | 练习进度、曲目切换与本机音频接口。播放位置以原音轨秒数为准 |
+| [service.dart](lib/service.dart) 与 [handoff.dart](lib/handoff.dart) | 启动服务、核对曲库与修订、处理 CLI 请求和回执 |
+| [import_session.dart](lib/import_session.dart) 与 [reanalysis.dart](lib/reanalysis.dart) | 导入任务、重新识别与差异复核 |
 | `lib/score*.dart`、`paper.dart` | 拍表、分声部、左右手、编辑、屏幕谱与打印 |
 | `lib/drills.dart`、`drill_sound.dart` | 基本功目录与示范节奏 |
 | `windows/runner.cpp`、`runner_files.h`、`audio.cpp` | Win32 窗口、文件对话框、WinMM、变速与采样时钟 |
@@ -75,7 +81,7 @@ dart platforms/flutter/test/service_smoke.dart output/preview/App output/check-l
 
 ## Windows 持续集成
 
-[Flutter 工作流](../../.github/workflows/flutter-windows.yml) 在主分支、桌面开发分支推送及拉取请求中运行，也可手动触发。干净检出后校验 Flutter 3.47.7、w64devkit 2.12.1 和 Node 22.24.0 的下载摘要，生成图标与基本功目录，按锁文件安装依赖，执行静态分析、单元测试和 Windows 构建。工作流只用合成示范，不上传曲库或发布成品。
+[Flutter 工作流](../../.github/workflows/flutter-windows.yml) 在主分支推送及拉取请求中运行，也可手动触发。干净检出后校验 Flutter 3.47.7、w64devkit 2.12.1 和 Node 22.24.0 的下载摘要，生成图标与基本功目录，按锁文件安装依赖，执行静态分析、单元测试和 Windows 构建。工作流只用合成示范，不上传曲库或发布成品。
 
 本地复验时，先正常关闭其他 Beatroom 窗口，使用上文不带个人音频参数的集成测试输出。请在可交互的 Windows 桌面运行。
 
@@ -88,6 +94,8 @@ python platforms/flutter/test/cold_start.py output/preview/App output/check-libr
 
 ## 与外部乐谱编辑器交换鼓谱
 
-进入一首可编辑的歌曲，选择 **校谱 → 导入乐谱并对齐**。可导入 MusicXML、MXL 或通道 10 的 MIDI，文件上限 16 MiB。若只拿到副歌，请先定位到副歌第一小节，选择从当前小节开始。检查范围和增删数量，放入草稿后复听，满意再保存。
+进入一首可编辑的歌曲，选择 **校谱 → 导入乐谱并对齐**。可导入 MusicXML、MXL、通道 10 的 MIDI 和部分 Guitar Pro `.gp` 文件，文件上限 16 MiB。若只拿到副歌，请先定位到副歌第一小节，选择从当前小节开始。检查范围和增删数量，放入草稿后复听，满意再保存。
 
 从 **校谱 → 导出与备份** 导出 MusicXML，用 MuseScore Studio 打开。修改后另存为 MusicXML 或 MXL，再导入同一首歌。请保留原谱，交换以鼓件与拍位为主。复杂反复请先展开，外部编辑器的页面布局可能改变。重合度表示与当前鼓谱的相似程度。
+
+如果总谱与录音的小节数不一致，先核实弱起和不同结尾。旧版 Guitar Pro 文件可先用制谱软件转成 MusicXML 或 MIDI。交接给助手时，建议先[只读比较](../../docs/cli.md)，需要时再生成审阅包。打开审阅包不会自动保存校订。
