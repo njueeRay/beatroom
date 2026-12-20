@@ -136,6 +136,48 @@ class ScoreDraft {
     };
   }
 
+  /// Regroup from an observed downbeat without inventing or shifting beats.
+  /// The unchanged prefix may include a pickup. Only the final bar may be short.
+  List<ScoreMap>? fourBeatPreview(int index) {
+    if (index < 0 || index >= bars.length || bars[index]['number'] == 0) {
+      return null;
+    }
+    final beats = <num>[];
+    final int number = bars[index]['number'];
+    var changed = false;
+    for (int i = index; i < bars.length; i++) {
+      final row = bars[i];
+      final times = (row['beats'] as List).cast<num>();
+      if (times.isEmpty ||
+          times.first != row['start'] ||
+          times.last >= row['end'] ||
+          (i > 0 && bars[i - 1]['end'] != row['start'])) {
+        return null;
+      }
+      changed |= row['timeSignature'] != '4/4';
+      for (final t in times) {
+        if (!t.isFinite || (beats.isNotEmpty && beats.last >= t)) return null;
+        beats.add(t);
+      }
+    }
+    if (!changed ||
+        beats.length < 4 ||
+        index + (beats.length + 3) ~/ 4 > 5000) {
+      return null;
+    }
+    return [
+      for (final row in bars.take(index)) {...row},
+      for (int i = 0; i < beats.length; i += 4)
+        {
+          'number': number + i ~/ 4,
+          'start': beats[i],
+          'end': i + 4 < beats.length ? beats[i + 4] : bars.last['end'],
+          'beats': beats.sublist(i, math.min(i + 4, beats.length)),
+          'timeSignature': '4/4',
+        },
+    ];
+  }
+
   void regroup(int index, int left) {
     if (!regroupChoices(index).containsKey(left))
       throw ArgumentError('无法按该方式重分小节。');

@@ -47,3 +47,8 @@
 保存谱面时，客户端同时提交 `projectId` 和预期 `revision`。服务核对请求与曲目身份并在写锁内检查修订。导出也需提供匹配的 `revision`。若工作谱缺失但仍有历史，项目返回 `recoveryRequired`，只允许预览并另存独立副本，禁止按初稿首存。
 
 备份预检和导出用请求体中的 `song` 选择曲目。导出时的 `historySelection` 含预检的 `token` 和最近历史份数 `count`，修订列表变化会返回冲突。省略选择时要求全部打包，超限会明确失败。恢复后新增的原曲音轨摘要和来源提示仅写入本机项目清单，备份仍采用 BRP1 格式。
+
+## 可选的复用和导出检查
+
+- `POST /api/reanalysis?song=…&reuse=latest` 校验历史候选的输入音频、时长、谱面摘要和事件。命中返回 200、`job.reused=true` 及 `candidate`。历史候选可能来自旧引擎。没有可用候选则返回 202 并启动正常分析，任务占用仍返回 409。需要新结果时省略 `reuse`。
+- `GET /api/export/musicxml?song=…&revision=…&report=1` 沿用导出的修订和摘要检查，返回 JSON。核对 `sourceHits`、`writtenHits` 和 `mergedHits`。`merges` 逐组记录小节、从零计的格位、鼓件、MIDI 音色和原始击打。省略 `report` 可下载乐谱。

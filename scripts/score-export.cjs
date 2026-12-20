@@ -70,20 +70,26 @@ function precedingIndex(values, time, guard = 0) {
   return Math.max(-1, low - 1);
 }
 
-function quantizeBars(score, mapping = mappedKit(score)) {
+function quantizeBars(score, mapping = mappedKit(score), report) {
   const bars = normaliseBars(score.bars);
   const anchors = ScoreTime.assignEvents(bars,score.events,kit);
   const labels = new Map((score.sticking ?? []).map(({instrument,time,occurrence,hand}) =>
     [`${instrument}:${time}:${occurrence}`,hand]));
-  if (labels.size || score.drumDetails?.length) for (const bar of bars) {
+  if (report || labels.size || score.drumDetails?.length) for (const bar of bars) {
     bar.sounds = new Map();
     bar.refs.forEach((row,beat) => row.forEach((cell,subdivision) => {
       for (const [id,indices] of cell) {
         const sounds = new Set();
+        const groups = report && indices.length > 1 ? new Map() : null;
         for (const index of indices) {
           const {time,occurrence} = anchors.get(id)[index];
           const sound = mapping.resolve(id,time,occurrence);
           sounds.add(sound);
+          if (report) report.sourceHits++;
+          if (groups) {
+            if (!groups.has(sound)) groups.set(sound, []);
+            groups.get(sound).push({time, occurrence});
+          }
           const hand = labels.get([id,time,occurrence].join(':'));
           if (hand) {
             const key = [beat*4+subdivision,sound.id].join(':');
@@ -92,11 +98,26 @@ function quantizeBars(score, mapping = mappedKit(score)) {
             bar.sticking.set(key,hands);
           }
         }
+        if (report) report.writtenHits += sounds.size;
+        if (groups) for (const [{midi},hits] of groups) {
+          if (hits.length > 1) report.merges.push({
+            bar:bar.number, slot:beat*4+subdivision, instrument:id, midi, hits,
+          });
+        }
         bar.sounds.set([beat*4+subdivision,id].join(':'),[...sounds]);
       }
     }));
   }
   return bars;
+}
+
+// The display grid groups identical GM sounds within a sixteenth.
+// Preserve original seconds and occurrence numbers for local review.
+function musicXmlReport(score) {
+  const report = {revision:score.revision ?? 0, sourceHits:0, writtenHits:0, merges:[]};
+  quantizeBars(score, mappedKit(score), report);
+  report.mergedHits = report.sourceHits - report.writtenHits;
+  return report;
 }
 
 function vlq(value) {
@@ -354,4 +375,4 @@ function buildMusicXml(score) {
   return lines.join('\n') + '\n';
 }
 
-module.exports = {buildMidi, buildMusicXml, quantizeBars};
+module.exports = {buildMidi, buildMusicXml, musicXmlReport, quantizeBars};

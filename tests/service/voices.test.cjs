@@ -2,7 +2,7 @@
 
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
-const {buildMusicXml, buildMidi} = require('../../scripts/score-export.cjs');
+const {buildMusicXml, buildMidi, musicXmlReport} = require('../../scripts/score-export.cjs');
 
 function score(events) {
   return {
@@ -10,6 +10,19 @@ function score(events) {
     events, stemStyle:'split', durationSeconds:4,
   };
 }
+
+test('MusicXML explains repeated hits at the same position without merging distinct sounds', () => {
+  const data = {...score({kick:[0, .01, .04], cymbal:[1,1,1], hihat:[1]}), revision:7,
+    drumDetails:[{instrument:'cymbal',time:1,occurrence:1,midi:51}]};
+  const before = structuredClone(data);
+  const report = musicXmlReport(data);
+  assert.deepEqual(report, {revision:7,sourceHits:7,writtenHits:4,mergedHits:3,merges:[
+    {bar:1,slot:0,instrument:'kick',midi:36,hits:[0,.01,.04].map(time => ({time,occurrence:0}))},
+    {bar:1,slot:4,instrument:'cymbal',midi:49,hits:[0,2].map(occurrence => ({time:1,occurrence}))},
+  ]});
+  assert.equal(buildMusicXml(data).match(/<unpitched>/g).length,report.writtenHits);
+  assert.deepEqual(data,before);
+});
 
 function notes(xml, voice) {
   return [...xml.matchAll(/<note>(.*?)<\/note>/gs)].map(match => match[1])

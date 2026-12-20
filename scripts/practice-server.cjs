@@ -3,7 +3,7 @@ const {createHash} = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const {EditError, backupPath, loadEdits, readEditRequest, saveEdits} = require('./practice-edits.cjs');
-const {buildMidi, buildMusicXml} = require('./score-export.cjs');
+const {buildMidi, buildMusicXml, musicXmlReport} = require('./score-export.cjs');
 
 const {createImporter, projectIdPattern} = require('./practice-import.cjs');
 const {getWaveform, readLayout} = require('./practice-waveform.cjs');
@@ -139,10 +139,14 @@ async function exportScore(req, res, format, query, context) {
   const score = {
     title, artist, durationSeconds: project.durationSeconds, revision,
     bars: edits?.bars ?? timeline.bars, events: edits?.events ?? events,
+    drumDetails: edits?.drumDetails,
     stemStyle: ['split','textbook','limbs'].includes(query.get('stems')) ? query.get('stems') : 'up',
     annotations: (edits?.annotations ?? []).filter(item => query.get(item.kind === 'lyric' ? 'lyrics' : 'notes') !== '0'),
     sticking: query.get('sticking') === '0' ? [] : edits?.sticking ?? [],
   };
+  if (format === 'musicxml' && query.get('report') === '1') {
+    return sendJson(res, 200, musicXmlReport(score));
+  }
   const bytes = format === 'midi' ? buildMidi(score) : Buffer.from(buildMusicXml(score), 'utf8');
   const info = exportTypes[format];
   const name = title.replace(/[^a-z0-9_-]+/gi, '-').replace(/^-|-$/g, '').slice(0, 60) || 'drum-score';

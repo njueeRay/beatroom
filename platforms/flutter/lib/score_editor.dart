@@ -99,12 +99,14 @@ class _EditorState extends State<_Editor> {
     super.dispose();
   }
 
-  DeckAudio? preview;
+  DeckAudio? preview, backing;
   File? clip;
   Timer? stopTimer;
 
   void stopPreview() {
     stopTimer?.cancel();
+    backing?.dispose();
+    backing = null;
     preview?.dispose();
     preview = null;
     try {
@@ -271,24 +273,153 @@ class _EditorState extends State<_Editor> {
 
   bool grouped = false;
 
+  Future<void> compareGrouping(List<ScoreMap> proposed) async {
+    final source = draft.bars;
+    final starts = source.skip(index).map((b) => b['start']).toSet();
+    final after = proposed.skip(index).map((b) => b['start']).toSet();
+    final changedStarts = {
+      ...starts.difference(after),
+      ...after.difference(starts),
+    };
+    final beats = proposed
+        .skip(index)
+        .expand((b) => (b['beats'] as List).cast<num>())
+        .toList();
+    final change = beats.indexWhere(changedStarts.contains);
+    final window = beats.skip(change > 4 ? change - 4 : 0).take(9).toList();
+    final start = window.first.toDouble();
+    final end = window.length == 9
+        ? window.last.toDouble()
+        : secondsOf(source.last['end']);
+    final duration = (end - start).clamp(0.0, 12.0).toDouble();
+    String? error;
+    stopPreview();
+
+    void play(Set<dynamic> accents, StateSetter redraw) {
+      stopPreview();
+      try {
+        final clicks = ScoreDraft({
+          'timeline': {'bars': []},
+          'events': {
+            for (final drum in ['snare', 'hihat'])
+              drum: [
+                for (final t in window)
+                  if (t < start + duration &&
+                      accents.contains(t) == (drum == 'snare'))
+                    t,
+              ],
+          },
+        });
+        final file = clip = File(
+          '${widget.scratch!.path}/meter-$pid-${DateTime.now().microsecondsSinceEpoch}.wav',
+        );
+        file.parent.createSync(recursive: true);
+        renderReferenceSample(file, clicks, duration, offset: start);
+        final player = preview = DeckAudio();
+        player.open(file.absolute.path);
+        final track = backing = DeckAudio();
+        track.open(widget.wavePath!());
+        track.seek(start);
+        playTogether(track, player);
+        stopTimer = Timer(
+          Duration(milliseconds: (1000 * duration).ceil()),
+          stopPreview,
+        );
+        redraw(() => error = null);
+      } catch (_) {
+        stopPreview();
+        redraw(() => error = '试听失败，请检查音轨或音频设备。');
+      }
+    }
+
+    final accept = await showDialog<bool>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, redraw) => AlertDialog(
+          title: const Text('从这一拍开始数四拍？'),
+          scrollable: true,
+          content: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text('第 ${bar.number} 小节（${bar.start.toStringAsFixed(2)} 秒）至曲末'),
+              Text(
+                '原分组 ${source.length - index} 小节 → 4/4 分组 ${proposed.length - index} 小节',
+              ),
+              const Text('保留每一拍和鼓点时间。若后面有变拍，请只调整相邻小节。'),
+              if (widget.scratch != null &&
+                  widget.wavePath != null &&
+                  change >= 0) ...[
+                const SizedBox(height: 12),
+                Text('从 ${start.toStringAsFixed(2)} 秒试听，军鼓提示每小节第一拍。'),
+                Wrap(
+                  children: [
+                    for (final option in [('原分组', starts), ('四拍分组', after)])
+                      TextButton.icon(
+                        icon: const Icon(Icons.play_arrow),
+                        label: Text(option.$1),
+                        onPressed: () => play(option.$2, redraw),
+                      ),
+                    IconButton(
+                      onPressed: stopPreview,
+                      tooltip: '停止试听',
+                      icon: const Icon(Icons.stop),
+                    ),
+                  ],
+                ),
+                if (error != null) Text(error!),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('保留原分组'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('预览四拍分组'),
+            ),
+          ],
+        ),
+      ),
+    );
+    stopPreview();
+    if (!mounted || accept != true) return;
+    update(() {
+      draft.bars.replaceRange(index, source.length, proposed.skip(index));
+      grouped = true;
+    });
+    resetCalibration();
+  }
+
   Widget regroupButton() {
     final choices = draft.regroupChoices(index);
-    if (choices.isEmpty || grouped) return const SizedBox.shrink();
+    if (grouped) return const SizedBox.shrink();
+    final proposed = draft.fourBeatPreview(index);
+    if (choices.isEmpty && proposed == null) return const SizedBox.shrink();
     final a = bar.number, b = a + 1;
     return PopupMenuButton<int>(
-      tooltip: '与下一小节重分组',
+      tooltip: '重分组',
       enabled: !pending,
       popUpAnimationStyle: AnimationStyle.noAnimation,
       itemBuilder: (_) => [
-        PopupMenuItem<int>(
-          enabled: false,
-          child: Text('第 $a、$b 小节 · 保留拍点和击打时间'),
-        ),
+        if (choices.isNotEmpty)
+          PopupMenuItem<int>(
+            enabled: false,
+            child: Text('第 $a、$b 小节 · 保留拍点和击打时间'),
+          ),
         for (final choice in choices.entries)
           PopupMenuItem(value: choice.key, child: Text(choice.value)),
+        if (proposed != null)
+          const PopupMenuItem(value: -1, child: Text('从这里到曲末按 4/4 分组…')),
       ],
       onSelected: (count) {
         if (!mounted) return;
+        if (count == -1) {
+          compareGrouping(proposed!);
+          return;
+        }
         update(() {
           draft.regroup(index, count);
           grouped = true;
@@ -297,12 +428,18 @@ class _EditorState extends State<_Editor> {
       },
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
-        child: Text(
-          '$a + $b  重分组 ▾',
-          style: TextStyle(
-            color: pending ? scoreMuted : scoreAccent,
-            fontWeight: FontWeight.w600,
-          ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              '重分组',
+              style: TextStyle(
+                color: pending ? scoreMuted : scoreAccent,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const Icon(Icons.arrow_drop_down, size: 18),
+          ],
         ),
       ),
     );

@@ -165,6 +165,8 @@ test('旧客户端跨服务重启仍绑定原曲，当前谱丢失时只读恢�
   assert.match(page.headers.get('content-type'), /application\/json/);
   const score = (await project()).edits;
   score.annotations[0].text = '只改第一首';
+  score.events.cymbal = [.5,.51,.52];
+  score.drumDetails = [{instrument:'cymbal',time:.51,occurrence:0,midi:51}];
   await stop();
   stop = await startServer(dir, b.id, port);
   assert.equal((await put('', score)).status, 400);
@@ -188,7 +190,17 @@ test('旧客户端跨服务重启仍绑定原曲，当前谱丢失时只读恢�
     assert.deepEqual(params.getAll('song'), [a.id]);
     assert.deepEqual(params.getAll('storage'), [loaded.storageId]);
   }
-  assert.equal((await fetch(base + '/api/export/midi' + song + '&revision=6')).status, 200);
+  const midi = await fetch(base + '/api/export/midi' + song + '&revision=6');
+  assert.equal(midi.status, 200);
+  assert.ok(Buffer.from(await midi.arrayBuffer()).includes(Buffer.from([0x99,51,96])));
+  const route = base + '/api/export/musicxml' + song;
+  assert.match(await (await fetch(route + '&revision=6')).text(), /<instrument id="P1-cymbal-51"/);
+  assert.equal((await fetch(route + '&revision=5&report=1')).status,409);
+  assert.equal((await fetch(route + '&revision=6&report=1&digest=old')).status,409);
+  const report = await (await fetch(route + '&revision=6&report=1')).json();
+  assert.deepEqual(report,{revision:6,sourceHits:5,writtenHits:4,mergedHits:1,merges:[
+    {bar:1,slot:4,instrument:'cymbal',midi:49,hits:[.5,.52].map(time => ({time,occurrence:0}))},
+  ]});
   assert.equal((await fetch(base + '/api/revisions' + song)).status, 200);
   assert.equal((await fetch(base + '/api/revisions/copy', {method:'POST'})).status, 400);
   await stop();

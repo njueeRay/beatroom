@@ -1,4 +1,4 @@
-"""Check only the leading boundary of a fresh 100 Hz ADTOF transcription.
+"""Review weak attacks and the leading boundary of a fresh 100 Hz ADTOF transcription.
 
 ADTOF's moving baseline extends the first frame back into the missing context.
 At frame zero even a full-scale attack can never exceed typical thresholds after
@@ -36,14 +36,45 @@ def candidates(frames, thresholds):
     return result
 
 
+def weak_hits(frames, thresholds):
+    """Bounded listening hints, never insert these peaks into the score."""
+    import numpy as np
+    if frames.ndim != 2 or frames.shape[1] != len(CHANNELS) or len(frames) < 6:
+        return []
+    ranked = []
+    for name, floor in [('snare', .16), ('tom', .28)]:
+        x = frames[:, CHANNELS.index(name)]
+        if not np.isfinite(x).all() or x.min() < 0 or x.max() > 1:
+            continue
+        # Match the 100 Hz detector's ten-frame history and one-frame lookahead.
+        avg = np.convolve(np.pad(x, (10, 1), mode='edge'), np.ones(12)/12, 'valid')
+        z = x - avg
+        y = z[2:-1]
+        peaks = (y >= z[:-3]) & (y >= z[1:-2]) & (y > z[3:])
+        strong = np.flatnonzero(peaks & (y >= thresholds[name])) + 2
+        last = -9
+        for frame in np.flatnonzero(peaks & (y >= floor) & (y < thresholds[name])) + 2:
+            i = np.searchsorted(strong, frame)
+            if frame - last <= 8 or (i and frame - strong[i-1] <= 8) or (
+                    i < len(strong) and strong[i] - frame <= 8):
+                continue
+            ranked.append((float(z[frame]/thresholds[name]), int(frame), name))
+            last = frame
+    return [dict(time=i/100, instrument=name)
+            for _, i, name in sorted(ranked, reverse=True)[:32]]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('activations', type=Path)
+    parser.add_argument('--review', action='store_true')
     thresholds = json.load(sys.stdin)
     args = parser.parse_args()
     import numpy as np
     frames = np.load(args.activations, mmap_mode='r', allow_pickle=False)
     picks = candidates(frames, thresholds) if frames.ndim == 2 else []
+    if args.review:
+        picks = dict(leading=picks, weakHits=weak_hits(frames, thresholds))
     print(json.dumps(picks))
 
 

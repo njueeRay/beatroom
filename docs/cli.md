@@ -102,3 +102,21 @@ $jobId = '替换为要操作的 job.id'
 也可在源码根目录使用 Node.js 22，运行 `node scripts/practice-clip.cjs input.musicxml 0 5 8 65 practice.musicxml`。选取第一条鼓轨，按展开后的演奏顺序提取第 5 至 8 小节，生成 65 BPM 的新谱。目标已存在时停止。
 
 确认输出中的鼓点数和警告，再在 Studio 打开新谱。仅支持完整的四分音符拍小节和十六分网格，见[使用边界](../skills/beatroom-practice/references/practice.md)。
+
+## 查找值得复听的位置
+
+在支持 `audit` 的版本中，使用 `list` 返回的完整歌曲编号。此命令只读已保存的谱面，无需启动播放或模型。
+
+```powershell
+& $runtime $cli audit --home $library --song $id
+```
+
+| 返回字段 | 如何使用 |
+| --- | --- |
+| `baseDigest`、`revision` | 对照前确认谱面未变。未保存的草稿不在报告内 |
+| `pulseBpm`、`tempoConflict` | 用拍距中位数估算速度。与原分析速度接近二倍或一半时，分别按两种速度数拍，检查首拍和段落。变速曲、复合拍须按段听 |
+| `listen` | 新导入时记录的疑似军鼓弱击，按时间和小节复听。已存在相距不超过 80 毫秒的同类击打会被过滤 |
+| `experimentalToms` | 实验性通鼓线索，误报较多，仅在核对过门时使用 |
+| `musicXml.merges` | 量化后落到同格同音色的多次击打。按原时间听，再决定用 MIDI 或手工细分 |
+
+两类弱击共保留最多 32 个候选。`weakHitsAvailable=false` 表示没有这批分析信息，旧曲仍可检查拍速和导出。提示不会改谱，也不能证明该处确有漏击。

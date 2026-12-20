@@ -198,3 +198,47 @@ test('副本项目以实际 WAV 确认来源，音轨被换成等长录音后旧
   assert.equal((await call('GET', {id})).status, 422);
   assert.equal((await call('GET', {id}, false, {...context, projectId: hash('other')})).status, 404);
 });
+
+test('显式复用最近候选，离线可用且不复制记录，普通重跑仍生成独立版本', async t => {
+  const {client, run, snapshot, candidateDir} = await fixture(t);
+  const before = await snapshot();
+  const first = client(run);
+  const reuse = {reuse: 'latest'};
+  assert.equal((await first.call('POST', reuse)).status, 202);
+  const {job: {id}} = await first.wait();
+  let checks = 0;
+  const offline = client(run, async () => { checks++; return {ready: false}; });
+  const cached = await offline.call('POST', reuse);
+  assert.equal(cached.status, 200);
+  assert.equal(cached.job.id, id);
+  assert.equal(cached.job.reused, true);
+  assert.equal(checks, 0);
+  assert.deepEqual(cached.candidate, (await first.call('GET', {id})).candidate);
+  assert.deepEqual(await fs.readdir(candidateDir), [id]);
+  assert.equal((await first.call('POST')).status, 202);
+  const fresh = await first.wait();
+  assert.notEqual(fresh.job.id, id);
+  assert.equal(fresh.candidates.length, 2);
+  assert.equal((await offline.call('POST', reuse)).candidate.id, fresh.job.id);
+  assert.deepEqual(await snapshot(), before);
+});
+
+test('复用拒绝损坏的谱和等长替换的音频，不覆盖旧候选', async t => {
+  const {client, run, context, candidateDir} = await fixture(t);
+  const {call, wait} = client(run);
+  for (const query of ['reuse=other', 'reuse=latest&reuse=latest', 'reuse=latest&id=' + randomUUID()])
+    assert.equal((await call('POST', query)).status, 400);
+  assert.equal((await call('GET', 'reuse=latest')).status, 400);
+  await call('POST');
+  const original = await wait();
+  const dir = path.join(candidateDir, original.job.id);
+  await fs.appendFile(path.join(dir, 'score.json'), ' ');
+  assert.equal((await call('POST', 'reuse=latest')).status, 202);
+  assert.equal((await wait()).candidates.length, 2);
+  const input = path.join(context.projectDir, 'input.wav');
+  const bytes = await fs.readFile(input);
+  bytes[100] ^= 1;
+  await fs.writeFile(input, bytes);
+  assert.equal((await call('POST', 'reuse=latest')).status, 202);
+  assert.equal((await wait()).candidates.length, 3);
+});

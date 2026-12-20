@@ -15,7 +15,7 @@ const {scoreIdentity} = require('./transfer.cjs');
 const commands = new Map([
   ['doctor',['home']], ['list',['home']], ['status',['home','request']],
   ['cancel',['home','job']], ['retry',['home','job','audio']],
-  ['inspect',['home','song']],
+  ['inspect',['home','song']], ['audit',['home','song']],
   ['compare',['home','song','score','part','start']],
   ['propose',['home','song','score','part','start','out']],
   ['open',['review','home']], ['import',['audio','home']],
@@ -214,6 +214,25 @@ async function run([command,...args], dispatch = send, evaluationOnly = false) {
   const meta = {storage,song,baseDigest,revision:edits?.revision ?? 0, durationSeconds,estimatedBpm,
     title:catalog.title(song,path.parse(project.sourceName).name), bars:(edits ?? timeline).bars.length};
   if (command === 'inspect') return meta;
+  if (command === 'audit') {
+    const bars = edits?.bars ?? timeline.bars;
+    const hits = edits?.events ?? events;
+    const beats = bars.flatMap(b=>b.beats);
+    const gaps = beats.slice(1).map((t,i)=>t-beats[i]).filter(d=>d>0).sort((a,b)=>a-b);
+    const pulseBpm = gaps.length ? 60/gaps[Math.floor(gaps.length/2)] : null;
+    const ratio = estimatedBpm/pulseBpm;
+    const tempoConflict = Boolean(pulseBpm && (Math.abs(ratio-2)<.08 || Math.abs(ratio-.5)<.02));
+    const source = Array.isArray(project.weakHits) ? project.weakHits : null;
+    const cues = (source ?? []).slice(0,32)
+      .filter(h=>['snare','tom'].includes(h?.instrument) && Number.isFinite(h.time) &&
+        h.time>=0 && h.time<durationSeconds && !hits[h.instrument]?.some(t=>Math.abs(t-h.time)<=.080001))
+      .map(({instrument,time})=>({instrument,time,bar:bars.find(b=>b.start<=time && time<b.end)?.number}));
+    const {musicXmlReport} = require('./score-export.cjs');
+    return {...meta, pulseBpm, tempoConflict, weakHitsAvailable:source!==null,
+      listen:cues.filter(c=>c.instrument==='snare'),
+      experimentalToms:cues.filter(c=>c.instrument==='tom'),
+      musicXml:musicXmlReport({bars,events:hits,drumDetails:edits?.drumDetails,revision:meta.revision})};
+  }
   await input(opt.score,/\.(musicxml|xml|mxl|midi|mid|gp)$/i,16*MiB);
   const ext = path.extname(opt.score).slice(1).toLowerCase();
   const bytes = await fs.readFile(opt.score);
