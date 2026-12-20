@@ -103,7 +103,7 @@ def match_onsets(reference, detected, window=0.05):
     # sweep avoids the tree unless a hit could match multiple neighbours.
     pairs = []
     j = 0
-    for i in left:
+    for index, i in enumerate(left):
         t = micros(reference[i])
         while j < len(times) and times[j] < t - radius:
             j += 1
@@ -111,15 +111,23 @@ def match_onsets(reference, detected, window=0.05):
             break
         if times[j] > t + radius:
             continue
-        if ((j + 1 < len(times) and times[j + 1] <= t + radius)
-                or (pairs and pairs[-1][1] == j)):
-            pairs = None
+        if pairs and pairs[-1][1] == j:
+            # The previous reference competes for this detection too.
+            # Reconsider it, but keep the independent prefix.
+            index, _ = pairs.pop()
             break
-        pairs.append((i, j))
-    if pairs is not None:
-        return _onset_report(reference, detected, window,
-                             ((i, right[j]) for i, j in reversed(pairs)))
+        if j + 1 < len(times) and times[j + 1] <= t + radius:
+            break
+        pairs.append((index, j))
+    else:
+        index = len(left)
 
+    prefix = [(left[k], right[j]) for k, j in reversed(pairs)]
+    if index == len(left) or j == len(times):
+        return _onset_report(reference, detected, window, prefix)
+
+    # Earlier detections cannot match the remaining references.
+    left, right, times = left[index:], right[j:], times[j:]
     tree = [0] * (len(times) + 1)
     scores = [(0, 0.)]
     links = [None]
@@ -154,6 +162,7 @@ def match_onsets(reference, detected, window=0.05):
     while pos:
         pos, i, j = links[pos]
         pairs.append((i, j))
+    pairs.extend(prefix)
     return _onset_report(reference, detected, window, pairs)
 
 
