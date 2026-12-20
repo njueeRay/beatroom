@@ -308,10 +308,26 @@ class Measure {
     return i + (time - pulses[i]) / (boundary(i + 1) - pulses[i]);
   }
 
+  // A ride or bell shares the top line with the high tom. Reserve room
+  // for a second head column even when the two parts use different stems.
+  bool hasTopLinePair(int slot) {
+    final hits = slots[slot];
+    if (hits.length < 2) return false;
+    bool metal = false, tom = false;
+    for (final hit in hits) {
+      final id = symbol(hit);
+      metal |= id == 'ride' || id == 'bell';
+      tom |= id == 'high';
+    }
+    return metal && tom;
+  }
+
   double get minimumWidth {
-    final pair = slots.any(
-      (s) =>
-          s.any((v) => v.drum == 'hihat') && s.any((v) => v.drum == 'cymbal'),
+    final pair = slots.asMap().entries.any(
+      (entry) =>
+          hasTopLinePair(entry.key) ||
+          (entry.value.any((v) => v.drum == 'hihat') &&
+              entry.value.any((v) => v.drum == 'cymbal')),
     );
     return 54.0 + pulses.length * (pair ? 82.0 : 61.0);
   }

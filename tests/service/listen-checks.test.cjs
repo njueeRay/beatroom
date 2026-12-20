@@ -44,3 +44,31 @@ test('a missing pulse between matching grooves is suggested without editing the 
   assert.ok(listeningChecks(bars, events).some(x=>x.kind==='contrast' && x.time===3.75));
   assert.deepEqual(events, saved);
 });
+
+test('each shared cymbal cell in a fill can be heard without proposing a deletion', () => {
+  const {proposals} = require('../../scripts/song-review.cjs');
+  const bars = [{number:1,start:0,end:2,beats:[0,.5,1,1.5],timeSignature:'4/4'}];
+  const events = {kick:[0],hihat:[.5,.75,.76,1],cymbal:[.49,.75,1.125]};
+  const before = structuredClone(events);
+  const checks = listeningChecks(bars,events).filter(t=>t.kind==='unison');
+  assert.deepEqual(checks.map(t=>[t.time,t.beat]), [[.5,2],[.75,2]]);
+  const items = proposals({bars,events},[]);
+  assert.deepEqual(items.map(t=>t.time), [.5,.75]);
+  assert.ok(items.every(t=>!t.from && !t.to && !t.merge));
+  const overlap = proposals({bars,events},[],[{time:.75,reason:'transient'}]);
+  assert.deepEqual(overlap.map(t=>t.time), [.5,.75]);
+  assert.equal(overlap[1].reason,'transient');
+  assert.deepEqual(events,before);
+});
+
+test('extra cymbal cues do not crowd out distinct bars on the review sheet', () => {
+  const {proposals} = require('../../scripts/song-review.cjs');
+  const bars = Array.from({length:99},(_,i)=>({
+    number:i+1,start:i,end:i+1,beats:[i],timeSignature:'1/4'
+  }));
+  const hits = bars.flatMap(b=>[b.start,b.start+.5]);
+  const items = proposals({bars,events:{hihat:hits,cymbal:hits}},[]);
+  assert.equal(items.length,198);
+  const page = items.slice(0,100).map(t=>t.time);
+  assert.deepEqual(page,[0,.5,...bars.slice(1).map(b=>b.start)]);
+});

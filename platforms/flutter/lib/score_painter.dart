@@ -89,6 +89,9 @@ class _Engraver extends StaffInk {
   final StaffGeometry g;
   final Map<Strike, String> hands;
 
+  @override
+  bool separateTopLine(int slot) => g.measure.hasTopLinePair(slot);
+
   void draw(String notation) {
     final bar = g.measure;
     staff(g.width, g.signature, bar.meter);
@@ -235,6 +238,36 @@ class StaffInk {
     }
   }
 
+  bool separateTopLine(int slot) => false;
+
+  // Opposing voices keep the tom on its own stem and shift the entire
+  // upper chord, including flags and both ends of every beam.
+  double voiceX(VoiceNote note) {
+    final drums = note.drums;
+    final moved =
+        !drums.contains('high') &&
+        !drums.contains('hihat') &&
+        !drums.contains('open') &&
+        (drums.contains('ride') || drums.contains('bell')) &&
+        separateTopLine(note.slot);
+    return slotX(note.slot) + (moved ? 10.0 : 0.0);
+  }
+
+  // Shared heads straddle the stem. Displace to the right to leave
+  // the clef and time signature clear at the start of a measure.
+  bool _displaced(Set<String> drums, String id) =>
+      ((id == 'cymbal' || id == 'ride' || id == 'bell') &&
+          (drums.contains('hihat') || drums.contains('open'))) ||
+      ((id == 'ride' || id == 'bell') && drums.contains('high'));
+
+  double headX(VoiceNote note, String id) =>
+      voiceX(note) + (_displaced(note.drums, id) ? 8.4 : 0);
+
+  double stemX(VoiceNote note, bool down) {
+    final between = down && note.drums.any((id) => _displaced(note.drums, id));
+    return voiceX(note) + (down && !between ? -4.0 : 4.0);
+  }
+
   void voice(List<VoiceNote> notes, bool down, double restY) {
     for (int i = 0; i < notes.length;) {
       final first = notes[i];
@@ -252,19 +285,15 @@ class StaffInk {
       final tip = down
           ? allY.reduce(math.max) + 25
           : math.min(32.0, allY.reduce(math.min) - 21);
-      final stemOffset = down ? -4.0 : 4.0;
       final extra = tip + (down ? -5 : 5);
       for (int j = 0; j < run.length; j++) {
         final n = run[j];
-        final x = slotX(n.slot), stem = x + stemOffset;
+        final stem = stemX(n, down);
         final ys = n.drums.map((id) => y[id]!);
         final root = down ? ys.reduce(math.min) : ys.reduce(math.max);
         line(stem, root, stem, tip, 1.35);
         for (final id in n.drums) {
-          _head(
-            x + (id == 'cymbal' && n.drums.contains('hihat') ? 8.4 : 0),
-            id,
-          );
+          _head(headX(n, id), id);
         }
         if (run.length == 1) {
           if (n.length <= 2) _flag(stem, tip, down);
@@ -272,13 +301,7 @@ class StaffInk {
         } else if (n.length == 1) {
           final next = j + 1 < run.length ? run[j + 1] : null;
           if (next != null && next.length == 1) {
-            line(
-              stem - .55,
-              extra,
-              slotX(next.slot) + stemOffset + .55,
-              extra,
-              3,
-            );
+            line(stem - .55, extra, stemX(next, down) + .55, extra, 3);
           } else if (j == 0 || run[j - 1].length != 1) {
             line(stem, extra, stem + (next == null ? -6 : 6), extra, 3);
           }
@@ -286,9 +309,9 @@ class StaffInk {
       }
       if (run.length > 1)
         line(
-          slotX(first.slot) + stemOffset - .6,
+          stemX(first, down) - .6,
           tip,
-          slotX(run.last.slot) + stemOffset + .6,
+          stemX(run.last, down) + .6,
           tip,
           3.35,
         );

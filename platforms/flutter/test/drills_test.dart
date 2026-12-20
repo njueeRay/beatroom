@@ -18,6 +18,42 @@ void main() {
         .cast<Map<String, dynamic>>();
   });
 
+  for (final staff in [false, true]) {
+    testWidgets('resume shows saved bar on short screen (staff $staff)', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(960, 600);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final dir = Directory.systemTemp.createTempSync('beatroom-resume-');
+      final state = File('${dir.path}/exercise.json')
+        ..writeAsStringSync(
+          jsonEncode({'id': 'fill-sixteenth', 'position': 28, 'staff': staff}),
+        );
+      addTearDown(() {
+        state.deleteSync();
+        dir.deleteSync();
+      });
+      await tester.pumpWidget(
+        MaterialApp(
+          home: DrillsPage(scratch: dir, progress: state),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final beat = find.byKey(
+        ValueKey(staff ? 'staff-step-28' : 'step-snare-28'),
+      );
+      final viewport = find.ancestor(
+        of: beat,
+        matching: find.byType(SingleChildScrollView),
+      );
+      expect(tester.getRect(viewport).contains(tester.getCenter(beat)), isTrue);
+      await tester.pumpWidget(const SizedBox.shrink());
+      expect(jsonDecode(state.readAsStringSync())['position'], 28);
+    });
+  }
+
   for (final ratio in [1.0, 1.25, 1.5]) {
     testWidgets('staff and grid keep position at scale $ratio', (tester) async {
       tester.view.devicePixelRatio = ratio;

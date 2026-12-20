@@ -71,7 +71,18 @@ function proposals(score, hints, attacks=[]) {
     if (!seen.has(key)) {items.push(item);seen.add(key);}
   }
   const checks = listeningChecks(score.bars,score.events);
+  // Extra cymbal cells in a bar must not displace the first cue for other
+  // bars or more specific evidence on a bounded review sheet.
+  const repeats = [];
+  const covered = new Set();
   for (const tip of checks) {
+    if (tip.kind==='unison') {
+      if (covered.has(tip.number)) {
+        repeats.push({time:tip.time,merge:false,reason:tip.title+'。'+tip.detail});
+        continue;
+      }
+      covered.add(tip.number);
+    }
     const merge = tip.mergeIndex!==undefined;
     add({time:merge ? score.bars[tip.mergeIndex].start : tip.time,merge,
       reason:tip.title+'。'+tip.detail});
@@ -91,7 +102,16 @@ function proposals(score, hints, attacks=[]) {
     if (time>=0 && time<score.bars.at(-1).end && !items.some(r=>Math.abs(r.time-time)<.03)) add({time,reason});
   }
   const rank=item=>item.to ? 0 : item.merge ? 1 : 2;
-  return items.sort((a,b)=>rank(a)-rank(b)||a.time-b.time);
+  const order=(a,b)=>rank(a)-rank(b)||a.time-b.time;
+  items.sort(order);
+  if (!repeats.length) return items;
+  const occupied = new Set(items.map(item=>item.time));
+  const count = items.length;
+  for (const item of repeats) if (!occupied.has(item.time)) add(item);
+  if (count>=100) return items;
+  // Keep the first page chronological within each priority. Callers still
+  // receive the entire list so they can report the omitted count.
+  return items.slice(0,100).sort(order).concat(items.slice(100));
 }
 async function run(argv) {
   const {values:v} = parseArgs({args:argv, options:{

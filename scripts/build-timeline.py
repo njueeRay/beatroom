@@ -99,6 +99,27 @@ def match_onsets(reference, detected, window=0.05):
 
     radius = micros(window)
     times = [micros(detected[j]) for j in right]
+    # Most same-drum hits have only one possible partner. A monotone
+    # sweep avoids the tree unless a hit could match multiple neighbours.
+    pairs = []
+    j = 0
+    for i in left:
+        t = micros(reference[i])
+        while j < len(times) and times[j] < t - radius:
+            j += 1
+        if j == len(times):
+            break
+        if times[j] > t + radius:
+            continue
+        if ((j + 1 < len(times) and times[j + 1] <= t + radius)
+                or (pairs and pairs[-1][1] == j)):
+            pairs = None
+            break
+        pairs.append((i, j))
+    if pairs is not None:
+        return _onset_report(reference, detected, window,
+                             ((i, right[j]) for i, j in reversed(pairs)))
+
     tree = [0] * (len(times) + 1)
     scores = [(0, 0.)]
     links = [None]
@@ -122,20 +143,27 @@ def match_onsets(reference, detected, window=0.05):
             offset = abs(detected[right[j]] - reference[i])
             pos = len(scores)
             scores.append((count + 1, cost - offset))
-            links.append((prev, i, right[j], offset))
+            links.append((prev, i, right[j]))
             k = j + 1
             while k < len(tree):
                 if scores[pos] > scores[tree[k]]:
                     tree[k] = pos
                 k += k & -k
     pos = best(len(times))
-    used_left, used_right, errors = set(), set(), []
+    pairs = []
     while pos:
-        pos, i, j, offset = links[pos]
+        pos, i, j = links[pos]
+        pairs.append((i, j))
+    return _onset_report(reference, detected, window, pairs)
+
+
+def _onset_report(reference, detected, window, pairs):
+    used_left, used_right, errors = set(), set(), []
+    for i, j in pairs:
         used_left.add(i)
         used_right.add(j)
-        errors.append(offset)
-    n, a, b = len(errors), len(left), len(right)
+        errors.append(abs(reference[i] - detected[j]))
+    n, a, b = len(errors), len(reference), len(detected)
     return dict(matches=n, missed=[v for i, v in enumerate(reference) if i not in used_left],
                 extra=[v for i, v in enumerate(detected) if i not in used_right],
                 reference=a, detected=b, toleranceMs=window * 1000,
