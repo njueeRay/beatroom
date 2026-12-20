@@ -4,13 +4,13 @@
 
 **用你喜欢的歌，学会打鼓。** Beatroom 是一款在本机运行的架子鼓练习软件。跟着动态鼓谱听清鼓点，放慢难接的两拍，再关掉原鼓，自己跟着伴奏打。
 
-[**下载 Windows 桌面版**](https://github.com/njueeRay/beatroom/releases/latest) · [安装与升级](docs/download.md) · [使用指南](docs/index.md)
+[**下载 Windows 版**](https://github.com/njueeRay/beatroom/releases/latest) · [升级](docs/download.md) · [指南](docs/index.md)
 
 [![《夜航》动态谱从原曲切到只听鼓，再切到去鼓伴奏。点开观看有声版。](docs/media/night-ride.webp)](docs/media/night-ride.mp4)
 
 [**看有声演示 · 23 秒**](docs/media/night-ride.mp4) · [分段解说](docs/demo.md) · [试听《夜航》](docs/media/night-ride.mp3)
 
-**正在升级？** 保存并退出旧版。首次启动前，把整份 `Library` 复制到新版 `App` 旁边，保留旧目录。[查看迁移步骤](docs/download.md)
+**从便携版升级？** 保存并退出旧版。首次启动前，把整份 `Library` 复制到新版 `App` 旁边，保留旧目录。[便携版迁移](docs/download.md) · [旧网页版迁移](docs/transfer.md)
 
 ## 先练《夜航》里的一次换段
 
@@ -64,7 +64,7 @@ flowchart TD
 
 ## 曲库与项目
 
-旧网页版请先[备份整曲和进度](docs/transfer.md)。目前提供 Windows x64 便携版，尚无公开的 macOS 或 Android 安装包。
+目前提供 Windows x64 便携版，尚无公开的 macOS 或 Android 安装包。
 
 Flutter 桌面端管理窗口和练习，随应用启动的本机服务处理谱面与曲库。音轨分离和转录由可选引擎完成。[架构图与模块说明](docs/architecture.md) · [运行与数据](docs/runtime.md) · [从源码构建](platforms/flutter/README.md) · [更新记录](CHANGELOG.md)
 

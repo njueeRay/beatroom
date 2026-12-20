@@ -10,7 +10,7 @@
 
 [**Watch with sound · 23 s**](docs/media/night-ride.mp4) · [Transcript](docs/demo.md) · [Listen to Night Ride](docs/media/night-ride.mp3)
 
-**Upgrading?** Save and close the old app. Before first launch, copy the entire `Library` folder next to the new `App` folder. Keep your old copy. [Migration guide](docs/download.md)
+**Upgrading the portable app?** Save and close the old app. Before first launch, copy the entire `Library` folder next to the new `App` folder. Keep your old copy. [Portable upgrade](docs/download.md) · [Web migration](docs/transfer.md)
 
 ## Try a two-beat transition in Night Ride
 
@@ -64,7 +64,7 @@ Quiet hits, instrument assignments and meters may need [a second listen](docs/re
 
 ## Library and project
 
-Coming from the web version? [Back up each song with its progress](docs/transfer.md) first. Windows x64 is the current desktop target. There are no public macOS or Android packages yet.
+Windows x64 is the current desktop target. There are no public macOS or Android packages yet.
 
 Flutter runs the practice interface. A local service starts with the desktop app and manages scores and songs. An optional engine handles separation and transcription. Most guides are in Chinese.
 
