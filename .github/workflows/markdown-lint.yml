@@ -21,3 +21,6 @@ jobs:
           globs: |
             *.md
             docs/**/*.md
+            skills/**/*.md
+            platforms/flutter/README.md
+            .github/pull_request_template.md

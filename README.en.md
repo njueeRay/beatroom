@@ -2,11 +2,15 @@
 
 [简体中文](README.md) · **English**　｜　Windows x64 · [Apache-2.0](LICENSE)
 
-**Get the transition right, then play the whole song.** Beatroom is a local drum practice app. Click a bar to hear the drummer, slow down the tricky beats and loop them. When you're ready, mute the drums and take over.
+**Learn drums with the songs you love.** Follow a moving drum score, loop the hard part, then mute the original drums and play along. Beatroom runs locally on Windows.
 
-[**Download for Windows**](https://github.com/njueeRay/beatroom/releases/latest)　·　[**Watch the demo**](docs/demo.md)　·　[Listen to Night Ride](docs/media/night-ride.mp3)　·　[Setup and upgrades](docs/download.md)
+[**Download for Windows**](https://github.com/njueeRay/beatroom/releases/latest) · [Upgrade safely](docs/download.md) · [Guides](docs/index.md)
 
-[![Follow the moving drum score in Night Ride. Click for the demo.](docs/media/practice-preview.png)](docs/demo.md)
+[![Night Ride. Follow the score, hear the drums alone, then play over the backing track. Open the video for sound.](docs/media/night-ride.webp)](docs/media/night-ride.mp4)
+
+[**Watch with sound · 23 s**](docs/media/night-ride.mp4) · [Transcript](docs/demo.md) · [Listen to Night Ride](docs/media/night-ride.mp3)
+
+**Upgrading?** Save and close the old app. Before first launch, copy the entire `Library` folder next to the new `App` folder. Keep your old copy. [Migration guide](docs/download.md)
 
 ## Try a two-beat transition in Night Ride
 
@@ -23,6 +27,19 @@ If you land late on “one,” isolate the kick with 练习 → 分层拆练 →
 [Practice guide](docs/practice.md) · [Memorizing a groove](docs/memory.md) · [Support](SUPPORT.md)
 
 ## Bring your own music
+
+```mermaid
+flowchart TD
+  demo["Night Ride"] --> practice["Loop and slow down"]
+  audio["Recording"] --> draft["Local transcription"]
+  draft --> practice
+  draft --> check["Align and compare"]
+  score["Optional score"] --> check
+  check --> practice
+  practice --> play["Play with backing"]
+```
+
+[Practice workflow](docs/product.md) · [Code architecture](docs/architecture.md)
 
 | Starting point | What to do |
 | --- | --- |
@@ -47,7 +64,7 @@ Quiet hits, instrument assignments and meters may need [a second listen](docs/re
 
 ## Library and project
 
-Save drafts and exit before upgrading. Keep the old folder and copy the entire `Library` next to `App` in the new installation. Coming from the web version? [Back up each song with its progress](docs/transfer.md) first. Windows x64 is the current desktop target. There are no public macOS or Android packages yet.
+Coming from the web version? [Back up each song with its progress](docs/transfer.md) first. Windows x64 is the current desktop target. There are no public macOS or Android packages yet.
 
 Flutter runs the practice interface. A local service starts with the desktop app and manages scores and songs. An optional engine handles separation and transcription. Most guides are in Chinese.
 

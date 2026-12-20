@@ -9,7 +9,8 @@ Beatroom 的标志是暖橙方块里的白色 B 和一截浅金鼓棒。桌面�
 | 素材 | 来源 | 尺寸或音频规格 |
 | --- | --- | --- |
 | [跟练演示](media/night-ride.mp4) | Windows 窗口实录与《夜航》三轨，双语字幕 | 1280 × 800，23 秒 |
-| [首页预览](media/practice-preview.png) | 同次录制，第 4 小节末拍 | 1440 × 830 |
+| [首页动态预览](media/night-ride.webp) | 从同一公开演示等速转码，静音，保留双语字幕 | 880 × 550，6 帧每秒，23 秒 |
+| [静态预览](media/practice-preview.png) | 同次录制，第 4 小节末拍 | 1440 × 830 |
 | [品牌横幅](media/beatroom-stage.svg) | 原创矢量节奏图 | 1280 × 340 |
 | [彩色标志](../platforms/brand/mark.svg) | 当前矢量母图 | 64 × 64 |
 | [深墨标志](media/beatroom-mono.svg) · [反白标志](media/beatroom-light.svg) | 当前单色稿 | 64 × 64 |

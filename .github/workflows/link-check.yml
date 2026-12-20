@@ -19,11 +19,11 @@ jobs:
       - name: Check relative links
         uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
         with:
-          args: --offline --no-progress --include-fragments '*.md' 'docs/**/*.md'
+          args: --offline --no-progress --include-fragments '*.md' 'docs/**/*.md' 'skills/**/*.md' 'platforms/flutter/README.md' '.github/pull_request_template.md'
           token: ''
       - name: Verify third-party links on demand
         if: github.event_name == 'workflow_dispatch'
         uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
         with:
-          args: --exclude-loopback --no-progress --max-retries 2 --timeout 20 '*.md' 'docs/**/*.md'
+          args: --exclude-loopback --no-progress --max-retries 2 --timeout 20 '*.md' 'docs/**/*.md' 'skills/**/*.md' 'platforms/flutter/README.md' '.github/pull_request_template.md'
           token: ''
