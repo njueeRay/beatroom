@@ -4,7 +4,7 @@
 
 **把最难接的两拍练顺，再打完整首歌。** Beatroom 是一间本地架子鼓练习室。点一下鼓谱，听清鼓手的动作。放慢、循环，等你准备好了，关掉原鼓，跟着伴奏自己打。
 
-[**下载桌面版 v0.12.0**](https://github.com/njueeRay/beatroom/releases/tag/v0.12.0)　·　[**看演示视频**](docs/demo.md)　·　[试听《夜航》](docs/media/night-ride.mp3)　·　[安装与升级](docs/download.md)
+[**下载 Windows 桌面版**](https://github.com/njueeRay/beatroom/releases/latest)　·　[**看演示视频**](docs/demo.md)　·　[试听《夜航》](docs/media/night-ride.mp3)　·　[安装与升级](docs/download.md)
 
 [![在 Beatroom 跟着动态鼓谱练习《夜航》。点击查看演示。](docs/media/practice-preview.png)](docs/demo.md)
 
@@ -41,7 +41,7 @@
 
 **让外部助手准备练习。** 例如「帮我找到副歌前两小节，先听鼓，再跟伴奏练」。将发布页的 `beatroom-practice.zip` 解压到助手的技能目录，或让助手读取[练歌技能入口](skills/beatroom-practice/SKILL.md)。助手可通过[本机命令行](docs/cli.md)定位小节、生成校谱候选。是否保存由你在桌面端决定。
 
-**当前源码新增**　[独立慢练谱](skills/beatroom-practice/references/practice.md)可从已有鼓谱提取指定小节，按目标速度生成 MusicXML。[逐击复听](skills/beatroom-practice/references/review.md)可将两份同录音数据的差异定位到小节与拍位。这两项工具尚未包含在 v0.12.0 下载包内。
+**需要单独练几小节？**　从 v0.13.0 起，桌面包附带[慢练谱命令](docs/cli.md)，可按指定速度另存 MusicXML。[逐击复听](skills/beatroom-practice/references/review.md)用于比较同一录音的两份数据，需另用源码工具。
 
 [寻找参考谱](docs/cross-check.md) · [打印](docs/printing.md) · [多曲复盘](docs/evaluation.md) · [评测方法](docs/benchmark.md)
 
