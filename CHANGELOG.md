@@ -2,7 +2,10 @@
 
 ## [Unreleased]
 
-- 增加[实机演示](docs/demo.md)、[架构图](docs/architecture.md)、按小节提取慢练谱和逐击复听工具。
+## [0.13.0] - 2026-12-20
+
+- 可用[桌面包命令](docs/cli.md)按小节提取慢练谱，另存为指定速度的 MusicXML。
+- 新增[实机演示](docs/demo.md)和[架构图](docs/architecture.md)。逐击复听工具需使用源码。
 - 修复部分多声部 MusicXML 不同结尾被重复播放的问题，调整双轨变速播放缓冲。
 
 ## [0.12.0] - 2026-12-20

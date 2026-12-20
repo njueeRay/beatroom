@@ -91,8 +91,14 @@ $jobId = '替换为要操作的 job.id'
 & $runtime $cli retry --home $library --job $jobId --audio '..\sample.wav'
 ```
 
-## 从已有鼓谱提取练习段（源码）
+## 从已有鼓谱提取练习段（桌面版或源码）
 
-在源码根目录使用 Node.js 22，运行 `node scripts/practice-clip.cjs input.musicxml 0 5 8 65 practice.musicxml`。选取第一条鼓轨，按展开后的演奏顺序提取第 5 至 8 小节，生成 65 BPM 的新谱。目标已存在时停止。此工具不随 v0.12.0 分发。
+从 v0.13.0 起，在解压后的 App 目录打开 PowerShell。把 input.musicxml 换成自己的谱子路径，输出位置须可写。
+
+```powershell
+& .\runtime\node.exe .\scripts\practice-clip.cjs input.musicxml 0 5 8 65 practice.musicxml
+```
+
+也可在源码根目录使用 Node.js 22，运行 `node scripts/practice-clip.cjs input.musicxml 0 5 8 65 practice.musicxml`。选取第一条鼓轨，按展开后的演奏顺序提取第 5 至 8 小节，生成 65 BPM 的新谱。目标已存在时停止。
 
 确认输出中的鼓点数和警告，再在 Studio 打开新谱。仅支持完整的四分音符拍小节和十六分网格，见[使用边界](../skills/beatroom-practice/references/practice.md)。

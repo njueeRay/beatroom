@@ -4,7 +4,7 @@
 
 **Get the transition right, then play the whole song.** Beatroom is a local drum practice app. Click a bar to hear the drummer, slow down the tricky beats and loop them. When you're ready, mute the drums and take over.
 
-[**Download v0.12.0**](https://github.com/njueeRay/beatroom/releases/tag/v0.12.0)　·　[**Watch the demo**](docs/demo.md)　·　[Listen to Night Ride](docs/media/night-ride.mp3)　·　[Setup and upgrades](docs/download.md)
+[**Download for Windows**](https://github.com/njueeRay/beatroom/releases/latest)　·　[**Watch the demo**](docs/demo.md)　·　[Listen to Night Ride](docs/media/night-ride.mp3)　·　[Setup and upgrades](docs/download.md)
 
 [![Follow the moving drum score in Night Ride. Click for the demo.](docs/media/practice-preview.png)](docs/demo.md)
 
@@ -41,7 +41,7 @@ Quiet hits, instrument assignments and meters may need [a second listen](docs/re
 
 **Ask an external assistant to prepare a practice session.** Try “Find the two bars before the chorus. Let me hear the drums first, then play with the backing track.” Extract `beatroom-practice.zip` from Releases into your assistant's skills directory or point it to the [practice skill](skills/beatroom-practice/SKILL.md). The [local CLI](docs/cli.md) can open a bar or prepare a score review. You decide what to save on desktop.
 
-**New in source**　[Practice clips](skills/beatroom-practice/references/practice.md) turn a range of bars into a separate MusicXML score at your chosen tempo. [Onset review](skills/beatroom-practice/references/review.md) locates hit differences by bar and beat in two datasets for the same recording. Both tools are newer than the v0.12.0 download.
+**Practicing a difficult passage?** Starting with v0.13.0, the Windows package includes a [command to extract bars](docs/cli.md) as MusicXML at a chosen tempo. [Comparing individual hits](skills/beatroom-practice/references/review.md) across two datasets for the same recording requires the source tools.
 
 [Reference scores](docs/cross-check.md) · [Printing](docs/printing.md) · [Compare songs](docs/evaluation.md) · [Benchmarking](docs/benchmark.md)
 

@@ -1,17 +1,29 @@
 # 在 Windows 上打开 Beatroom
 
-## Windows 桌面版 v0.12.0
+## 1. 选对下载文件
 
-从[正式发布页](https://github.com/njueeRay/beatroom/releases/latest)的 Assets 下载 **Beatroom-v0.12.0-windows-x64.zip** 和 **SHA256SUMS.txt**。程序未签名。下载后在同目录打开 PowerShell，将第一条命令的 SHA-256 与校验清单中同名 ZIP 的摘要比较，忽略大小写。若不一致，停止并重新下载。
+打开[最新正式版](https://github.com/njueeRay/beatroom/releases/latest)，在 Assets 中选择文件。下文以 v0.13.0 为例，请使用同一版本的文件。
+
+| 文件 | 用途 |
+| --- | --- |
+| **Beatroom-v0.13.0-windows-x64.zip** | Windows 64 位桌面程序。Source code 是源代码 |
+| **SHA256SUMS.txt** | 用来核对下载的 ZIP |
+| beatroom-practice.zip | 可选。给支持 Skill 的助手使用，自己练鼓无需下载 |
+
+## 2. 校验并解压
+
+程序未签名。下载后在同目录打开 PowerShell，将第一条命令的 SHA-256 与校验清单中同名 ZIP 的摘要比较，忽略大小写。若不一致，停止并重新下载。
 
 ```powershell
-(Get-FileHash .\Beatroom-v0.12.0-windows-x64.zip -Algorithm SHA256).Hash
+(Get-FileHash .\Beatroom-v0.13.0-windows-x64.zip -Algorithm SHA256).Hash
 Get-Content .\SHA256SUMS.txt
 ```
 
-完整解压到本机可写的 NTFS 新目录，保留整个 `App` 目录和其中的 `portable` 标记。首次使用直接双击 **`App/Beatroom.exe`**。无需另装 Flutter、Node 或浏览器。打开《夜航》或 71 条基本功即可[开始跟练](../README.md)。自己的 MP3 和 WAV 需[配置分析引擎](analysis.md)。
+完整解压到本机可写的 NTFS 新目录，保留整个 `App` 目录和其中的 `portable` 标记。**升级用户先不要启动**，请先按下节迁移曲库。
 
-### 从旧版本升级
+首次使用直接双击 **`App/Beatroom.exe`**。无需另装 Flutter、Node 或浏览器。打开《夜航》或 71 条基本功即可[开始跟练](../README.md)。自己的 MP3 和 WAV 需[配置分析引擎](analysis.md)。
+
+## 3. 从旧版本升级
 
 - **Flutter 便携版**　先保存草稿，正常关闭旧窗口。首次启动新版前，复制旧版整份 `Library` 到新目录，和 `App` 并列。若目标已有曲库，改用全新目录，避免合并文件。只复制程序会漏掉音轨、修订和练习进度。
 - **Web 版**　先在原浏览器中保存修改，逐曲[导出整曲包并携带进度](transfer.md)。在桌面曲库恢复整曲包。复核资料、浏览器设置和未保存草稿不会自动迁移。
