@@ -173,3 +173,30 @@ test('split GM kit offers a merged choice without doubling shared notes or chang
   assert.deepEqual(parts.map(p => p.bars[0].hits.map(h => h.midi)), [[42,36,38],[42],[36],[38,42]]);
   assert.match(parts[0].warnings[0], /同刻/);
 });
+
+test('drums inherit top-staff endings only with matching repeat boundaries', () => {
+  const xml = written([[begin,''],[volta(1,'start'),volta(1,'stop')+end],
+    [volta(2,'start'),volta(2,'discontinue')]]);
+  const copy = xml.match(/<part id="P1">[\s\S]*?<\/part>/)[0]
+    .replaceAll('P1','P2').replace(/<ending [^>]*\/>/g,'');
+  const full = xml.replace('</part-list>',xml.match(/<score-part id="P1">[\s\S]*?<\/score-part>/)[0]
+    .replaceAll('P1','P2')+'</part-list>').replace('</score-partwise>',copy+'</score-partwise>');
+  const parts = readScore(Buffer.from(full),'xml').parts;
+  assert.deepEqual(parts[1].bars.map(b=>b.number),[0,1,0,2]);
+  assert.throws(()=>readScore(Buffer.from(full.replace(copy,copy.replace(end,''))),'xml'),/反复/);
+});
+
+test('practice clips preserve GM voices and reject partial bars and invalid ranges', () => {
+  const {extract} = require('../../scripts/practice-clip.cjs');
+  const source = Buffer.from(buildMusicXml({...score,
+    drumDetails:[{instrument:'hihat',time:1.5,midi:46}]}));
+  const options = {part:0,start:2,end:2,bpm:65};
+  const {xml,summary} = extract(source,'xml',options);
+  assert.equal(summary.hits,13);
+  assert.match(xml,/65 BPM/);
+  assert.match(xml,/tempo="65"/);
+  const [bar] = readScore(Buffer.from(xml),'xml').parts[0].bars;
+  assert.ok(bar.hits.some(h=>h.beat===0.5 && h.midi===46));
+  for (const change of [{start:1},{part:1},{end:0},{bpm:0},{end:4}])
+    assert.throws(()=>extract(source,'xml',{...options,...change}));
+});

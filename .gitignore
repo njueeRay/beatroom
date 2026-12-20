@@ -74,3 +74,4 @@ progress-*.json
 /platforms/flutter/windows/flutter/ephemeral/
 .DS_Store
 Thumbs.db
+!docs/media/night-ride.mp4

@@ -296,6 +296,14 @@ struct OutputWatchdog {
   }
 };
 
+// Each block covers about 16 ms. Two independent stretch workers can
+// miss a refill under contention. Give only stretched pairs additional
+// headroom, preserving the shorter gain response for normal playback.
+constexpr int kReserveBlocks = 9;
+constexpr int queueDepth(bool paired, double speed) {
+  return paired && speed != 1.0 ? kReserveBlocks : 5;
+}
+
 class Deck {
  public:
   Deck() {
@@ -348,6 +356,7 @@ class Deck {
     if (parked_ >= end_) parked_ = std::max<Count>(loop_,0);
     if (!device_) prepare();
     if (hold && waveOutPause(device_) != MMSYSERR_NOERROR) throw interrupted;
+    depth_ = queueDepth(hold, speed_);
     renderer_.start({parked_,end_,loop_,speed_});
     completed_ = submitted_ = 0;
     first_ = pending_ = 0;
@@ -436,7 +445,7 @@ class Deck {
     WAVEHDR header{};
     std::vector<int16_t> pcm;
   };
-  static constexpr int kBuffers = 5;
+  int depth_ = queueDepth(false, 1.0);
   SRWLOCK lock_ = SRWLOCK_INIT;
   HANDLE event_ = nullptr, worker_ = nullptr;
   bool exiting_ = false, playing_ = false;
@@ -444,7 +453,7 @@ class Deck {
   Error error_ = ok;
   std::unique_ptr<Wave> wave_;
   HWAVEOUT device_ = nullptr;
-  std::array<Block,kBuffers> queue_;
+  std::array<Block,kReserveBlocks> queue_;
   int first_ = 0, pending_ = 0;
   Count completed_ = 0, submitted_ = 0;
   Count parked_ = 0, loop_ = -1, end_ = 0;
@@ -523,12 +532,12 @@ class Deck {
       const auto& header = queue_[first_].header;
       if (!(header.dwFlags & WHDR_DONE)) break;
       completed_ += header.dwBufferLength/4;
-      first_ = (first_+1)%kBuffers;
+      first_ = (first_+1)%depth_;
       --pending_;
     }
     watchdog_.check(GetTickCount64(),completed_ != before);
-    while (pending_ < kBuffers) {
-      auto& block = queue_[(first_+pending_)%kBuffers];
+    while (pending_ < depth_) {
+      auto& block = queue_[(first_+pending_)%depth_];
       const int count = renderer_.fill(*wave_,block.pcm.data(),int(block.pcm.size()/2));
       if (!count) break;
       // Ramp only this deck's next buffer. Never restart a transport for volume.

@@ -124,7 +124,20 @@ void testTransport(bool device) {
     check(total==44099,"partial last buffer");
   }
   std::puts("PASS WAV decode, partial EOF, seek, lead in, exact loop clock and full-speed PCM");
+  check(queueDepth(true, .75) > queueDepth(false, .75) &&
+        queueDepth(true, 1.) == queueDepth(false, 1.), "paired stretch reserve");
   if (!device) return;
+  {
+    std::unique_ptr<void,decltype(dispose)> overlay(br_audio_create(),dispose);
+    auto* o = overlay.get();
+    check(o && br_audio_open(o,fixture.file)==ok && br_audio_rate(o,.75)==ok,
+          "load overlay");
+    check(br_audio_play_pair(d,o)==ok,"prime stretched pair");
+    Sleep(350);
+    check(br_audio_position(d)>0 && br_audio_position(o)>0,"paired clocks");
+    check(br_audio_pause(d)==ok && br_audio_pause(o)==ok,"pause pair");
+    check(br_audio_seek(d,0)==ok,"return to single deck");
+  }
   check(br_audio_lead_in(d,.4,.8) == ok && br_audio_play(d)==ok,"start device");
   const auto start = GetTickCount64();
   int wraps = 0;

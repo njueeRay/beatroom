@@ -27,6 +27,7 @@ const assets = {
     "evaluate-set.cjs",
     "first-onset.py",
     "gp-reader.cjs",
+    "practice-clip.cjs",
     "practice-edits.cjs",
     "practice-import.cjs",
     "practice-server.cjs",

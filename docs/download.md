@@ -2,7 +2,7 @@
 
 ## Windows 桌面版 v0.12.0
 
-从[正式发布页](https://github.com/njueeRay/beatroom/releases/latest)的 Assets 下载 **Beatroom-v0.12.0-windows-x64.zip** 和 **SHA256SUMS.txt**。程序未签名。下载后在同目录打开 PowerShell，比较以下两行显示的 SHA-256，忽略大小写。若不一致，停止并重新下载。
+从[正式发布页](https://github.com/njueeRay/beatroom/releases/latest)的 Assets 下载 **Beatroom-v0.12.0-windows-x64.zip** 和 **SHA256SUMS.txt**。程序未签名。下载后在同目录打开 PowerShell，将第一条命令的 SHA-256 与校验清单中同名 ZIP 的摘要比较，忽略大小写。若不一致，停止并重新下载。
 
 ```powershell
 (Get-FileHash .\Beatroom-v0.12.0-windows-x64.zip -Algorithm SHA256).Hash

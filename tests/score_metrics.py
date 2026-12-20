@@ -65,6 +65,29 @@ class ScoreMetrics(unittest.TestCase):
         self.assertEqual(compare([1], [1.07])['matched'], 1)
         self.assertEqual(compare([], [])['f1'], None)
 
+    def test_listen_maps_fill_to_candidate_beats_without_changing_metrics(self):
+        tools = runpy.run_path(str(ROOT / 'scripts/score-quality.py'))
+        bars = [dict(number=0, start=0, end=1, beats=[.5], timeSignature='4/4'),
+                dict(number=1, start=1, end=3, beats=[1, 2.1], timeSignature='2/4')]
+        ref = dict(bars=bars, events=dict(tom=[1, 2.1, 2.2], hihat=[.1, 1]))
+        candidate = dict(timeline=dict(bars=bars), events=dict(tom=[3], hihat=[]))
+        report = tools['evaluate'](ref, candidate)
+        queue = tools['listen_queue'](report, candidate)
+        fill, pickup = queue['bars']
+        self.assertEqual((fill['bar'], fill['distinctTimes']), (1, 3))
+        self.assertEqual([h['beat'] for h in fill['changes']], [1, 1, 2, 2])
+        self.assertIsNone(pickup['changes'][0]['beat'])
+        self.assertEqual(queue['outside'], [dict(time=3, drum='tom', kind='extra')])
+        self.assertEqual(report['instruments']['tom']['missed'], [1, 2.1, 2.2])
+        self.assertEqual(tools['listen_queue'](tools['evaluate'](ref, ref), ref)['bars'], [])
+
+    def test_listen_rejects_ambiguous_timeline(self):
+        listen = runpy.run_path(str(ROOT / 'scripts/score-quality.py'))['listen_queue']
+        bar = dict(number=1, start=0, end=1, beats=[0, .5])
+        for bars in [[], [bar, bar], [dict(bar, beats=[0, 1])], [dict(bar, beats=[.5, .5])]]:
+            with self.assertRaises(ValueError):
+                listen(dict(instruments={}), dict(bars=bars))
+
     def test_replacements_are_not_ground_truth(self):
         ref = dict(events={'tom':[0], 'kick':[1]})
         events = {'tom':[], 'kick':[0, 1, 2, 3]}
