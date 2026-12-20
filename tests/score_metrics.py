@@ -81,6 +81,29 @@ class ScoreMetrics(unittest.TestCase):
         self.assertEqual(report['instruments']['tom']['missed'], [1, 2.1, 2.2])
         self.assertEqual(tools['listen_queue'](tools['evaluate'](ref, ref), ref)['bars'], [])
 
+    def test_listen_keeps_early_hit_on_previous_beat(self):
+        tools = runpy.run_path(str(ROOT / 'scripts/score-quality.py'))
+        bars = [dict(number=i, start=i, end=i+1, beats=[i, i+.5], timeSignature='2/4')
+                for i in (1, 2)]
+        ref = dict(bars=bars, events=dict(tom=[]))
+        candidate = dict(bars=bars, events=dict(tom=[1.95, 2, 2.051, 2.99]))
+        report = tools['evaluate'](ref, candidate)
+        later, earlier = tools['listen_queue'](report, candidate)['bars']
+        early, = earlier['changes']
+        self.assertEqual((earlier['bar'], early['beat'], early['boundary'],
+                          early['distanceMs']), (1, 2, 'end', 50))
+        self.assertEqual([c.get('boundary') for c in later['changes']],
+                         ['start', None, 'end'])
+        self.assertEqual(report['instruments']['tom']['extra'], candidate['events']['tom'])
+        for number in (1, -1, True):
+            with self.assertRaises(ValueError):
+                tools['listen_queue'](report, dict(bars=[bars[0], dict(bars[1], number=number)]))
+
+    def test_unambiguous_pairs_preserve_order_and_fallback(self):
+        self.assertEqual(match([8, 2, 1], [1.01, 6, 5])['extra'], [6, 5])
+        self.assertEqual(match([1, 2, 2.02], [1, 2.019])['missed'], [2])
+        self.assertEqual(match([1, 2], [1, 2.04, 2.01])['extra'], [2.04])
+
     def test_listen_rejects_ambiguous_timeline(self):
         listen = runpy.run_path(str(ROOT / 'scripts/score-quality.py'))['listen_queue']
         bar = dict(number=1, start=0, end=1, beats=[0, .5])

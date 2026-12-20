@@ -87,6 +87,7 @@ class _DrillsPageState extends State<DrillsPage> {
         }
         _restore();
         _reveal();
+        if (_cursor > 0) _follow(_cursor);
       });
     } catch (_) {
       if (mounted) setState(() => _error = '无法载入练习目录，请检查应用安装。');

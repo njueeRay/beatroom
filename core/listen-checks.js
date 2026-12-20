@@ -129,8 +129,11 @@ function listeningChecks(measures, events) {
       }
       if (short(bar) && short(next)) checkShortRun(i);
     }
-    const both = group.find(c=>c.ids.has('hihat') && c.ids.has('cymbal'));
-    if (both) add('unison',both,'两种镲同格','踩镲和另一片镲同时记在这一格。对照原鼓，确认是否都有。');
+    for (const cell of group) {
+      if (cell.ids.has('hihat') && cell.ids.has('cymbal')) {
+        add('unison',cell,'两种镲同格','踩镲和另一片镲同时记在这一格。对照原鼓，确认是否都有。');
+      }
+    }
     if (!left || !next || ![left,bar,next].every(complete) ||
         left.timeSignature !== bar.timeSignature || bar.timeSignature !== next.timeSignature) continue;
     const a = stamps[i-1], b = stamps[i], c = stamps[i+1];

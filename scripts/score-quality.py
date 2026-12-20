@@ -80,8 +80,13 @@ def listen_queue(report, candidate):
     if not bars:
         raise ValueError('--listen requires candidate bars')
     ends = []
+    last_number = -1
     for bar in bars:
         start, end, beats = bar['start'], bar['end'], bar['beats']
+        number = bar['number']
+        if type(number) is not int or number <= last_number:
+            raise ValueError('Use increasing, nonnegative candidate bar numbers')
+        last_number = number
         points = [start, *beats, end]
         if (not all(math.isfinite(t) and t >= 0 for t in points)
                 or start >= end or (ends and start < ends[-1])
@@ -102,6 +107,13 @@ def listen_queue(report, candidate):
                     continue
                 bar = bars[i]
                 hit['beat'] = bisect_right(bar['beats'], time) or None
+                # The excerpt may end just before the next downbeat. Give
+                # listeners context without inventing a bar or moving a hit.
+                distances = (time - bar['start'], bar['end'] - time)
+                nearest = min(distances)
+                if nearest <= score['toleranceMs'] / 1000 + 1e-10:
+                    hit['boundary'] = 'start' if distances[0] <= distances[1] else 'end'
+                    hit['distanceMs'] = round(nearest * 1000, 3)
                 groups.setdefault(i, []).append(hit)
 
     rows = []

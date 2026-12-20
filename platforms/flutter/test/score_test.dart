@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:beatroom/score.dart';
 import 'package:beatroom/score_model.dart';
 import 'package:beatroom/score_editor.dart';
+import 'package:beatroom/score_painter.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -51,7 +52,48 @@ ScoreMap example() {
   };
 }
 
+class _BarInk extends StaffInk {
+  _BarInk(Canvas canvas, this.bar) : super(canvas, (slot) => 50.0 + 20 * slot);
+  final Measure bar;
+  @override
+  bool separateTopLine(int slot) => bar.hasTopLinePair(slot);
+}
+
 void main() {
+  test('ride and bell stay distinct from a simultaneous high tom', () {
+    final bar = Measure(example()['edits']['bars'][0]);
+    final recorder = ui.PictureRecorder();
+    final ink = _BarInk(Canvas(recorder), bar);
+    final width = bar.minimumWidth;
+    for (final (slot, midi, symbol) in [(0, 51, 'ride'), (2, 53, 'bell')]) {
+      final a = (drum: 'cymbal', time: bar.slotTime(slot), occurrence: 0);
+      final b = (drum: 'tom', time: bar.slotTime(slot), occurrence: 0);
+      bar.slots[slot].addAll([a, b]);
+      bar.details[a] = midi;
+      bar.details[b] = 50;
+      expect(bar.minimumWidth, greaterThan(width));
+      final up = beatNotes(bar, 0, true)[slot ~/ 2];
+      final down = beatNotes(bar, 0, false)[slot ~/ 2];
+      expect(ink.headX(up, symbol) - ink.headX(down, 'high'), 10);
+      expect(ink.stemX(up, false), ink.headX(up, symbol) + 4);
+      final hat = (drum: 'hihat', time: bar.slotTime(slot), occurrence: 0);
+      bar.slots[slot].add(hat);
+      final metals = beatNotes(bar, 0, true)[slot ~/ 2];
+      expect(
+        ink.headX(metals, symbol) - ink.headX(metals, 'hihat'),
+        closeTo(8.4, .01),
+      );
+      bar.slots[slot].remove(hat);
+      final shared = beatNotes(bar, 0, null)[slot ~/ 2];
+      for (final lower in [false, true]) {
+        final stem = ink.stemX(shared, lower);
+        expect(stem, greaterThan(ink.headX(shared, 'high')));
+        expect(stem, lessThan(ink.headX(shared, symbol)));
+      }
+    }
+    recorder.endRecording().dispose();
+  });
+
   test('kit detail follows the occurrence through a save and deletion', () {
     final project = example();
     project['edits'] = {
