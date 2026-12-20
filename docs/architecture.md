@@ -4,6 +4,21 @@
 
 Beatroom 的练习界面由 Flutter 绘制。Windows 用户可以直接播放已有曲目和基本功。导入自己的录音才需要配置[本机分析引擎](analysis.md)。外部助手和制谱软件都是可选工具。
 
+## 从任务找到源码和测试
+
+先区分两个容易混淆的时间问题。谱面位置正确、变速后光标才漂移时，查播放器返回的原曲时间。外谱导入后鼓点就落在错误的小节时，先查反复展开顺序，再查拍位到秒数的映射。
+
+| 要改的行为 | 源码入口 | 对应测试 |
+| --- | --- | --- |
+| 歌曲跳转、循环与续练 | [练习状态](../platforms/flutter/lib/room.dart) | [播放状态与进度](../platforms/flutter/test/room_test.dart) |
+| 变速与音轨同步 | [Dart 音频接口](../platforms/flutter/lib/audio.dart) → [Windows 播放引擎](../platforms/flutter/windows/audio.cpp) | [音频测试](../platforms/flutter/test/audio_windows.cpp)，默认不打开设备 |
+| 五线谱绘制与改谱 | [绘制](../platforms/flutter/lib/score_painter.dart) · [编辑](../platforms/flutter/lib/score_editor.dart) | [谱面测试](../platforms/flutter/test/score_test.dart) |
+| 基本功示范和预备拍 | [练习库](../platforms/flutter/lib/drills.dart) · [节拍控制](../platforms/flutter/lib/drill_transport.dart) | [基本功测试](../platforms/flutter/test/drills_test.dart) |
+| 本机曲库与新歌分析 | [服务启动](../platforms/flutter/lib/service.dart) → [请求路由](../scripts/practice-server.cjs) → [导入任务](../scripts/practice-import.cjs) | [导入](../tests/service/import.test.cjs) · [桌面服务联调](../platforms/flutter/test/service_smoke.dart) |
+| 乐谱格式与对齐 | [读取](../scripts/score-reader.cjs) → [对齐](../scripts/score-align.cjs) → [复听与选择](../platforms/flutter/lib/score_review.dart) | [读谱](../tests/service/score-reader.test.cjs) · [对齐](../tests/service/score-align.test.cjs) · [预览](../platforms/flutter/test/score_review_test.dart) |
+| 历史修订与整曲备份 | [修订](../scripts/revisions.cjs) · [迁移](../scripts/transfer.cjs) | [修订保护](../tests/service/revision-safety.test.cjs) · [恢复](../tests/service/transfer.test.cjs) |
+| 助手发起桌面操作 | [命令行](../scripts/beatroom.cjs) → [桌面接收端](../platforms/flutter/lib/handoff.dart) | [命令与回执](../tests/service/cli.test.cjs) |
+
 ## 一首歌怎样进入练习窗口
 
 ```mermaid
@@ -21,7 +36,7 @@ flowchart LR
   Store -->|WAV 文件| Audio
   Agent["外部助手"] --> CLI["Beatroom CLI"]
   CLI -->|请求与回执| UI
-  UI <-->|MusicXML| Studio["制谱软件"]
+  UI <-->|MusicXML 文件交换| Studio["制谱软件"]
 ```
 
 服务负责项目和修订。播放时，Flutter 通过原生接口打开曲库中的 WAV 文件。临时服务端口不承担桌面音频传输。基本功可独立运行，练习目录随应用打包。
@@ -61,7 +76,7 @@ flowchart TD
 
 助手通过[练歌技能](../skills/beatroom-practice/SKILL.md)选择工作流。[命令行](../scripts/beatroom.cjs)可以只读比较或输出审阅包。需要定位或导入时，它向目标曲库投递请求，由[桌面接收端](../platforms/flutter/lib/handoff.dart)检查当前状态。助手无需常驻，也无需访问桌面服务的会话标识。
 
-- 想跟原曲练一段，先用现有定位和循环。需要独立慢练谱时，源码中的 [practice-clip](../scripts/practice-clip.cjs) 可按展开顺序提取等速 MusicXML。它校验导出回读，不保留原录音与页面排版。
+- 想跟原曲练一段，先用现有定位和循环。需要独立慢练谱时，桌面包和源码中的 [practice-clip](../scripts/practice-clip.cjs) 可按展开顺序提取等速 MusicXML。它校验导出回读，不保留原录音与页面排版。
 - 想找出差异最密集的位置，使用[多曲评测](evaluation.md)。同源格式回读验证的是转换一致性。判断识别效果还需要同一录音的独立标注。
 
 ## 故障与恢复
@@ -71,41 +86,11 @@ flowchart TD
 | 分析配置缺失或无效 | 先使用已有歌曲或示范曲，按[环境说明](analysis.md)修复后重新检查 |
 | 助手收到 `pending` 或 `busy` | 前者按请求编号查回执，后者等待用户暂停或保存。导入是否完成另查对应任务的 `phase` |
 | 候选基准已变化 | 重新读取当前修订并比较，保留用户草稿。不要使用过期候选覆盖新谱 |
-| 工作谱缺失但存在历史 | 按下方恢复契约预览并另存副本。轻量备份缺少匹配音轨时改用含音轨的完整备份 |
+| 工作谱缺失但存在历史 | 按[恢复契约](service-contract.md#保存与恢复)预览并另存副本。轻量备份缺少匹配音轨时改用含音轨的完整备份 |
 
 ## 本机接口
 
-以下是客户端与服务间的内部契约。桌面请求用 `X-Beatroom-Instance` 匹配当前会话。桌面服务根据曲库目录生成 `storageId`。客户端用 `X-Beatroom-Storage` 核对目标曲库。此标识用于防止写错曲库，不承担身份认证。
-
-`GET /api/project` 的 `baseDigest` 对应当前谱面，`r0Digest` 对应分析初稿。保存谱面时传 `X-Score-Digest`，服务在写锁内核对。成功后从同名响应头取新摘要。历史修订也返回该头。同号异谱只允许保留草稿手工核对。修订号更新后须有同源基准谱才能合并。
-
-| 请求 | 结果 |
-| --- | --- |
-| GET `/api/library` | 已完成项目与默认项目 ID |
-| POST `/api/demo` | 建立或恢复合成曲，重入时保留现有修订 |
-| GET `/api/diagnostics` | 检查本机分析与存储能力，独立报告可选项 |
-| POST、GET `/api/import` | 提交音频字节、读取导入阶段 |
-| GET `/api/capabilities` | 校验本机服务类型和复核能力 |
-| GET、PUT `/api/reference?song=…` | 按已保存修订读取或替换复核单，旧谱和旧单不能覆盖新单 |
-| POST `/api/reference/check?song=…` | 在工作线程分析鼓轨和节奏。提交 `projectId` 与 `revision` 可建首份复核单。已有单据时另传 `preview: true` 和原单 `previous`，仅返回本次结果及其 `preview` 摘要，保留原单与原摘要。修订或原单变化返回 409 |
-| POST `/api/import/cancel?id=…` | 仅取消对应编号的当前任务 |
-| GET `/api/catalog/{overview,tracks,download}`、POST `/api/catalog/edit` | 目录视图、分轨、显示名、收藏或回收状态 |
-| POST `/api/transfer/history` | 按歌曲预检历史份数和容量，返回当前修订、历史编号、可选上限和校验值 |
-| POST `/api/transfer/export`、GET `/api/transfer/download` | 核对历史选择，准备备份，凭短时单次凭据流式下载 |
-| POST `/api/transfer/{inspect,state,restore}` | 校验预览、旧进度检查、复核后恢复 |
-| GET `/api/project`、`/api/waveform` | 谱面和音轨描述、原曲峰值概览 |
-| PUT `/api/edits` | 按修订号保存，冲突时拒绝过期写入 |
-| GET `/api/revisions` | 修订历史编号与文件修改时间 |
-| GET `/api/revisions/{revision}.json` | 获取已有修订备份 |
-| POST `/api/revisions/{validate,copy}` | 按实际时间轴验证草稿，或复制三轨和快照到独立曲目 |
-| POST、GET `/api/reanalysis` | 创建候选任务、查状态和历史，带 `id` 可读取指定候选 |
-| POST `/api/reanalysis/cancel?id=…` | 仅取消当前曲目的指定候选任务 |
-| GET `/api/export/{midi,musicxml}` | 当前已保存版本的导出文件 |
-| POST `/api/score-import` | 解析并比较鼓轨，返回候选供确认 |
-
-保存谱面时，客户端同时提交 `projectId` 和预期 `revision`。服务核对请求与曲目身份并在写锁内检查修订。导出也需提供匹配的 `revision`。若工作谱缺失但仍有历史，项目返回 `recoveryRequired`，只允许预览并另存独立副本，禁止按初稿首存。
-
-备份预检和导出用请求体中的 `song` 选择曲目。导出时的 `historySelection` 含预检的 `token` 和最近历史份数 `count`，修订列表变化会返回冲突。省略选择时要求全部打包，超限会明确失败。恢复后新增的原曲音轨摘要和来源提示仅写入本机项目清单，备份仍采用 BRP1 格式。
+[服务契约](service-contract.md)列出请求、曲库标识、修订冲突与恢复规则。需要让外部工具控制桌面端时，先看[命令行工作流](cli.md)。
 
 ## 如何扩展
 
