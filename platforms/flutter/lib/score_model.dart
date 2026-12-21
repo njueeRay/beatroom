@@ -331,6 +331,20 @@ class Measure {
   late final List<double> pulses;
   late final List<List<Strike>> slots;
   final List<ScoreMap> cues = [];
+  // A continuation is display-only. Keep one source cue for editing/export.
+  ScoreMap? _continuation;
+
+  ScoreMap? activeLyric(double time) {
+    ScoreMap? lyric = _continuation;
+    for (final cue in cues) {
+      if (secondsOf(cue) > time) break;
+      if (cue['kind'] == 'lyric') lyric = cue;
+    }
+    if (lyric == null) return null;
+    final stop = lyric['end'];
+    return stop == null || time < secondsOf(stop) ? lyric : null;
+  }
+
   final Map<Strike, int> details = {};
   String symbol(Strike hit) => drumSymbol(hit, details[hit]);
   double get firstBeat => beats.isEmpty ? start : beats.first;
@@ -407,6 +421,16 @@ class ScoreSheet {
       ..sort((a, b) => secondsOf(a).compareTo(secondsOf(b)));
     for (final cue in items) {
       measures[locate(secondsOf(cue))].cues.add(cue);
+    }
+    ScoreMap? lastLyric;
+    for (final measure in measures) {
+      final stop = lastLyric?['end'];
+      if (stop != null && secondsOf(stop) > measure.start) {
+        measure._continuation = lastLyric;
+      }
+      for (final cue in measure.cues) {
+        if (cue['kind'] == 'lyric') lastLyric = cue;
+      }
     }
   }
   final ScoreDraft draft;

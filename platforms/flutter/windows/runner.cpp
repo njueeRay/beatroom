@@ -57,7 +57,12 @@ HWND content = nullptr;
 bool exit_pending = false;
 std::atomic<bool> exit_approved{false};
 
+bool playbackProbe() {
+  return GetEnvironmentVariableW(L"BEATROOM_PLAYBACK_PROBE", nullptr, 0) > 0;
+}
+
 int fail(const wchar_t* reason) {
+  if (playbackProbe()) return EXIT_FAILURE;
   MessageBoxW(nullptr, reason, kTitle, MB_OK | MB_ICONERROR);
   return EXIT_FAILURE;
 }
@@ -259,7 +264,7 @@ HWND create_window(HINSTANCE module) {
   type.hInstance = module;
   type.hIcon = LoadIconW(module, MAKEINTRESOURCEW(101));
   type.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-  type.lpszClassName = kWindowClass;
+  type.lpszClassName = playbackProbe() ? L"Beatroom.Playback" : kWindowClass;
   if (!RegisterClassExW(&type)) return nullptr;
 
   POINT cursor{};
@@ -269,7 +274,7 @@ HWND create_window(HINSTANCE module) {
   const auto dpi = FlutterDesktopGetDpiForMonitor(monitor);
   const auto size = frame_size(1344, 850, dpi, area);
   HWND window = CreateWindowExW(
-      WS_EX_APPWINDOW, kWindowClass, kTitle, kStyle,
+      WS_EX_APPWINDOW, type.lpszClassName, kTitle, kStyle,
       area.left + (area.right - area.left - size.cx) / 2,
       area.top + (area.bottom - area.top - size.cy) / 2,
       size.cx, size.cy, nullptr, nullptr, module, nullptr);
@@ -334,6 +339,7 @@ bool start_flutter(HWND window) {
       engine, [](void* data) {
         auto hwnd = static_cast<HWND>(data);
         KillTimer(hwnd, kFirstFrame);
+        if (playbackProbe()) return;
         ShowWindow(hwnd, SW_SHOWNORMAL);
         SetFocus(content);
       }, window);
@@ -363,7 +369,7 @@ int run(HINSTANCE module) {
 
 int APIENTRY wWinMain(HINSTANCE module, HINSTANCE, LPWSTR, int) {
   SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-  HANDLE instance = CreateMutexW(nullptr, FALSE, kInstance);
+  HANDLE instance = CreateMutexW(nullptr, FALSE, playbackProbe() ? nullptr : kInstance);
   if (!instance) return fail(L"无法确认已有练习室是否正在运行。");
   const bool duplicate = GetLastError() == ERROR_ALREADY_EXISTS;
   if (duplicate) {

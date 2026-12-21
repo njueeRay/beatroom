@@ -543,6 +543,48 @@ class Room extends ChangeNotifier {
     });
   }
 
+  Data? _staleProject;
+  int _revisionCheck = 0;
+  bool get externalChange =>
+      project != null && identical(project, _staleProject);
+  bool get refreshBlocked =>
+      playing ||
+      preparing ||
+      rendering ||
+      dirty ||
+      canRedo ||
+      beforeExercise != null;
+
+  // Compare the immutable base, never the unsaved draft. A slow response
+  // must not revive a banner after a save, song switch, or newer check.
+  Future<void> checkRevision({bool reload = false}) async {
+    final base = project;
+    if (base == null || beforeExercise != null) return;
+    if (reload && refreshBlocked) return;
+    final token = ++_revisionCheck;
+    final latest = await api.project(id);
+    if (token != _revisionCheck || !identical(base, project)) return;
+    final changed =
+        latest['baseDigest'] != base['baseDigest'] ||
+        (latest['edits']?['revision'] ?? 0) != revision;
+    if (!changed || !reload || refreshBlocked) {
+      if (externalChange != changed) {
+        _staleProject = changed ? base : null;
+        notifyListeners();
+      }
+      return;
+    }
+    if (latest['recoveryRequired'] == true ||
+        latest['durationSeconds'] != base['durationSeconds'] ||
+        latest['tracks']?[track] == null) {
+      throw const RoomError('曲目或音轨已变化，请从曲库重新打开。');
+    }
+    // Reuse calibration's loop mapping and invalidate any synthesized audio.
+    // Keep the original deck, playhead, settings and timestamp bookmarks.
+    _apply(latest['edits'], replacement: latest);
+    persist();
+  }
+
   Future<void> refresh() async {
     final rows = await api.json('/api/catalog/overview');
     songs = (rows['items'] as List).cast<Data>().toList();
@@ -573,6 +615,7 @@ class Room extends ChangeNotifier {
     corrections = 0;
     _undo.clear();
     _redo.clear();
+    _staleProject = null;
     project = data;
     draft = null;
     prefs = p;
@@ -775,7 +818,7 @@ class Room extends ChangeNotifier {
     _apply(edit);
   }
 
-  void _apply(Data? edit) {
+  void _apply(Data? edit, {Data? replacement}) {
     if (solo) selectTrack(track);
     if (overlay) setOverlay(false);
     _clearCache();
@@ -783,8 +826,11 @@ class Room extends ChangeNotifier {
     // continues to refer to the recording, even on an identical downbeat.
     if (loop && barLoop) {
       int first = locate(start), last = locate(end - .0001);
+      final source = replacement ?? song;
       final next =
-          edit?['bars'] ?? song['edits']?['bars'] ?? song['timeline']['bars'];
+          edit?['bars'] ??
+          source['edits']?['bars'] ??
+          source['timeline']['bars'];
       // After a merge the old indices may no longer exist. Map the audible
       // selection to the smallest set of complete bars that still covers it.
       if (next.length != bars.length ||
@@ -804,7 +850,15 @@ class Room extends ChangeNotifier {
         time.value = _playhead;
       }
     }
-    draft = edit;
+    if (replacement != null) {
+      _undo.clear();
+      _redo.clear();
+      project = replacement;
+      _staleProject = null;
+      draft = null;
+    } else {
+      draft = edit;
+    }
     notifyListeners();
   }
 
@@ -813,6 +867,7 @@ class Room extends ChangeNotifier {
     final result = await api.save(song, draft!);
     _undo.clear();
     _redo.clear();
+    _staleProject = null;
     project = result;
     draft = null;
     notifyListeners();
@@ -890,12 +945,14 @@ class Room extends ChangeNotifier {
     persist();
     if (solo) selectTrack(track);
     resetTraining();
+    _staleProject = null;
     project = null;
     draft = null;
     notifyListeners();
   }
 
   Future<void> close() async {
+    _revisionCheck++;
     _timer?.cancel();
     pause();
     persist();

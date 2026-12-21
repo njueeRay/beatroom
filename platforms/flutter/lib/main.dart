@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'playback_probe.dart';
 import 'dart:convert';
 import 'score_model.dart';
 import 'dart:io';
@@ -24,13 +25,16 @@ part 'handoff.dart';
 
 void main(List<String> args) {
   WidgetsFlutterBinding.ensureInitialized();
+  final app = MaterialApp(
+    title: 'Beatroom',
+    debugShowCheckedModeBanner: false,
+    theme: roomTheme,
+    home: Home(arguments: args),
+  );
   runApp(
-    MaterialApp(
-      title: 'Beatroom',
-      debugShowCheckedModeBanner: false,
-      theme: roomTheme,
-      home: Home(arguments: args),
-    ),
+    Platform.environment.containsKey('BEATROOM_PLAYBACK_PROBE')
+        ? RepaintBoundary(key: probeBoundary, child: app)
+        : app,
   );
 }
 
@@ -53,8 +57,20 @@ class _HomeState extends State<Home> {
   @override
   void initState() {
     super.initState();
-    lifecycle = AppLifecycleListener(onExitRequested: onClose);
+    lifecycle = AppLifecycleListener(
+      onExitRequested: onClose,
+      onResume: () => unawaited(checkExternalScore()),
+    );
     start();
+  }
+
+  Future<void> checkExternalScore() async {
+    if (!initialized || exiting || busy != null) return;
+    try {
+      await room.checkRevision();
+    } catch (e) {
+      if (mounted && !exiting && room.project != null && free) error(e);
+    }
   }
 
   Completer<void>? opening;
@@ -74,6 +90,10 @@ class _HomeState extends State<Home> {
       await room.init();
       initialized = true;
       room.addListener(update);
+      if (Platform.environment.containsKey('BEATROOM_PLAYBACK_PROBE')) {
+        unawaited(runPlaybackProbe(room));
+        return;
+      }
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && !exiting) receive(widget.arguments);
       });
@@ -1263,7 +1283,40 @@ class _HomeState extends State<Home> {
     body: Stack(
       fit: StackFit.expand,
       children: [
-        body(),
+        Column(
+          children: [
+            Expanded(child: body()),
+            if (initialized &&
+                room.externalChange &&
+                !room.playing &&
+                !room.preparing)
+              Material(
+                color: paper,
+                child: Row(
+                  children: [
+                    const SizedBox(width: 16),
+                    Expanded(
+                      child: Text(
+                        room.dirty || room.canRedo
+                            ? '外部已更新鼓谱。当前编辑已保留，返回曲库前请先处理修改。'
+                            : '外部已更新鼓谱。刷新后保留练习位置。',
+                      ),
+                    ),
+                    TextButton.icon(
+                      icon: const Icon(Icons.refresh),
+                      label: const Text('刷新鼓谱'),
+                      onPressed: room.refreshBlocked
+                          ? null
+                          : () => work(
+                              '刷新鼓谱',
+                              () => room.checkRevision(reload: true),
+                            ),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ),
         if (initialized && room.project == null && importStatus != null)
           Positioned(
             bottom: 12,
@@ -1370,7 +1423,7 @@ List<Data> parseLyrics(String source, double duration) {
   final rows = <Data>[];
   final id = DateTime.now().microsecondsSinceEpoch;
   for (final raw in const LineSplitter().convert(source)) {
-    var text = raw.trim();
+    var text = raw.replaceFirst(RegExp(r'^\uFEFF'), '').trim();
     final times = <double>[];
     while (true) {
       final m = tag.firstMatch(text);
@@ -1379,13 +1432,17 @@ List<Data> parseLyrics(String source, double duration) {
           (int.parse(m[1]!) * 60 + int.parse(m[2]!)) * 1000 +
           int.parse((m[3] ?? '').padRight(3, '0')) +
           shift;
-      if (ms >= 0 && ms < duration * 1000) times.add(ms / 1000);
+      // A timestamp-only line may close the final lyric at track end.
+      if (ms >= 0 && ms <= (duration * 1000).round()) {
+        times.add((ms / 1000).clamp(0.0, duration));
+      }
       text = text.substring(m.end);
     }
     text = text.trim();
     if (text.length > 240 || RegExp(r'^\[\d+:|[\x00-\x1f]').hasMatch(text))
       continue;
     for (final t in times) {
+      if (t >= duration && text.isNotEmpty) continue;
       rows.add({
         'id': 'cue-$id-${rows.length}',
         'kind': 'lyric',
@@ -1395,7 +1452,13 @@ List<Data> parseLyrics(String source, double duration) {
       });
     }
   }
-  rows.sort((a, b) => seconds(a['start']).compareTo(seconds(b['start'])));
+  // At a shared timestamp the empty line closes the preceding phrase.
+  // Do not rely on List.sort preserving the order of equal elements.
+  rows.sort((a, b) {
+    final order = seconds(a['start']).compareTo(seconds(b['start']));
+    if (order != 0 || (a['text'] == '') == (b['text'] == '')) return order;
+    return a['text'] == '' ? -1 : 1;
+  });
   double? stop;
   for (final row in rows.reversed) {
     if (row['text'] == '') {

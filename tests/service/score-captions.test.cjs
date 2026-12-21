@@ -39,3 +39,15 @@ test('detail positions and noteheads mirror the drum staff', () => {
   assert.match(xml, /id="P1-hihat-46".*<open-string\/>/);
   assert.match(xml, /<display-step>A<.*<display-octave>4<.*id="P1-tom-43"/);
 });
+
+test('English line breaks fall between complete words', () => {
+  const text = 'Keep the rhythm steady across the measure';
+  const xml = buildMusicXml({
+    bars:[{number:1,start:0,end:4,beats:[0,1,2,3],timeSignature:'4/4'}],
+    events:{kick:[0]},durationSeconds:4,
+    annotations:[{kind:'lyric',start:0,text}],
+  });
+  const words = xml.match(/<words[^>]*>(.*?)<\/words>/)[1];
+  assert.ok(words.includes('&#10;'));
+  assert.equal(words.replaceAll('&#10;', ' '),text);
+});

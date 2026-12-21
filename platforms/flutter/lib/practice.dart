@@ -1257,10 +1257,17 @@ class _PracticeState extends State<Practice> {
             constraints: BoxConstraints(
               maxWidth: MediaQuery.sizeOf(context).width * .24,
             ),
-            child: label(
-              r.song['title'],
-              size: MediaQuery.sizeOf(context).width > 1200 ? 64 : 40,
-              weight: heavy,
+            child: Tooltip(
+              message: r.song['title'],
+              child: label(
+                r.song['title'],
+                size: (r.song['title'] as String).length > 10
+                    ? 30
+                    : MediaQuery.sizeOf(context).width > 1200
+                    ? 64
+                    : 40,
+                weight: heavy,
+              ),
             ),
           ),
           gap,

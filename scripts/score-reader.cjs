@@ -239,12 +239,9 @@ function musicXml(data) {
         if (item.tag === 'note') for (const lyric of children(item, 'lyric'))
           cues.push(value(lyric, 'text') || '');
         if (!['note','backup','forward'].includes(item.tag)) continue;
-        if (child(item,'grace')) {
-          warnings.add('装饰音未转为独立击打。');
-          continue;
-        }
-        const duration = +value(item,'duration') / divisions;
-        check(duration > 0 && duration <= 512);
+        const grace = item.tag === 'note' && !!child(item,'grace');
+        const duration = grace ? 0 : +value(item,'duration') / divisions;
+        check(grace || (duration > 0 && duration <= 512));
         if (item.tag === 'backup') {
           cursor -= duration;
           check(cursor >= -1e-6);
@@ -264,7 +261,10 @@ function musicXml(data) {
         const drum = drums.get(pitch);
         if (!drum) { missed++; continue; }
         const finger = value(child(child(item,'notations'),'technical'),'fingering');
-        hits.push({beat:prev, ...drum, duration, stem:value(item,'stem'), voice:value(item,'voice'),
+        // Grace strokes share the principal beat. No tempo-dependent offset
+        // is implied by MusicXML, so never advance the voice cursor.
+        if (grace) warnings.add('装饰音按所附拍位计入，实际提前量请复听。');
+        hits.push({beat:prev, ...drum, ...(grace ? {grace:true} : {}), duration, stem:value(item,'stem'), voice:value(item,'voice'),
           head:value(item,'notehead'), hand:/^[RL]$/.test(finger) ? finger : undefined});
         count++;
       }

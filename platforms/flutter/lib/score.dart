@@ -160,7 +160,9 @@ class _ScoreViewState extends State<ScoreView> {
       final target = (top - previous)
           .clamp(0.0, position.maxScrollExtent)
           .toDouble();
+      // During playback the lyric must be visible on the first beat.
       if (instant ||
+          widget.playing ||
           (target - position.pixels).abs() > position.viewportDimension * 2) {
         vertical.jumpTo(target);
       } else {
@@ -369,6 +371,11 @@ class _PrintedMeasure extends StatelessWidget {
         : measure.number.toString().padLeft(2, '0');
     final label = measure.title;
     final cues = measure.cues;
+    String? heading = section;
+    if (position != null && measure.activeLyric(position!) != null) {
+      final note = cues.where((cue) => cue['kind'] == 'note').firstOrNull;
+      heading ??= note?['text']?.toString();
+    }
     final marker = cues.where((c) => c.containsKey('time')).toList();
     return MouseRegion(
       cursor: SystemMouseCursors.click,
@@ -399,10 +406,10 @@ class _PrintedMeasure extends StatelessWidget {
                       ),
                     ),
                   ),
-                  if (section != null)
+                  if (heading != null)
                     Flexible(
                       child: Text(
-                        section!,
+                        heading,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
@@ -547,11 +554,13 @@ class _Captions extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cues = measure.cues.where((c) => c['kind'] != null).toList();
+    final lyric = position == null ? null : measure.activeLyric(position!);
+    if (lyric != null && !cues.contains(lyric)) cues.insert(0, lyric);
     if (cues.isEmpty) return const SizedBox.shrink();
     final index = position == null
         ? -1
         : cues.lastIndexWhere((c) => secondsOf(c) <= position!);
-    final cue = cues[index < 0 ? 0 : index];
+    final cue = lyric ?? cues[index < 0 ? 0 : index];
     final end = cue['end'];
     final active = index >= 0 && (end == null || position! < end);
     final text = cue['text'] as String;

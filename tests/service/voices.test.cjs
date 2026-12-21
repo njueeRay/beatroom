@@ -16,8 +16,7 @@ test('MusicXML explains repeated hits at the same position without merging disti
     drumDetails:[{instrument:'cymbal',time:1,occurrence:1,midi:51}]};
   const before = structuredClone(data);
   const report = musicXmlReport(data);
-  assert.deepEqual(report, {revision:7,sourceHits:7,writtenHits:4,mergedHits:3,merges:[
-    {bar:1,slot:0,instrument:'kick',midi:36,hits:[0,.01,.04].map(time => ({time,occurrence:0}))},
+  assert.deepEqual(report, {revision:7,sourceHits:7,writtenHits:6,mergedHits:1,graceHits:2,subdivisionHits:0,merges:[
     {bar:1,slot:4,instrument:'cymbal',midi:49,hits:[0,2].map(occurrence => ({time:1,occurrence}))},
   ]});
   assert.equal(buildMusicXml(data).match(/<unpitched>/g).length,report.writtenHits);

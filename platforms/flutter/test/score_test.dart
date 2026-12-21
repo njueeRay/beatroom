@@ -60,6 +60,59 @@ class _BarInk extends StaffInk {
 }
 
 void main() {
+  test('a timed lyric crosses bars without duplicating source cues', () {
+    final draft = ScoreDraft(example());
+    draft.annotations.single['end'] = 10;
+    draft.annotations.addAll([
+      {'id': 'n', 'kind': 'note', 'start': 6, 'text': 'Section'},
+      {'id': 'l2', 'kind': 'lyric', 'start': 9.5, 'end': 9.8, 'text': 'Next'},
+    ]);
+    final bars = ScoreSheet(draft).measures;
+    expect(bars[2].activeLyric(6)?['text'], 'Cue');
+    expect(bars[2].cues.single['text'], 'Section');
+    expect(bars[3].activeLyric(9.4)?['text'], 'Cue');
+    expect(bars[3].activeLyric(9.5)?['text'], 'Next');
+    expect(bars[3].activeLyric(9.8), isNull);
+    expect(bars[2].activeLyric(6.2)?['text'], 'Cue');
+    expect(draft.annotations, hasLength(3));
+  });
+
+  testWidgets('continued lyric highlights and seeks to its original start', (
+    tester,
+  ) async {
+    final p = example();
+    p['edits']['annotations'][0]['end'] = 7;
+    double? selected;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ScoreView(
+            project: p,
+            position: 6.5,
+            onSeek: (t) => selected = t,
+            columns: 2,
+            scale: 1,
+            playing: true,
+            split: true,
+            loopStart: null,
+            loopEnd: null,
+            follow: true,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final active = find.byWidgetPredicate(
+      (w) =>
+          w is Text &&
+          w.data == 'Cue' &&
+          w.style?.fontWeight == FontWeight.w600,
+    );
+    expect(active, findsOneWidget);
+    await tester.tap(active);
+    expect(selected, 3);
+  });
+
   ScoreMap splitBars() {
     final p = example();
     p['edits']['bars'] = [
