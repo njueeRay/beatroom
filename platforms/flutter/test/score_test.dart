@@ -60,6 +60,98 @@ class _BarInk extends StaffInk {
 }
 
 void main() {
+  ScoreMap splitBars() {
+    final p = example();
+    p['edits']['bars'] = [
+      for (var i = 0; i < 10; ++i)
+        {
+          'number': i + 1,
+          'start': i * 1.5,
+          'end': i * 1.5 + 1.5,
+          'timeSignature': '2/4',
+          'beats': [i * 1.5, i * 1.5 + .75],
+        },
+    ];
+    return p;
+  }
+
+  test(
+    'four beats preserve anchors, the prefix and the truncated final bar',
+    () {
+      final project = splitBars();
+      final before = jsonEncode(project);
+      final draft = ScoreDraft(project);
+      final original = jsonEncode(draft.toEdits());
+      final candidate = draft.fourBeatPreview(1)!;
+      expect(jsonEncode(draft.toEdits()), original);
+      expect(candidate.first, draft.bars.first);
+      expect(candidate.map((b) => b['number']), [1, 2, 3, 4, 5, 6]);
+      expect(candidate[1]['beats'], [1.5, 2.25, 3, 3.75]);
+      expect(candidate.last['beats'], [13.5, 14.25]);
+      expect(candidate.last['end'], 15);
+      expect(candidate.last['timeSignature'], '4/4');
+      expect(
+        candidate.expand((b) => b['beats'] as List),
+        draft.bars.expand((b) => b['beats'] as List),
+      );
+      draft.bars.replaceRange(1, draft.bars.length, candidate.skip(1));
+      expect(jsonEncode(project), before);
+      expect(draft.fourBeatPreview(1), isNull);
+      expect(draft.fourBeatPreview(-1), isNull);
+      draft.bars.first['number'] = 0;
+      expect(draft.fourBeatPreview(0), isNull);
+      draft.bars.first['number'] = 1;
+      draft.bars.first['end'] = 1.4;
+      expect(draft.fourBeatPreview(0), isNull);
+    },
+  );
+
+  testWidgets(
+    'group preview must be accepted, can be undone and is draft-only',
+    (tester) async {
+      final project = splitBars();
+      final before = jsonEncode(project);
+      ScoreMap? result;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (ctx) => TextButton(
+                onPressed: () async {
+                  result = await editMeasure(ctx, project, 1);
+                },
+                child: const Text('Edit'),
+              ),
+            ),
+          ),
+        ),
+      );
+      Future<void> press(Finder target) async {
+        await tester.ensureVisible(target);
+        await tester.tap(target);
+        await tester.pumpAndSettle();
+      }
+
+      await press(find.text('Edit'));
+      for (final choice in ['保留原分组', '预览四拍分组']) {
+        await press(find.byTooltip('重分组'));
+        await press(find.text('从这里到曲末按 4/4 分组…'));
+        expect(find.textContaining('10 小节 → 4/4 分组 5 小节'), findsOneWidget);
+        await press(find.text(choice));
+        expect(result, isNull);
+        expect(jsonEncode(project), before);
+      }
+      await press(find.byTooltip('撤销一步 · Ctrl+Z'));
+      expect(find.byTooltip('重分组'), findsOneWidget);
+      await press(find.byTooltip('重做 · Ctrl+Y'));
+      await press(find.text('应用到草稿'));
+      expect(result!['bars'], hasLength(5));
+      for (final k in ['events', 'annotations', 'reviewMarkers', 'sticking']) {
+        expect(result![k], project['edits'][k]);
+      }
+      expect(jsonEncode(project), before);
+    },
+  );
   test('ride and bell stay distinct from a simultaneous high tom', () {
     final bar = Measure(example()['edits']['bars'][0]);
     final recorder = ui.PictureRecorder();

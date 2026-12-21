@@ -27,5 +27,26 @@ class BoundaryTest(unittest.TestCase):
         self.assertEqual(rules['candidates']([[.8]*4]*6, thresholds), [])
 
 
+class ListeningTest(unittest.TestCase):
+    def test_review_peaks(self):
+        try:
+            import numpy as np
+        except ImportError:
+            self.skipTest('analysis runtime required')
+        frames = np.zeros((1000, 5))
+        frames[50, 1] = .22
+        frames[75, 2] = .34
+        frames[150, 1] = .8
+        frames[145, 1] = .22
+        frames[100, 0] = .21
+        hints = rules['weak_hits'](frames, thresholds)
+        self.assertCountEqual(hints, [dict(time=.5, instrument='snare'),
+                                      dict(time=.75, instrument='tom')])
+        frames[::15, 1] = .22
+        self.assertEqual(len(rules['weak_hits'](frames, thresholds)), 32)
+        frames[0, :] = np.nan
+        self.assertEqual(rules['weak_hits'](frames, thresholds), [])
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -13,7 +13,7 @@ description: 帮助练鼓者用 Beatroom 桌面版找谱、导入歌曲、定位
 - 打开已有歌曲
   - 要慢练、提取独立练习谱、找小节 → [跟练](references/practice.md)
   - 有外谱或需要编辑、打印 → [校谱与 Studio](references/score.md)
-- 想知道先复听哪里 → [多曲复盘](references/review.md)
+- 遇到拍速不对、疑似漏击、导出差异或需要多曲复盘 → [复听与核对](references/review.md)
 
 调用应用时才读 [连接桌面版](references/connect.md)。用户只想学节奏时直接讲练法。桌面端负责播放、确认和保存。外部助手负责选材、核对与解释。
 

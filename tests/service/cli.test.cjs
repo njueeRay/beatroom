@@ -31,6 +31,11 @@ test('CLI proposes a review against the current desktop score without writing ed
   args.push('--song',song);
   const before = await run(['inspect',...args]);
   assert.equal(before.bars,8);
+  const audit = await run(['audit',...args]);
+  assert.equal(audit.baseDigest,before.baseDigest);
+  assert.equal(audit.weakHitsAvailable,false);
+  assert.equal(audit.tempoConflict,false);
+  assert.equal(audit.musicXml.sourceHits,audit.musicXml.writtenHits + audit.musicXml.mergedHits);
   const capture = argv => argv;
   assert.deepEqual(await run(['open',...args,'--bar','8'],capture),
     ['--song',song,'--bar','8','--storage',storage]);
@@ -142,4 +147,23 @@ test('CLI guards job identity, completion, commit and audio before asking for de
   await publish('failed');
   await fs.writeFile(audio,'other');
   await assert.rejects(run(retry,capture),/原文件/);
+});
+
+test('audit filters existing hits and flags a double tempo without changing the draft',async t=>{
+  const home = await fs.mkdtemp(path.join(os.tmpdir(),'beatroom-audit-'));
+  t.after(()=>fs.rm(home,{recursive:true,force:true,maxRetries:3}));
+  const song = await installDemo(home);
+  const dir = path.join(home,'data',song);
+  const file = path.join(dir,'project.json');
+  const saved = await fs.readFile(path.join(dir,'edits.json'));
+  const snare = JSON.parse(saved).events.snare[0];
+  const weakHits = [null,{instrument:'kick',time:.2},{instrument:'snare',time:snare+.01},
+    {instrument:'tom',time:.32},{instrument:'snare',time:.35,other:true}];
+  await fs.writeFile(file,JSON.stringify({...JSON.parse(await fs.readFile(file)),estimatedBpm:160,weakHits}));
+  const result = await run(['audit','--home',home,'--song',song]);
+  assert.equal(result.tempoConflict,true);
+  assert.equal(result.pulseBpm,80);
+  assert.deepEqual(result.listen,[{time:.35,instrument:'snare',bar:1}]);
+  assert.deepEqual(result.experimentalToms,[{time:.32,instrument:'tom',bar:1}]);
+  assert.deepEqual(await fs.readFile(path.join(dir,'edits.json')),saved);
 });

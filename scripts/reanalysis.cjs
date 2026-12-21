@@ -46,8 +46,8 @@ function validateScore(timeline, events, duration) {
 function createReanalysis(root, importer, {diagnose = diagnostics.diagnose, analyze = run} = {}) {
   const jobs = new Map();
   const local = path.join(root, '.local');
-  let active;
-  const busy = id => active?.projectId === id;
+  let active, checking;
+  const busy = id => active?.projectId === id || checking === id;
 
   async function history(projectId, create = false) {
     await directory(local, create);
@@ -87,6 +87,18 @@ function createReanalysis(root, importer, {diagnose = diagnostics.diagnose, anal
       }
     }
     return candidates.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }
+
+  // Reuse is explicitly historical. A plain POST always uses the current engine.
+  async function latest(context) {
+    const {projectId, projectDir, project} = context;
+    if (project.projectId !== projectId || !Number.isFinite(project.durationSeconds) || project.durationSeconds <= 0)
+      return null;
+    const [entry] = await list(context);
+    if (!entry) return null;
+    const input = path.join(await directory(projectDir), 'input.wav');
+    if (Math.abs(await durationOfWave(input) - project.durationSeconds) > 0.1) return null;
+    return readCandidate(context, await history(projectId), entry.id, true);
   }
 
   async function processJob({projectId, projectDir, project}, task) {
@@ -157,10 +169,13 @@ function createReanalysis(root, importer, {diagnose = diagnostics.diagnose, anal
     const id = query.get('id');
     const error = (status, message, code = 'REANALYSIS_' + status) => sendJson(res, status, {error: message,code});
     if (id !== null && (!uuid.test(id) || query.getAll('id').length !== 1)) return error(400, '无效的候选编号。');
+    const reuse = query.get('reuse');
+    if (reuse !== null && (reuse !== 'latest' || query.getAll('reuse').length !== 1 ||
+        req.method !== 'POST' || url !== '/api/reanalysis' || id)) return error(400, '无效的候选复用请求。');
     if (url === '/api/reanalysis/cancel') {
       if (req.method !== 'POST') return error(405, '请用 POST 取消任务。');
       const task = active;
-      if (!busy(projectId) || task.job.id !== id || ['done','failed','cancelled'].includes(task.job.phase)) {
+      if (!task || !busy(projectId) || task.job.id !== id || ['done','failed','cancelled'].includes(task.job.phase)) {
         return error(409, '任务已结束或编号不匹配。','JOB_NOT_ACTIVE');
       }
       task.job.state = 'cancelling';
@@ -187,6 +202,18 @@ function createReanalysis(root, importer, {diagnose = diagnostics.diagnose, anal
     if (id) return error(400, '候选只读，请重新发起分析。');
     const release = importer.reserveAnalysis();
     if (!release) return error(409, '已有歌曲正在导入或重新分析，请稍后重试。','ANALYSIS_BUSY');
+    if (reuse) {
+      checking = projectId;
+      // Missing, modified or damaged candidates follow the normal analysis path.
+      const candidate = await latest(context).catch(() => null);
+      checking = undefined;
+      if (candidate) {
+        release();
+        const job = {id: candidate.id, phase: 'done', state: 'done', reused: true, startedAt: new Date().toISOString()};
+        jobs.set(projectId, job);
+        return sendJson(res, 200, {job, candidate});
+      }
+    }
     const job = {id: randomUUID(), phase: 'preparing', state:'running', startedAt: new Date().toISOString()};
     jobs.set(projectId, job);
     const task = {projectId, job, controller: new AbortController()};
