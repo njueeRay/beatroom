@@ -80,6 +80,18 @@ module.exports=async function coach(ctx) {
   cross.coverage=ref.coverage;
   const context=review.prepare(ctx,ref,source,cross.status==='verify-alignment');
   const audio=await evidence(ctx,[...cross.items,...context.items]);
+  const mix=opt.mix?await require('./mix-review.cjs').analyze(ctx,context):undefined;
+  const blocked=context.blocked || !!mix?.blocked;
+  if (blocked) {
+    cross.status='verify-alignment';
+    cross.items=[];
+    context.blocked=true;
+    context.items=[];
+    context.variations=[];
+    delete context.moreVariations;
+    delete context.truncated;
+    delete cross.truncated;
+  }
   review.rank(context);
   const lookup=new Map(ref.mapping.map(m=>[m.bar,m]));
   for (const item of cross.items) {
@@ -93,7 +105,7 @@ module.exports=async function coach(ctx) {
   }
   cross.items.sort((a,b)=>Number(b.pattern)-Number(a.pattern));
   const candidates=audio.findings.map(f=>{
-    const match=lookup.get(f.bar);
+    const match=blocked?undefined:lookup.get(f.bar);
     const conflict=ref.conflicts.includes(f.bar);
     const uncertain=!match || cross.status==='verify-alignment';
     const delta=match?.differences?.find(d=>d.instrument===f.instrument &&
@@ -105,10 +117,9 @@ module.exports=async function coach(ctx) {
   });
   const {lessons}=await diagnose({...ctx,command:'practice-plan'});
   const priority=l=>focus==='review'?Number(ref.conflicts.includes(l.start)):l[focus];
-  lessons.sort((a,b)=>priority(b)-priority(a));
+  if (!blocked || focus!=='review') lessons.sort((a,b)=>priority(b)-priority(a));
   for (const l of lessons) if (opt.speed) l.training.initial=Number(opt.speed);
-  const mix=opt.mix?await require('./mix-review.cjs').analyze(ctx,context):undefined;
-  const targets=[...new Set([
+  const targets=blocked?[]:[...new Set([
     ...(mix?.items??[]).filter(i=>i.priority==='listen-first').map(i=>i.bar),
     ...context.items.filter(i=>i.priority==='listen-first').map(i=>i.bar),
     ...cross.items.filter(i=>i.priority==='first').map(i=>i.bar),
@@ -119,22 +130,34 @@ module.exports=async function coach(ctx) {
     ...context.variations.map(v=>v.bar),...ref.conflicts])].filter(n=>n>0).slice(0,3);
   const out=path.resolve(opt.out);
   const clips=[];
-  await fs.mkdir(out);
-  for(const start of new Set([...targets,...lessons.map(l=>l.start)])) {
-    const name='bar-'+start;
-    const bar=ref.mapping.find(m=>m.bar===start);
-    if (bar && bar.matched+bar.localOnly===0) {
-      clips.push({start,skipped:'empty'});
-      continue;
+  const stage=await fs.mkdtemp(path.join(path.dirname(out),'.coach-'));
+  try {
+    for(const start of new Set([...targets,...lessons.map(l=>l.start)])) {
+      const name='bar-'+start;
+      const bar=ref.mapping.find(m=>m.bar===start);
+      if (bar && bar.matched+bar.localOnly===0) {
+        clips.push({start,skipped:'empty'});
+        continue;
+      }
+      const clip=await exercise({...ctx,opt:{start,count:'1',mode:'groove',out:path.join(stage,name)}});
+      clips.push({name,...clip});
     }
-    const clip=await exercise({...ctx,opt:{start,count:'1',mode:'groove',out:path.join(out,name)}});
-    clips.push({name,...clip});
+    const skippedClips=clips.filter(c=>c.skipped==='empty').length;
+    const report={...meta,blocked,skippedClips,focus,lessons,clips,candidates,cross,ref,track:audio.track,audioTotals:audio.audioTotals,
+      mix,context,originalTrack:audio.originalTrack,originalTotals:audio.originalTotals,
+      totals:audio.totals,instrumentVerified:false};
+    await fs.writeFile(path.join(stage,'review.json'),JSON.stringify(report,null,2),{flag:'wx'});
+    const latest=await run(['inspect','--home',home,'--song',opt.song]);
+    if(latest.baseDigest!==meta.baseDigest) throw Error('谱面已变化，弃用本轮片段。');
+    const existing=await fs.lstat(out).catch(e=>{if(e.code!=='ENOENT') throw e;});
+    if (existing) throw Object.assign(Error('输出路径已存在。'),{code:'EEXIST'});
+    await fs.rename(stage,out);
+    return {...(mix?{mixTotals:mix.totals,alignment:mix.alignment.status,
+      beats:mix.alignment.beats?.status ?? 'not-requested'}:{}),blocked,
+      revision:meta.revision,crossChecks:cross.items.length,candidates:candidates.length,
+      clips:clips.length-skippedClips,skippedClips,lessons,risks:ref.risks};
+  } catch (error) {
+    await fs.rm(stage,{recursive:true,force:true,maxRetries:3});
+    throw error;
   }
-  const latest=await run(['inspect','--home',home,'--song',opt.song]);
-  if(latest.baseDigest!==meta.baseDigest) throw Error('谱面已变化，弃用本轮片段。');
-  const report={...meta,focus,lessons,clips,candidates,cross,ref,track:audio.track,audioTotals:audio.audioTotals,
-    mix,context,originalTrack:audio.originalTrack,originalTotals:audio.originalTotals,
-    totals:audio.totals,instrumentVerified:false};
-  await fs.writeFile(path.join(out,'review.json'),JSON.stringify(report,null,2),{flag:'wx'});
-  return {...(mix?{mixTotals:mix.totals,alignment:mix.alignment.status}:{}),revision:meta.revision,crossChecks:cross.items.length,candidates:candidates.length,clips:clips.length,lessons,risks:ref.risks};
 };

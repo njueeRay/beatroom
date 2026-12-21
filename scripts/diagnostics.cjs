@@ -11,9 +11,48 @@ const {promisify} = require('node:util');
 const execute = promisify(execFile);
 const MiB = 1024 * 1024;
 
-function paths(root) {
-  const runtime = path.resolve(process.env.BEATROOM_RUNTIME || path.join(root, '.local', 'runtime'));
-  const engine = path.resolve(process.env.BEATROOM_ENGINE || path.join(root, '.local', 'lab'));
+const app = path.resolve(__dirname,'..');
+
+async function desktopHome() {
+  if (process.env.BEATROOM_DESKTOP_HOME) return path.resolve(process.env.BEATROOM_DESKTOP_HOME);
+  const portable = await fs.lstat(path.join(app,'portable')).catch(e => { if (e.code !== 'ENOENT') throw e; });
+  if (portable?.isFile()) return path.resolve(app,'..','Library');
+  return path.resolve(process.env.LOCALAPPDATA ?? path.dirname(app),'Beatroom','FlutterPreview');
+}
+
+// --home selects data only. Never accept executable paths from an arbitrary library.
+async function cliEnvironment(home) {
+  const file = path.join(home,'engine.json');
+  let config = {}, configStatus = 'absent';
+  try {
+    const info = await fs.lstat(file);
+    configStatus = 'ignored';
+    if (path.relative(await desktopHome(),home) === '') {
+      configStatus = 'invalid';
+      if (info.isFile() && info.size <= 65536 && (await fs.lstat(home)).isDirectory()) {
+        const value = JSON.parse((await fs.readFile(file,'utf8')).replace(/^\uFEFF/,''));
+        const absolute = v => typeof v === 'string' && !/[\0\r\n;]/.test(v) &&
+          (process.platform === 'win32' ? /^(?:[A-Za-z]:[\\/]|\\\\[^\\]+\\[^\\]+)/.test(v) : path.isAbsolute(v));
+        if (value && typeof value === 'object' && !Array.isArray(value) &&
+            ['runtime','engine'].every(k => !(k in value) || absolute(value[k])) &&
+            (value.tools == null || (Array.isArray(value.tools) && value.tools.every(absolute)))) {
+          config = value;
+          configStatus = 'loaded';
+        }
+      }
+    }
+  } catch (e) { if (e.code !== 'ENOENT') configStatus = 'invalid'; }
+  const env = {...process.env, HF_HUB_OFFLINE:'1', TRANSFORMERS_OFFLINE:'1'};
+  if (config.runtime) env.BEATROOM_RUNTIME ||= config.runtime;
+  if (config.engine) env.BEATROOM_ENGINE ||= config.engine;
+  const key = Object.keys(env).find(k => k.toUpperCase() === 'PATH') || 'PATH';
+  env[key] = [path.join(app,'runtime'), ...(config.tools ?? []), env[key]].filter(Boolean).join(path.delimiter);
+  return {env,configStatus};
+}
+
+function paths(root, env = process.env) {
+  const runtime = path.resolve(env.BEATROOM_RUNTIME || path.join(root, '.local', 'runtime'));
+  const engine = path.resolve(env.BEATROOM_ENGINE || path.join(root, '.local', 'lab'));
   const python = path.join(runtime, 'venv', 'Scripts', 'python.exe');
   const checkpoint = path.join(runtime, 'models', 'beat-this', 'small0.ckpt');
   const separator = path.join(runtime, 'models', 'hub', 'checkpoints', '955717e8-8726e21a.th');
@@ -46,9 +85,9 @@ async function regular(file) {
   } catch { return false; }
 }
 
-async function available(command, args) {
+async function available(command, args, env) {
   try {
-    const {stdout} = await execute(command, args, {windowsHide: true, timeout: 15000, maxBuffer: 256 * 1024});
+    const {stdout} = await execute(command, args, {env, cwd:app, windowsHide: true, timeout: 15000, maxBuffer: 256 * 1024});
     return stdout.split(/\r?\n/)[0].trim();
   } catch { return ''; }
 }
@@ -74,17 +113,17 @@ async function storage(root) {
 
 // A library browsing request must never import a model, download a weight, or
 // execute an analysis process. Python here checks the installed module specs.
-async function diagnose(root) {
-  const p = paths(root);
+async function diagnose(root, {env = process.env, readOnly = false, probe = available} = {}) {
+  const p = paths(root, env);
   const deps = ['torch', 'torchaudio', 'demucs', 'beat_this', 'adtof_pytorch', 'fastapi', 'multipart',
-    'uvicorn', 'pretty_midi', 'music21', 'numpy', 'librosa', 'soundfile', 'mido'];
+    'uvicorn', 'pretty_midi', 'music21', 'numpy', 'scipy', 'librosa', 'soundfile', 'mido'];
   const pythonCode = 'import sys, importlib.util as u;print(sys.version.split()[0]+"|"+",".join(' +
     'x for x in ' + JSON.stringify(deps) + ' if u.find_spec(x) is None))';
   const [python, pwsh, ffprobe, ffmpeg, engine, free] = await Promise.all([
-    available(p.python, ['-I', '-B', '-c', pythonCode]), available('pwsh.exe', ['-NoProfile', '-Version']),
-    available('ffprobe', ['-version']), available('ffmpeg', ['-version']),
+    probe(p.python, ['-I', '-B', '-c', pythonCode], env), probe('pwsh.exe', ['-NoProfile', '-Version'], env),
+    probe('ffprobe', ['-version'], env), probe('ffmpeg', ['-version'], env),
     Promise.all(['app.py', 'adtof_worker.py'].map(f => regular(path.join(p.engine, f)))),
-    storage(root).catch(() => null),
+    readOnly ? null : storage(root).catch(() => null),
   ]);
   const [version, missing] = python.split('|');
   const checks = [];
@@ -113,13 +152,14 @@ async function diagnose(root) {
     const size = (bytes / MiB).toFixed(1) + ' MiB';
     add(id, label, ok, ok ? '已安装 · ' + size : (info ? '校验失败，请核对版本' : '未安装') + ' · ' + size);
   }
+  if (readOnly) return {ready: checks.every(c => c.ok || !c.required), checks};
   add('writable', '写入权限', free !== null, free === null ? '请检查曲库和临时目录的写入权限。' : '曲库和临时目录均可写');
   add('disk', '可用空间', free >= 512 * MiB, free === null ? '无法读取剩余空间。' :
     Math.floor(free / MiB) + ' MiB 可用，至少需 512 MiB，长音频需要更多空间。');
   return {ready: checks.every(c => c.ok || !c.required), checks, freeBytes: free};
 }
 
-module.exports = {diagnose, paths, storage};
+module.exports = {diagnose, paths, storage, desktopHome, cliEnvironment};
 if (require.main === module) {
   const home = process.argv[2] === '--home' ? process.argv[3] : path.resolve(__dirname, '..');
   if (!home || !path.isAbsolute(home)) throw new Error('请提供曲库根目录的绝对路径。');
