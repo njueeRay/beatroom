@@ -2,6 +2,15 @@
 
 让脚本或 Codex 负责找曲、核对版本和生成审阅包。练习者在 Flutter 中复听、挑选改动并保存。普通命令复用已有桌面服务。后台回放单独启动隔离实例，不读取桌面会话凭据。
 
+## 从任务开始
+
+| 目的 | 命令与说明 |
+|---|---|
+| 审阅几拍修改 | [hits-pack → hits-check → hits-apply](hits.md) |
+| 筛选已有社区谱 | [match-scores](match-scores.md) |
+| 从曲目提取节奏型和过门 | [exercise](exercise.md) |
+| 多曲后台复查 | [batch-audit](batch-audit.md) |
+
 ## 先确认曲库
 
 在 Windows 安装包中，进入包含 `Beatroom.exe` 的目录。以下 PowerShell 示例使用便携版目录。若设置了 `BEATROOM_DESKTOP_HOME`，将 `$library` 改为该目录。非便携版默认使用 `$env:LOCALAPPDATA\Beatroom\FlutterPreview`。请使用与桌面端相同的路径和大小写，避免曲库标识不同。

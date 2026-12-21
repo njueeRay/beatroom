@@ -13,6 +13,12 @@ const {alignScore} = require('./score-align.cjs');
 const {scoreIdentity} = require('./transfer.cjs');
 
 const commands = new Map([
+  ['hits-pack',['home','song','bar','count','out']],
+  ['hits-check',['home','song','file','out']],
+  ['hits-apply',['home','song','file','approved']],
+  ['batch-audit',['home','file','out']],
+  ['match-scores',['home','song','file']],
+  ['exercise',['home','song','start','count','mode','out']],
   ['lrc-export',['home','song','out']],
   ['lyrics-pack',['home','song','out']],
   ['lyrics-check',['home','song','file']],
@@ -171,6 +177,7 @@ async function run([command,...args], dispatch = send, evaluationOnly = false) {
   if (command === '--help') return {commands:Object.fromEntries(commands),openAlternative:['home','song','bar'],optional:['part','start','request'],defaultHome:['import','open --review']};
   const opt = options(command,args);
   const home = opt.home ? path.resolve(opt.home) : await desktopHome();
+  if (command === 'batch-audit') return require('./batch-audit.cjs')({run,home,opt});
   if (command === 'playback') return require('./playback.cjs')(app,home,opt);
   if (command === 'import') return launchFile('audio',opt.audio,dispatch,home);
   if (command === 'open' && opt.review) return launchFile('review',opt.review,dispatch,home);
@@ -220,6 +227,11 @@ async function run([command,...args], dispatch = send, evaluationOnly = false) {
   const meta = {storage,song,baseDigest,revision:edits?.revision ?? 0, durationSeconds,estimatedBpm,
     title:catalog.title(song,path.parse(project.sourceName).name), bars:(edits ?? timeline).bars.length};
   if (command === 'inspect') return meta;
+  if (command.startsWith('hits-')) {
+    return require('./hit-patch.cjs')({command,opt,folder,project,timeline,events,edits,baseDigest,input});
+  }
+  if (command === 'exercise') return require('./exercise.cjs')({folder,project,timeline,events,edits,opt});
+  if (command === 'match-scores') return require('./match-scores.cjs')({run,home,opt});
   if (command === 'lrc-export') {
     check(/[.]lrc$/i.test(opt.out),'请使用 .lrc 后缀。');
     const cues = edits?.annotations ?? [];
@@ -284,6 +296,7 @@ module.exports = {run};
 if (require.main === module) run(process.argv.slice(2)).then(
   result => {
     console.log(JSON.stringify(result));
+    if (result.summary?.failed > 0) process.exitCode = 2;
     if (result.request && ['busy','expired','failed','conflict','invalid','unknown'].includes(result.state))
       process.exitCode = 2;
   },
