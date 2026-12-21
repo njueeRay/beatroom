@@ -20,3 +20,42 @@ test('desktop state distinguishes old snapshots and jobs reject invalid plans',a
   await assert.rejects(call('job-start','--file',file,'--out',out));
   await assert.rejects(fs.stat(out),{code:'ENOENT'});
 });
+test('missing worker is interrupted, live owner refuses resume, terminal status survives',async t=>{
+  const home=await fs.mkdtemp(path.join(os.tmpdir(),'beatroom-recovery-'));
+  t.after(()=>fs.rm(home,{recursive:true,force:true}));
+  const out=path.join(home,'job'), id=require('node:crypto').randomUUID();
+  await fs.mkdir(out);
+  const put=(name,value)=>fs.writeFile(path.join(out,name),JSON.stringify(value));
+  const call=command=>run([command,'--home',home,'--out',out]);
+  await put('plan.json',{home,items:[]});
+  await put('job.json',{phase:'running',id});
+  assert.equal((await call('job-status')).phase,'interrupted');
+  await put('job.json',{phase:'starting',id,launcher:process.pid});
+  assert.equal((await call('job-status')).phase,'starting');
+  await put('active',{id,pid:process.pid});
+  await assert.rejects(call('job-resume'),/已启动/);
+  assert.equal((await call('job-cancel')).cancelRequested,true);
+  await put('active',{id,pid:0});
+  await put('job.json',{phase:'failed',id,error:'launch-error'});
+  assert.equal((await call('job-status')).phase,'failed');
+});
+
+test('worker rechecks corrupt reports instead of silently reusing results',async t=>{
+  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'beatroom-report-'));
+  t.after(()=>fs.rm(dir,{recursive:true,force:true}));
+  const {worker}=require('../../scripts/jobs.cjs');
+  const {randomUUID}=require('node:crypto');
+  const id=randomUUID(), item={song:'b'.repeat(64)}, name='item-1-'+randomUUID();
+  const put=(file,value)=>fs.writeFile(path.join(dir,file),JSON.stringify(value));
+  await fs.mkdir(path.join(dir,name));
+  await put(path.join(name,'report.json'),{});
+  await put('active',{id,pid:process.pid});
+  await put('plan.json',{home:dir,items:[item]});
+  await put('job.json',{id,total:1,results:[{name,item:JSON.stringify(item),digest:'old',status:'passed'}]});
+  await worker(dir,id,dir,async()=>({baseDigest:'old',listen:[],experimentalToms:[],
+    musicXml:{sourceHits:1,writtenHits:1,mergedHits:0}}));
+  const job=JSON.parse(await fs.readFile(path.join(dir,'job.json'),'utf8'));
+  assert.equal(job.phase,'done');
+  assert.equal(job.results[0].status,'unverified');
+  assert.notEqual(job.results[0].name,name);
+});

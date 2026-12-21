@@ -109,3 +109,5 @@ module.exports = async function alignScore({opt,home,run,meta,input,...project})
     alternatives:others.slice(0,3).map(({shift,startBar,start,confidence})=>
       ({offsetBars:shift,startBar,start,confidence}))};
 };
+
+module.exports.grid={localGrid,referenceGrid,overlap,sameMeter};
