@@ -23,6 +23,8 @@ const assets = {
     "evidence.cjs",
     "sections.cjs",
     "coach.cjs",
+    "context-review.cjs",
+    "phrases.cjs",
     "jobs.cjs",
     "audit-worker.cjs",
     "history.cjs",

@@ -81,13 +81,14 @@ function trace(src,dst) {
   return {status:risks.length?'review':'aligned',mapping,gaps,conflicts,risks,confidence,matched};
 }
 
-module.exports=async function sections({opt,home,meta,input,run,...project}) {
+module.exports=async function sections({opt,home,meta,input,run,...project},onPart) {
   await input(opt.file,/\.(musicxml|xml|mxl|mid|midi|gp)$/i,16*1024*1024);
   const {parts}=readScore(await fs.readFile(opt.file),path.extname(opt.file));
   const tracks=parts.map(({name,bars},part)=>({part,name,bars:bars.length}));
   if (parts.length>1 && opt.part===undefined) return {...meta,tracks,needsPart:true};
   const part=opt.part ?? 0;
   if (!parts[part]) throw new Error('轨道不存在。');
+  if (onPart) onPart(parts[part].bars);
   const result=trace(parts[part].bars.map(referenceGrid),localGrid(project));
   const latest=await run(['inspect','--home',home,'--song',opt.song]);
   if (latest.baseDigest!==meta.baseDigest) throw new Error('谱面发生变化，请重新对齐。');

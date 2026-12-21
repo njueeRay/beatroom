@@ -68,21 +68,28 @@ module.exports=async function coach(ctx) {
   if (!['review','coordination','offbeat'].includes(focus) ||
       opt.speed!==undefined && !/^(?:[5-9][0-9]|100)$/.test(opt.speed))
     throw Error('请指定 review、coordination 或 offbeat，起速为 50 至 100 的整数。');
-  const ref=await sections(ctx);
+  const review=require('./context-review.cjs');
+  let source;
+  const ref=await sections(ctx,bars=>{source=bars;});
   if (ref.needsPart) return ref;
   const cross=crossCheck(ctx,ref);
   // Totals still help triage a broken alignment. Never infer an edit from
   // them: a part may cover a shorter excerpt or use a different drum map.
   cross.coverage=ref.coverage;
-  const audio=await evidence(ctx,cross.items);
+  const context=review.prepare(ctx,ref,source,cross.status==='verify-alignment');
+  const audio=await evidence(ctx,[...cross.items,...context.items]);
+  review.rank(context);
+  const lookup=new Map(ref.mapping.map(m=>[m.bar,m]));
   for (const item of cross.items) {
+    const layer=item.instrument==='hihat' && lookup.get(item.bar)?.differences?.some(d=>
+      d.side==='reference' && d.instrument==='cymbal' && d.beat===item.beat && d.division===item.division);
+    if (layer) item.retain='hihat';
     item.pattern=audio.findings.some(f=>f.kind===item.kind && f.bar===item.bar &&
       f.beat===item.beat && f.division===item.division && f.instrument===item.instrument);
     const isolatedAttack=item.kind==='missing' && item.audio.status==='attack' && !item.audio.simultaneous;
-    item.priority=item.pattern || item.cueTime!==null || isolatedAttack ? 'first':'reference-only';
+    item.priority=layer?'check-variation':item.pattern || item.cueTime!==null || isolatedAttack ? 'first':'reference-only';
   }
   cross.items.sort((a,b)=>Number(b.pattern)-Number(a.pattern));
-  const lookup=new Map(ref.mapping.map(m=>[m.bar,m]));
   const candidates=audio.findings.map(f=>{
     const match=lookup.get(f.bar);
     const conflict=ref.conflicts.includes(f.bar);
@@ -99,9 +106,13 @@ module.exports=async function coach(ctx) {
   lessons.sort((a,b)=>priority(b)-priority(a));
   for (const l of lessons) if (opt.speed) l.training.initial=Number(opt.speed);
   const targets=[...new Set([
+    ...context.items.filter(i=>i.priority==='listen-first').map(i=>i.bar),
     ...cross.items.filter(i=>i.priority==='first').map(i=>i.bar),
     ...candidates.filter(c=>c.reference==='bar-differs').map(c=>c.bar),
-    ...candidates.map(c=>c.bar),...cross.items.map(i=>i.bar),...ref.conflicts])].filter(n=>n>0).slice(0,3);
+    ...context.variations.filter(v=>v.retain).map(v=>v.bar),
+    ...candidates.map(c=>c.bar),...cross.items.map(i=>i.bar),
+    ...context.bars.filter(b=>b.fill).map(b=>b.bar),
+    ...context.variations.map(v=>v.bar),...ref.conflicts])].filter(n=>n>0).slice(0,3);
   const out=path.resolve(opt.out);
   const clips=[];
   await fs.mkdir(out);
@@ -118,6 +129,7 @@ module.exports=async function coach(ctx) {
   const latest=await run(['inspect','--home',home,'--song',opt.song]);
   if(latest.baseDigest!==meta.baseDigest) throw Error('谱面已变化，弃用本轮片段。');
   const report={...meta,focus,lessons,clips,candidates,cross,ref,track:audio.track,audioTotals:audio.audioTotals,
+    context,originalTrack:audio.originalTrack,originalTotals:audio.originalTotals,
     totals:audio.totals,instrumentVerified:false};
   await fs.writeFile(path.join(out,'review.json'),JSON.stringify(report,null,2),{flag:'wx'});
   return {revision:meta.revision,crossChecks:cross.items.length,candidates:candidates.length,clips:clips.length,lessons,risks:ref.risks};

@@ -64,3 +64,37 @@ test('wrong duration or truncated audio fails instead of reporting silence',asyn
   await fs.truncate(file,55);
   await assert.rejects(evidence(ctx),/不完整/);
 });
+
+test('mix and stem are independent and additional queries do not inflate totals',async t=>{
+  const ctx=await fixture(t);
+  const mix=stereo();
+  for(let i=40000;i<40080;i++) mix.writeInt16LE(8000,44+4*i);
+  await fs.writeFile(path.join(ctx.folder,'input.wav'),mix);
+  const extra={kind:'extra',time:5,instrument:'hihat'};
+  const result=await evidence(ctx,[extra]);
+  assert.deepEqual(result.audioTotals,{unavailable:1});
+  assert.deepEqual(result.originalTotals,{attack:1});
+  assert.equal(extra.original.offsetMs,0);
+  assert.equal(extra.original.simultaneous,false);
+  assert.equal(result.findings[0].original.simultaneous,true);
+  await fs.writeFile(path.join(ctx.folder,'drums.wav'),stereo());
+  const skip={kind:'other'};
+  await evidence.inspectTracks(ctx,[extra,skip]);
+  assert.equal(extra.audio.status,'unclear');
+  assert.equal(extra.original.status,'attack');
+  assert.deepEqual(skip.original,{status:'not-applicable'});
+  assert.deepEqual(skip.audio,skip.original);
+});
+
+test('standalone checks degrade without original and reject mismatched mix',async t=>{
+  const ctx=await fixture(t);
+  const hit={kind:'missing',time:5,instrument:'kick'};
+  await fs.writeFile(path.join(ctx.folder,'drums.wav'),stereo());
+  await evidence.inspectTracks(ctx,[hit]);
+  assert.equal(hit.audio.status,'unclear');
+  assert.deepEqual(hit.original,{status:'unavailable',simultaneous:true});
+  await fs.unlink(path.join(ctx.folder,'drums.wav'));
+  await fs.writeFile(path.join(ctx.folder,'input.wav'),stereo());
+  ctx.project.durationSeconds=11;
+  await assert.rejects(evidence.inspectTracks(ctx,[hit]),/原曲.*时长/);
+});

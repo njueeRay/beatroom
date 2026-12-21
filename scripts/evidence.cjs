@@ -19,14 +19,14 @@ async function measure(file,layout,time) {
   const bytes = Buffer.alloc(count*stride);
   for (let at=0;at<bytes.length;) {
     const {bytesRead} = await file.read(bytes,at,bytes.length-at,start+first*stride+at);
-    if (!bytesRead) throw Error('鼓轨读取不完整。');
+    if (!bytesRead) throw Error('音轨读取不完整。');
     at+=bytesRead;
   }
   const power = [0];
   let sum=0;
   for (let at=0;at<bytes.length;at+=width) {
     const value = read(bytes,at);
-    if (!Number.isFinite(value)) throw Error('鼓轨含有无效采样值。');
+    if (!Number.isFinite(value)) throw Error('音轨含有无效采样值。');
     sum+=value*value;
     if ((at+width)%(stride*step)===0) power.push(sum);
   }
@@ -44,31 +44,68 @@ async function measure(file,layout,time) {
     riseDb:round(riseDb),levelDb:round(levelDb)};
 }
 
-module.exports=async function evidence(context, additional=[]) {
-  const report=await diagnose({...context,command:'diagnose'});
-  const events=context.edits?.events??context.events;
-  const wav=path.join(context.folder,'drums.wav');
+async function inspectTrack(context,items,filename,field,label) {
+  const wav=path.join(context.folder,filename);
   const stat=await fs.lstat(wav).catch(error=>{
     if (error.code!=='ENOENT') throw error;
   });
-  if (stat && !stat.isFile()) throw Error('鼓轨须为普通 WAV 文件。');
+  if (stat && !stat.isFile()) throw Error(label+'须为普通 WAV 文件。');
   const file=stat && await fs.open(wav,'r');
-  const audioTotals={};
   try {
     const layout=file && await readLayout(file,stat.size);
     if (layout && (layout.sampleRate<8000 || layout.sampleRate>192000 ||
         Math.abs(layout.frames/layout.sampleRate-context.project.durationSeconds)>.1))
-      throw Error('鼓轨采样率或时长不匹配，请先检查曲目版本。');
-    for (const item of [...report.findings,...additional]) {
-      let audio={status:'not-applicable'};
-      if (item.kind==='extra'||item.kind==='missing') {
-        audio=file?await measure(file,layout,item.time):{status:'unavailable'};
-        audio.simultaneous=Object.entries(events).some(([id,times])=>
-          id!==item.instrument && times.some(t=>Math.abs(t-item.time)<=.05));
+      throw Error(label+'采样率或时长不匹配，请先检查曲目版本。');
+    const windows=new Map();
+    for (const {item,simultaneous} of items) {
+      if (simultaneous===undefined) {
+        item[field]={status:'not-applicable'};
+        continue;
       }
-      item.audio=audio;
-      if (report.findings.includes(item)) audioTotals[audio.status]=(audioTotals[audio.status]??0)+1;
+      if (!windows.has(item.time))
+        windows.set(item.time,file?await measure(file,layout,item.time):{status:'unavailable'});
+      item[field]={...windows.get(item.time),simultaneous};
     }
-    return {...report,track:file?'drums':'missing',audioTotals,instrumentVerified:false};
+    return !!file;
   } finally { await file?.close(); }
+}
+
+function nearby(times,time) {
+  let lo=0,hi=times.length;
+  while (lo<hi) {
+    const mid=(lo+hi)>>>1;
+    if (times[mid]<time) lo=mid+1;
+    else hi=mid;
+  }
+  return Math.abs(times[lo]-time)<=.05 || Math.abs(times[lo-1]-time)<=.05;
+}
+
+async function inspectTracks(context,items) {
+  const lanes=Object.entries(context.edits?.events??context.events)
+    .map(([id,times])=>[id,[...times].sort((a,b)=>a-b)]);
+  const queries=items.map(item=>{
+    if (item.kind!=='extra' && item.kind!=='missing') return {item};
+    return {item,simultaneous:lanes.some(([id,times])=>
+      id!==item.instrument && nearby(times,item.time))};
+  });
+  const drums=await inspectTrack(context,queries,'drums.wav','audio','鼓轨');
+  const input=await inspectTrack(context,queries,'input.wav','original','原曲');
+  return {track:drums?'drums':'missing',originalTrack:input?'input':'missing'};
+}
+
+function totals(findings,field) {
+  const counts={};
+  for (const item of findings) {
+    const {status}=item[field];
+    counts[status]=(counts[status]??0)+1;
+  }
+  return counts;
+}
+
+module.exports=async function evidence(context, additional=[]) {
+  const report=await diagnose({...context,command:'diagnose'});
+  const tracks=await inspectTracks(context,[...report.findings,...additional]);
+  return {...report,...tracks,audioTotals:totals(report.findings,'audio'),
+    originalTotals:totals(report.findings,'original'),instrumentVerified:false};
 };
+module.exports.inspectTracks=inspectTracks;

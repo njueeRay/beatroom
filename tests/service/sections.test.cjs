@@ -79,6 +79,10 @@ test('sections preserves bar times across cuts and marks tied repeat locations',
   assert.equal(cut.mapping[3].start,12);
   assert.equal(cut.mapping[3].sourceBar,4);
   const blocked=await review('cut');
+  const unsafe=JSON.parse(await fs.readFile(path.join(home,'cut','review.json')));
+  assert.equal(unsafe.context.blocked,true);
+  assert.deepEqual(unsafe.context.items,[]);
+  assert.deepEqual(unsafe.context.variations,[]);
   assert.equal(blocked.status,'verify-alignment');
   assert.ok(blocked.coverage.some(row=>row.local>row.reference));
   const insert=await compare([1,2,3,4,8,5,6,7,8]);
