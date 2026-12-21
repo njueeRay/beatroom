@@ -127,6 +127,7 @@ try {
     $pickState = Invoke-RestMethod "$base/api/state" -NoProxy -TimeoutSec 10
     $added = @()
     $weakHits = $null
+    $hatChecks = $null
     if ($pickState.acts.fps -eq 100 -and $pickState.acts.key -match '^[0-9a-f]{16,40}_fps100$') {
         $cache = Join-Path $sandbox "workdir/acts/$($pickState.acts.key)/activations.npy"
         $thresholds = $pickState.pick.thresholds | ConvertTo-Json -Compress
@@ -135,6 +136,7 @@ try {
         $review = $check | ConvertFrom-Json
         $channels = $review.leading
         $weakHits = $review.weakHits
+        $hatChecks = $review.hatChecks
         if ($channels.Count) {
             $pick = Invoke-RestMethod "$base/api/events" -NoProxy -TimeoutSec 10
             foreach ($name in $channels) {
@@ -184,6 +186,7 @@ try {
         engine = @{ name = 'DrumLab'; version = $state.version; separator = 'htdemucs'; transcriber = 'ADTOF'; device = 'cpu' }
         firstFrameRecovered = $added
         weakHits = $weakHits
+        hatChecks = $hatChecks
         durationSeconds = $state.input.duration
         estimatedBpm = $state.acts.tempo
         files = @($outputs.Keys) + 'timeline.json'

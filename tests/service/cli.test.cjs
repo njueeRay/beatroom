@@ -34,6 +34,7 @@ test('CLI proposes a review against the current desktop score without writing ed
   const audit = await run(['audit',...args]);
   assert.equal(audit.baseDigest,before.baseDigest);
   assert.equal(audit.weakHitsAvailable,false);
+  assert.equal(audit.hatChecks,null);
   assert.equal(audit.tempoConflict,false);
   assert.equal(audit.musicXml.sourceHits,audit.musicXml.writtenHits + audit.musicXml.mergedHits);
   const capture = argv => argv;
@@ -157,10 +158,13 @@ test('audit filters existing hits and flags a double tempo without changing the 
   const file = path.join(dir,'project.json');
   const saved = await fs.readFile(path.join(dir,'edits.json'));
   const snare = JSON.parse(saved).events.snare[0];
+  const hat = JSON.parse(saved).events.hihat[0];
+  const hatChecks = [null,{instrument:'hihat',time:hat},{instrument:'hihat',time:hat+.003}];
   const weakHits = [null,{instrument:'kick',time:.2},{instrument:'snare',time:snare+.01},
     {instrument:'tom',time:.32},{instrument:'snare',time:.35,other:true}];
-  await fs.writeFile(file,JSON.stringify({...JSON.parse(await fs.readFile(file)),estimatedBpm:160,weakHits}));
+  await fs.writeFile(file,JSON.stringify({...JSON.parse(await fs.readFile(file)),estimatedBpm:160,weakHits,hatChecks}));
   const result = await run(['audit','--home',home,'--song',song]);
+  assert.deepEqual(result.hatChecks,[{instrument:'hihat',time:hat,bar:1}]);
   assert.equal(result.tempoConflict,true);
   assert.equal(result.pulseBpm,80);
   assert.deepEqual(result.listen,[{time:.35,instrument:'snare',bar:1}]);

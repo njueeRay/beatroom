@@ -44,7 +44,7 @@ async function measure(file,layout,time) {
     riseDb:round(riseDb),levelDb:round(levelDb)};
 }
 
-module.exports=async function evidence(context) {
+module.exports=async function evidence(context, additional=[]) {
   const report=await diagnose({...context,command:'diagnose'});
   const events=context.edits?.events??context.events;
   const wav=path.join(context.folder,'drums.wav');
@@ -59,7 +59,7 @@ module.exports=async function evidence(context) {
     if (layout && (layout.sampleRate<8000 || layout.sampleRate>192000 ||
         Math.abs(layout.frames/layout.sampleRate-context.project.durationSeconds)>.1))
       throw Error('鼓轨采样率或时长不匹配，请先检查曲目版本。');
-    for (const item of report.findings) {
+    for (const item of [...report.findings,...additional]) {
       let audio={status:'not-applicable'};
       if (item.kind==='extra'||item.kind==='missing') {
         audio=file?await measure(file,layout,item.time):{status:'unavailable'};
@@ -67,7 +67,7 @@ module.exports=async function evidence(context) {
           id!==item.instrument && times.some(t=>Math.abs(t-item.time)<=.05));
       }
       item.audio=audio;
-      audioTotals[audio.status]=(audioTotals[audio.status]??0)+1;
+      if (report.findings.includes(item)) audioTotals[audio.status]=(audioTotals[audio.status]??0)+1;
     }
     return {...report,track:file?'drums':'missing',audioTotals,instrumentVerified:false};
   } finally { await file?.close(); }

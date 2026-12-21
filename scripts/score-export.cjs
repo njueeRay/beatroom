@@ -24,7 +24,9 @@ const staffPosition = {
 
 // Preserve the five editing lanes but address distinct GM sounds independently.
 function mappedKit(score) {
-  const kitByPitch = new Map(kit.map(item => [item.midi, item]));
+  // The generic tom and explicit GM 45 sound alike but occupy different
+  // staff positions. Give the explicit note its own MusicXML identity.
+  const kitByPitch = new Map(kit.filter(item => item.id !== 'tom').map(item => [item.midi, item]));
   const choices = new Map();
   for (const {instrument, time, occurrence = 0, midi} of score.drumDetails ?? []) {
     const detail = require('./score-reader.cjs').drumForMidi(midi);
@@ -43,7 +45,7 @@ function mappedKit(score) {
     const midi = choices.get([id,time,occurrence].join(':'));
     return midi == null ? kit.find(item => item.id === id) : kitByPitch.get(midi);
   }
-  return {items:[...kitByPitch.values()], resolve};
+  return {items:[...kit, ...[...kitByPitch.values()].filter(item => !kit.includes(item))], resolve};
 }
 
 function meter(value) {

@@ -200,3 +200,22 @@ test('practice clips preserve GM voices and reject partial bars and invalid rang
   for (const change of [{start:1},{part:1},{end:0},{bpm:0},{end:4}])
     assert.throws(()=>extract(source,'xml',{...options,...change}));
 });
+
+test('all supported kit sounds retain GM keys and explicit low tom keeps its own staff lane', () => {
+  const family = {
+    kick:[35,36], snare:[37,38,39,40], tom:[41,43,45,47,48,50],
+    hihat:[42,44,46], cymbal:[49,51,52,53,55,57,59],
+  };
+  for (const [instrument, keys] of Object.entries(family)) for (const midi of keys) {
+    const one = {...score,events:{[instrument]:[1]},sticking:[],
+      drumDetails:[{instrument,time:1,midi}]};
+    const xml = buildMusicXml(one);
+    for (const [format,data] of [['xml',Buffer.from(xml)],['mid',buildMidi(one)]]) {
+      const hits = readScore(data,format).parts[0].bars.flatMap(bar=>bar.hits);
+      assert.deepEqual(hits.map(h=>[h.instrument,h.midi]),[[instrument,midi]]);
+    }
+    if (midi===45) assert.ok(xml.includes('<display-step>B</display-step><display-octave>4</display-octave>'));
+    if (midi===46) assert.ok(xml.includes('<open-string/>'));
+    if (midi===53) assert.ok(xml.includes('<notehead>triangle</notehead>'));
+  }
+});

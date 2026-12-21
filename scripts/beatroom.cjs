@@ -284,6 +284,10 @@ async function run([command,...args], dispatch = send, evaluationOnly = false) {
       .map(({instrument,time})=>({instrument,time,bar:bars.find(b=>b.start<=time && time<b.end)?.number}));
     const {musicXmlReport} = require('./score-export.cjs');
     return {...meta, pulseBpm, tempoConflict, weakHitsAvailable:source!==null,
+      hatChecks:Array.isArray(project.hatChecks) ? project.hatChecks.slice(0,32)
+        .filter(h=>h?.instrument==='hihat' && Number.isFinite(h.time) && h.time>=0 &&
+          h.time<durationSeconds && hits.hihat?.includes(h.time))
+        .map(({time})=>({instrument:'hihat',time,bar:bars.find(b=>b.start<=time && time<b.end)?.number})) : null,
       listen:cues.filter(c=>c.instrument==='snare'),
       experimentalToms:cues.filter(c=>c.instrument==='tom'),
       musicXml:musicXmlReport({bars,events:hits,drumDetails:edits?.drumDetails,revision:meta.revision})};

@@ -158,3 +158,9 @@ test('an exact text anchor breaks a groove tie only when unique', () => {
   annotations.push({kind:'note',id:'d',start:4,end:null,text:'blue sky'});
   assert.throws(() => alignScore(part,song), /相似/);
 });
+
+test('explicit GM 45 survives alignment and edit validation', () => {
+  const song = fixture();
+  const {edits} = alignScore({bars:[{beats:4,hits:[{instrument:'kick',beat:0},{instrument:'snare',beat:1},{instrument:'tom',beat:2,midi:45}]}]},song);
+  assert.equal(validateEdits(edits,song.timeline).drumDetails[0].midi,45);
+});
