@@ -81,7 +81,8 @@ void main() {
       final beat = find.byKey(const ValueKey('staff-step-5'));
       expect(tester.getSemantics(beat).label, contains('第 3 拍，第 2 格'));
       expect(tester.getSemantics(beat).label, contains('底鼓'));
-      await tester.tap(beat);
+      // Pointer input belongs to the parent, not the keyed semantics overlay.
+      await tester.tapAt(tester.getCenter(beat));
       await tester.pumpAndSettle();
       expect(jsonDecode(state.readAsStringSync())['position'], 5);
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);

@@ -28,12 +28,17 @@ function mappedKit(score) {
   // staff positions. Give the explicit note its own MusicXML identity.
   const kitByPitch = new Map(kit.filter(item => item.id !== 'tom').map(item => [item.midi, item]));
   const choices = new Map();
-  for (const {instrument, time, occurrence = 0, midi} of score.drumDetails ?? []) {
+  for (const {instrument, time, occurrence = 0, midi, velocity, articulation, genericTom} of score.drumDetails ?? []) {
     const detail = require('./score-reader.cjs').drumForMidi(midi);
     const key = [instrument, time, occurrence].join(':');
-    if (!detail || detail.instrument !== instrument || (choices.has(key) && choices.get(key) !== midi))
+    if (velocity !== undefined && (!Number.isInteger(velocity) || velocity < 1 || velocity > 127))
+      throw new Error('击打力度应为 1 至 127 的整数。');
+    if (!ScoreTime.validArticulation(instrument,articulation))
+      throw new Error('无法导出未知奏法。');
+    if (!detail || detail.instrument !== instrument || choices.has(key))
       throw new Error('同一击打的鼓件编号冲突，请核对细分鼓件后再导出。');
-    choices.set(key,midi);
+    choices.set(key,{midi,velocity,articulation,genericTom});
+    if (genericTom && midi === 45) continue;
     if (!kitByPitch.has(midi)) {
       const base = kit.find(item => item.id === instrument);
       const name = detail.detail + ' ' + instrument;
@@ -42,8 +47,10 @@ function mappedKit(score) {
     }
   }
   function resolve(id,time,occurrence) {
-    const midi = choices.get([id,time,occurrence].join(':'));
-    return midi == null ? kit.find(item => item.id === id) : kitByPitch.get(midi);
+    const row = choices.get([id,time,occurrence].join(':'));
+    const base = row && !(row.genericTom && row.midi === 45)
+      ? kitByPitch.get(row.midi) : kit.find(item => item.id === id);
+    return row ? {...base, ...row} : base;
   }
   return {items:[...kit, ...[...kitByPitch.values()].filter(item => !kit.includes(item))], resolve};
 }
@@ -105,6 +112,9 @@ function expandDense(bar, rows, report) {
   for (const {slot,sound,hits} of rows) {
     const main = hits.at(-1);
     bar.sticking.set(slot+':'+sound.id,main.hands);
+    const soundKey = slot+':'+main.id;
+    if (!bar.sounds.has(soundKey)) bar.sounds.set(soundKey,[]);
+    bar.sounds.get(soundKey).push(main.sound);
     if (hits.length<=1) continue;
     bar.graces.set(slot,[...(bar.graces.get(slot) ?? []),...hits.slice(0,-1)]);
     if (report) report.graceHits += hits.length-1;
@@ -128,16 +138,17 @@ function quantizeBars(score, mapping = mappedKit(score), report) {
         for (const index of indices) {
           const {time,occurrence} = anchors.get(id)[index];
           const sound = mapping.resolve(id,time,occurrence);
-          if (!groups.has(sound)) groups.set(sound,new Map());
-          const group=groups.get(sound);
+          if (!groups.has(sound.id)) groups.set(sound.id,new Map());
+          const group=groups.get(sound.id);
           if (!group.has(time)) group.set(time,{id,sound,time,hands:[],refs:[]});
           const hit=group.get(time);
           hit.refs.push({time,occurrence});
           const hand=labels.get([id,time,occurrence].join(':'));
           if (hand) hit.hands.push(hand);
         }
-        for (const [sound,group] of groups) {
+        for (const group of groups.values()) {
           const hits=[...group.values()].sort((a,b)=>a.time-b.time);
+          const sound=hits[0].sound;
           rows.push({slot,sound,hits});
           if (report) {
             report.writtenHits+=hits.length;
@@ -146,7 +157,6 @@ function quantizeBars(score, mapping = mappedKit(score), report) {
           }
         }
         if (report) report.sourceHits+=indices.length;
-        bar.sounds.set([slot,id].join(':'),[...groups.keys()]);
       }
     }));
     expandDense(bar,rows,report);
@@ -249,23 +259,23 @@ function buildMidi(score) {
       if (!Number.isFinite(time) || time < 0 || time >= score.durationSeconds) continue;
       const occurrence = counts.get(time) ?? 0;
       counts.set(time,occurrence+1);
-      const {midi} = mapping.resolve(id,time,occurrence);
+      const {midi,velocity,articulation} = mapping.resolve(id,time,occurrence);
       if (!byPitch.has(midi)) byPitch.set(midi,[]);
-      byPitch.get(midi).push(time);
+      byPitch.get(midi).push({time, velocity:ScoreTime.effectiveVelocity({velocity,articulation})});
     }
   }
   for (const [midi,times] of byPitch) {
-    times.sort((left,right) => left-right);
+    times.sort((left,right) => left.time-right.time);
     // Preserve same-pitch hits close to each other without overlapping note-offs.
     const distinct = [];
-    for (const time of times) {
+    for (const {time,velocity} of times) {
       const tick = toTick(time);
-      if (distinct.at(-1)?.tick !== tick) distinct.push({tick, time});
+      if (distinct.at(-1)?.tick !== tick) distinct.push({tick, time, velocity});
     }
-    distinct.forEach(({tick, time}, index) => {
+    distinct.forEach(({tick, time, velocity}, index) => {
       const desiredEnd = toTick(Math.min(score.durationSeconds, time + 0.035));
       const end = Math.max(tick + 1, Math.min(desiredEnd, distinct[index + 1]?.tick ?? Infinity));
-      hits.push({tick, priority: 2, data: Buffer.from([0x99, midi, 96])});
+      hits.push({tick, priority: 2, data: Buffer.from([0x99, midi, velocity])});
       hits.push({tick: end, priority: 1, data: Buffer.from([0x89, midi, 0])});
     });
   }
@@ -308,17 +318,23 @@ function writeNotes(instruments, duration, voice, stem, beams, handsByInstrument
     const position = `<unpitched><display-step>${item.step}</display-step><display-octave>${item.octave}</display-octave></unpitched>`;
     const chord = index ? '<chord/>' : '';
     const shape = item.midi === 53 ? 'triangle' : item.cross || item.midi === 37 ? 'x' : '';
-    const head = shape ? `<notehead>${shape}</notehead>` : '';
+    const {articulation, velocity} = item;
+    const dynamics = velocity === undefined ? '' : ` dynamics="${(velocity / .9).toFixed(3)}"`;
+    const head = articulation === 'ghost' ? `<notehead parentheses="yes">${shape || 'normal'}</notehead>` : shape ? `<notehead>${shape}</notehead>` : '';
     const hand = handsByInstrument(item.id);
     const placement = item.cross ? 'above' : 'below';
 
     const open = item.midi === 46 ? '<open-string/>' : '';
-    const technical = open || hand?.length
-      ? `<technical>${open}${(hand ?? []).map(value => `<fingering placement="${placement}">${xmlText(value)}</fingering>`).join('')}</technical>`
+    const technique = articulation === 'choke' ? '<stopped/>' :
+      ['flam','drag'].includes(articulation) ? `<other-technical>${articulation}</other-technical>` : '';
+    const mark = articulation === 'accent' ? '<articulations><accent/></articulations>' :
+      articulation === 'roll' ? '<ornaments><tremolo type="single">3</tremolo></ornaments>' : '';
+    const technical = open || technique || hand?.length
+      ? `<technical>${open}${technique}${(hand ?? []).map(value => `<fingering placement="${placement}">${xmlText(value)}</fingering>`).join('')}</technical>`
       : '';
-    const marks = (tuplet && !index ? `<tuplet type="${tuplet}"/>` : '') + technical;
+    const marks = (tuplet && !index ? `<tuplet type="${tuplet}"/>` : '') + technical + mark;
     const sticking=marks ? `<notations>${marks}</notations>` : '';
-    return `<note>${duration ? '' : '<grace slash="yes"/>'}${chord}${position}${timed}<instrument id="P1-${item.id}"/>${notation}<stem>${stem}</stem>${head}${index ? '' : beams}${sticking}</note>`;
+    return `<note${dynamics}>${duration ? '' : '<grace slash="yes"/>'}${chord}${position}${timed}<instrument id="P1-${item.id}"/>${notation}<stem>${stem}</stem>${head}${index ? '' : beams}${sticking}</note>`;
   }).join('');
 }
 
@@ -446,6 +462,14 @@ function buildMusicXml(score) {
       const offset = Math.min(bar.starts.length * 4 - 1, beat * 4 + Math.round(fraction * 4));
       const placement = annotation.kind === 'lyric' ? 'below' : 'above';
       lines.push(`<direction placement="${placement}"><direction-type>${annotationWords(annotation)}</direction-type><offset>${offset*scale}</offset></direction>`);
+    }
+    // Studio drops other-technical on re-export. Keep a visible, pitch-specific
+    // instruction as well, without manufacturing grace attacks in the timeline.
+    for (const [key,sounds] of bar.sounds) for (const sound of sounds) {
+      if (!['flam','drag'].includes(sound.articulation)) continue;
+      const offset = Number(key.split(':')[0])*scale;
+      const mark = sound.articulation === 'flam' ? 'Flam' : 'Drag';
+      lines.push(`<direction placement="above"><direction-type><words font-size="9">${mark} (GM ${sound.midi})</words></direction-type><offset>${offset}</offset></direction>`);
     }
     const voices = planVoices(bar.slots, score.stemStyle);
     for (let beat = 0; beat < bar.starts.length; beat++) {

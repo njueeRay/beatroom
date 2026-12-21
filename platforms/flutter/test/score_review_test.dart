@@ -1,3 +1,5 @@
+import 'package:beatroom/score_editor.dart';
+import 'package:beatroom/score_model.dart';
 import 'package:beatroom/score_review.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -42,6 +44,58 @@ Map<String, dynamic> fixture(bool edited) => {
 };
 
 void main() {
+  testWidgets('edit an accent, override velocity and reopen the staged score', (
+    tester,
+  ) async {
+    ScoreMap? staged;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (ctx) => TextButton(
+              onPressed: () async {
+                staged = await editMeasure(ctx, {'edits': fixture(true)}, 1);
+              },
+              child: const Text('Edit'),
+            ),
+          ),
+        ),
+      ),
+    );
+    Future<void> tap(Finder target) async {
+      await tester.ensureVisible(target);
+      await tester.tap(target);
+      await tester.pumpAndSettle();
+    }
+
+    await tap(find.text('Edit'));
+    await tap(find.text('奏法'));
+    await tap(find.byKey(const ValueKey('hit-snare-4')));
+    expect(find.text('+ 止音'), findsNothing);
+    await tap(find.text('> 重音'));
+    expect(find.text('力度  120'), findsOneWidget);
+    await tap(find.byType(Slider).last);
+    await tap(find.text('应用'));
+    await tap(find.text('应用到草稿'));
+    expect(staged, isNotNull);
+    final note = ScoreDraft({'edits': staged}).expression.values.single;
+    expect(note.articulation, 'accent');
+    expect(note.velocity, 64);
+  });
+  test(
+    'selecting expression-only changes preserves the selected duplicate',
+    () {
+      final old = fixture(false), next = fixture(false);
+      final row = Map<String, dynamic>.of(next['drumDetails'].single);
+      row['velocity'] = 51;
+      row['articulation'] = 'ghost';
+      next['drumDetails'] = [row];
+      final review = ScoreReview({'edits': old}, next);
+      expect(review.keys.length, 1);
+      expect(review.mergeChanges(review.keys.toSet())['drumDetails'], [row]);
+      expect(review.mergeChanges({})['drumDetails'], old['drumDetails']);
+    },
+  );
   test(
     'one of two added hats and one duplicate keep independent selection',
     () {

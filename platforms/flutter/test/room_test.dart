@@ -77,6 +77,82 @@ List<Data> bars(double t) => [
 ];
 
 void main() {
+  test('all 22 GM identities render distinct onsets', () {
+    final root = Directory.systemTemp.createTempSync('beatroom-kit-');
+    addTearDown(() => root.deleteSync(recursive: true));
+    final signatures = <String>{};
+    for (final lane in <String, List<int>>{
+      'kick': [35, 36],
+      'snare': [37, 38, 39, 40],
+      'hihat': [42, 44, 46],
+      'tom': [41, 43, 45, 47, 48, 50],
+      'cymbal': [49, 51, 52, 53, 55, 57, 59],
+    }.entries) {
+      for (final key in lane.value) {
+        final score = ScoreDraft({
+          'timeline': {'bars': bars(2)},
+          'events': {
+            lane.key: [0.0],
+          },
+        });
+        score.details[(drum: lane.key, time: 0.0, occurrence: 0)] = key;
+        final file = File('${root.path}/kit.wav');
+        renderReferenceSample(file, score, .02);
+        signatures.add(base64Encode(file.readAsBytesSync().sublist(44)));
+      }
+    }
+    expect(signatures.length, 22);
+  });
+  test(
+    'expression survives reopening, changes attack, velocity and choke length',
+    () {
+      final root = Directory.systemTemp.createTempSync('beatroom-expression-');
+      addTearDown(() => root.deleteSync(recursive: true));
+      Int16List pcm(String? mark, {int? level}) {
+        final draft = ScoreDraft({
+          'timeline': {'bars': bars(2)},
+          'events': {
+            'cymbal': [1.01],
+          },
+        });
+        draft.expression[(drum: 'cymbal', time: 1.01, occurrence: 0)] = (
+          velocity: level,
+          articulation: mark,
+        );
+        final reopened = ScoreDraft({'edits': draft.toEdits()});
+        final file = File('${root.path}/note.wav');
+        renderReferenceSample(file, reopened, 2);
+        return Int16List.sublistView(file.readAsBytesSync(), 44);
+      }
+
+      final ordinary = pcm(null);
+      expect(pcm('accent')[24340].abs(), greaterThan(ordinary[24340].abs()));
+      expect(pcm('ghost')[24340].abs(), lessThan(ordinary[24340].abs()));
+      expect(pcm('ghost', level: 96), ordinary);
+      expect(pcm('choke').skip(27000), everyElement(0));
+      expect(pcm('roll'), isNot(ordinary));
+      expect(pcm('flam')[23620], isNot(0));
+      expect(pcm('drag')[22900], isNot(0));
+      expect(ordinary[23620], 0);
+    },
+  );
+  test('unpitched tom remains generic after a velocity edit', () {
+    final score = ScoreDraft({
+      'timeline': {'bars': bars(2)},
+      'events': {
+        'tom': [1.0],
+      },
+    });
+    score.expression[(drum: 'tom', time: 1.0, occurrence: 0)] = (
+      velocity: 80,
+      articulation: null,
+    );
+    final edits = score.toEdits();
+    expect(edits['drumDetails'].single['genericTom'], true);
+    final reopened = ScoreDraft({'edits': edits});
+    expect(reopened.details, isEmpty);
+    expect(reopened.expression.values.single.velocity, 80);
+  });
   test('GM tom pitches and cymbal voices are distinct', () {
     for (final keys in [
       [41, 43, 45, 47, 48, 50],

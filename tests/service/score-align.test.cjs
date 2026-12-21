@@ -164,3 +164,26 @@ test('explicit GM 45 survives alignment and edit validation', () => {
   const {edits} = alignScore({bars:[{beats:4,hits:[{instrument:'kick',beat:0},{instrument:'snare',beat:1},{instrument:'tom',beat:2,midi:45}]}]},song);
   assert.equal(validateEdits(edits,song.timeline).drumDetails[0].midi,45);
 });
+
+test('engraved dynamics keep attacks, outside details and valid expression', () => {
+  const song = fixture();
+  const outside = {instrument:'cymbal',time:3.68,occurrence:0,midi:49,articulation:'choke'};
+  song.edits.drumDetails = [outside];
+  const hits = [
+    {instrument:'kick',beat:0,velocity:119},
+    {instrument:'snare',beat:1,midi:38,velocity:31,articulation:'ghost'},
+    {instrument:'tom',beat:2,velocity:60},
+  ];
+  const {edits} = alignScore({performance:false,bars:[{beats:4,hits}]},song,{startBar:1});
+  const details = validateEdits(edits,song.timeline).drumDetails;
+  assert.deepEqual(details,[
+    {instrument:'kick',time:.52,occurrence:0,midi:36,velocity:119},
+    {instrument:'snare',time:1.21,occurrence:0,midi:38,velocity:31,articulation:'ghost'},
+    {instrument:'tom',time:2.1,occurrence:0,midi:45,genericTom:true,velocity:60},
+    outside,
+  ]);
+  for (const patch of [{velocity:0},{velocity:128},{velocity:3.5},{velocity:null},
+      {articulation:'unknown'},{genericTom:true}]) {
+    assert.throws(()=>validateEdits({...edits,drumDetails:[{...outside,...patch}]},song.timeline));
+  }
+});

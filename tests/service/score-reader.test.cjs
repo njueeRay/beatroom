@@ -219,3 +219,42 @@ test('all supported kit sounds retain GM keys and explicit low tom keeps its own
     if (midi===53) assert.ok(xml.includes('<notehead>triangle</notehead>'));
   }
 });
+
+test('MusicXML keeps per-hit expression and MIDI keeps velocity without changing drum timing', () => {
+  const rows = [
+    ['snare',1,38,1,'accent'], ['hihat',1,46,127,'ghost'],
+    ['snare',1.5,38,21,'flam'], ['snare',2,38,85,'drag'],
+    ['snare',3,38,54,'roll'], ['cymbal',3,49,113,'choke'],
+    ['tom',4,45,72,'ghost'], ['tom',4.5,45,76,'accent'],
+  ];
+  const drumDetails=rows.map(([instrument,time,midi,velocity,articulation])=>({
+    instrument,time,midi,velocity,articulation,...(time===4 ? {genericTom:true} : {}),
+  }));
+  const events={};
+  for (const row of drumDetails) (events[row.instrument]??=[]).push(row.time);
+  const source={...score,events,drumDetails,sticking:[]};
+  const xml=buildMusicXml(source);
+  const studio = xml.replace(/<other-technical>.*?<\/other-technical>/g,'');
+  const restored = readScore(Buffer.from(studio),'xml').parts[0].bars[1].hits;
+  assert.deepEqual(restored.filter(h=>['flam','drag'].includes(h.articulation))
+    .map(h=>[h.beat,h.midi,h.articulation]),[[.5,38,'flam'],[1,38,'drag']]);
+  assert.ok(xml.includes('<notehead parentheses="yes">x</notehead>'));
+  assert.ok(xml.includes('<technical><open-string/></technical>'));
+  for (const [format,data] of [['xml',Buffer.from(xml)],['mid',buildMidi(source)]]) {
+    const part=readScore(data,format).parts[0];
+    assert.equal(part.performance,format==='mid');
+    const hits=part.bars[1].hits;
+    assert.equal(hits.length,rows.length);
+    for (const row of drumDetails) {
+      const h=hits.find(hit=>hit.midi===row.midi && hit.beat===row.time-1);
+      assert.equal(h.velocity,row.velocity);
+      if (!part.performance) {
+        assert.equal(h.articulation,row.articulation);
+        assert.equal(h.genericTom,row.genericTom);
+      }
+    }
+  }
+  for (const velocity of [0,128,1.5]) {
+    assert.throws(()=>buildMidi({...source,drumDetails:[{...drumDetails[0],velocity}]}),/力度/);
+  }
+});
