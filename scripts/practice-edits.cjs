@@ -113,7 +113,7 @@ function validateDetails(rows, events, discardMissing = false) {
     const hit = key + ':' + occurrence;
     if (seen.has(hit)) invalid('一次击打只能指定一种鼓件。');
     seen.add(hit);
-    if (midi !== drumNotes[instrument][0]) result.push({instrument,time,occurrence,midi});
+    if ((instrument === 'tom' || midi !== drumNotes[instrument][0])) result.push({instrument,time,occurrence,midi});
   }
   return result;
 }

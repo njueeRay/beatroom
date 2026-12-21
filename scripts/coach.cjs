@@ -6,6 +6,62 @@ const evidence=require('./evidence.cjs');
 const diagnose=require('./diagnose.cjs');
 const exercise=require('./exercise.cjs');
 
+const {normaliseBars,assignEvents}=require('../core/score-time.js');
+
+// A reference is a lead, not a vote. A displaced hit often creates a pair
+// of opposing deltas. Never present that as independent add/delete advice.
+function cue(ctx,hit,tolerance) {
+  const missing=hit.kind==='missing';
+  const source=missing
+    ? (ctx.project.extendedSnare ?? ctx.project.weakHits)
+    : ctx.project.hatChecks;
+  if (!Array.isArray(source)) return null;
+  const times=(ctx.edits?.events??ctx.events)[hit.instrument]??[];
+  return source.slice(0,32).find(h=>h?.instrument===hit.instrument &&
+    Number.isFinite(h.time) && h.time>=0 && h.time<ctx.project.durationSeconds &&
+    Math.abs(h.time-hit.time)<tolerance &&
+    (missing?!times.some(t=>Math.abs(t-h.time)<=.080001):hit.time===h.time))?.time??null;
+}
+
+function crossCheck(ctx,ref) {
+  if (ref.risks.some(x=>['weak','ambiguous','gaps','meter'].includes(x)) || ref.warnings.length)
+    return {status:'verify-alignment',items:[]};
+  const grid=normaliseBars(ctx.edits??ctx.timeline);
+  const events=ctx.edits?.events??ctx.events;
+  assignEvents(grid,events,[{id:'snare'},{id:'hihat'}]);
+  const bars=new Map(grid.map(b=>[b.number,b]));
+  const items=[];
+  let skipped=0;
+  for (const m of ref.mapping) {
+    const bar=bars.get(m.bar);
+    if (!m.differences.length) continue;
+    const stable=bar && !bar.leading && m.matched>=4 && m.matched>m.localOnly+m.referenceOnly;
+    const sides=new Set(m.differences.map(d=>d.instrument+':'+d.side));
+    for (const d of m.differences) {
+      const missing=d.side==='reference';
+      if (d.instrument!==(missing?'snare':'hihat')) continue;
+      if (!stable || d.count!==1 || sides.has(d.instrument+':'+(missing?'local':'reference'))) {
+        skipped++;
+        continue;
+      }
+      const start=bar.slotStarts[d.beat-1];
+      const end=bar.slotStarts[d.beat]??bar.end;
+      const time=start+(end-start)*(d.division-1)/4;
+      const ids=bar.refs[d.beat-1]?.[d.division-1]?.get(d.instrument)??[];
+      const actual=missing?time:events.hihat[ids[0]];
+      if (!Number.isFinite(actual) || ids.length!==(missing?0:1) || Math.abs(actual-time)>.05) {
+        skipped++;
+        continue;
+      }
+      const hit={bar:m.bar,sourceBar:m.sourceBar,instrument:d.instrument,beat:d.beat,
+        division:d.division,time:actual,kind:missing?'missing':'extra'};
+      items.push({...hit,cueTime:cue(ctx,hit,Math.min(.050001,(end-start)/8))});
+    }
+  }
+  items.sort((a,b)=>Number(b.cueTime!==null)-Number(a.cueTime!==null));
+  return {status:'listen',skipped,truncated:Math.max(0,items.length-32),items:items.slice(0,32)};
+}
+
 module.exports=async function coach(ctx) {
   const {opt,meta,home,run}=ctx;
   const focus=opt.focus??'review';
@@ -14,12 +70,23 @@ module.exports=async function coach(ctx) {
     throw Error('请指定 review、coordination 或 offbeat，起速为 50 至 100 的整数。');
   const ref=await sections(ctx);
   if (ref.needsPart) return ref;
-  const audio=await evidence(ctx);
+  const cross=crossCheck(ctx,ref);
+  // Totals still help triage a broken alignment. Never infer an edit from
+  // them: a part may cover a shorter excerpt or use a different drum map.
+  cross.coverage=ref.coverage;
+  const audio=await evidence(ctx,cross.items);
+  for (const item of cross.items) {
+    item.pattern=audio.findings.some(f=>f.kind===item.kind && f.bar===item.bar &&
+      f.beat===item.beat && f.division===item.division && f.instrument===item.instrument);
+    const isolatedAttack=item.kind==='missing' && item.audio.status==='attack' && !item.audio.simultaneous;
+    item.priority=item.pattern || item.cueTime!==null || isolatedAttack ? 'first':'reference-only';
+  }
+  cross.items.sort((a,b)=>Number(b.pattern)-Number(a.pattern));
   const lookup=new Map(ref.mapping.map(m=>[m.bar,m]));
   const candidates=audio.findings.map(f=>{
     const match=lookup.get(f.bar);
     const conflict=ref.conflicts.includes(f.bar);
-    const uncertain=!match || match.meterConflict || ref.risks.some(x=>['ambiguous','weak'].includes(x));
+    const uncertain=!match || cross.status==='verify-alignment';
     const delta=match?.differences?.find(d=>d.instrument===f.instrument &&
       d.beat===f.beat && d.division===f.division);
     const hitEvidence=uncertain || !['missing','extra'].includes(f.kind)?'unknown':
@@ -31,8 +98,10 @@ module.exports=async function coach(ctx) {
   const priority=l=>focus==='review'?Number(ref.conflicts.includes(l.start)):l[focus];
   lessons.sort((a,b)=>priority(b)-priority(a));
   for (const l of lessons) if (opt.speed) l.training.initial=Number(opt.speed);
-  const targets=[...new Set([...candidates.filter(c=>c.reference==='bar-differs').map(c=>c.bar),
-    ...candidates.map(c=>c.bar),...ref.conflicts])].filter(n=>n>0).slice(0,3);
+  const targets=[...new Set([
+    ...cross.items.filter(i=>i.priority==='first').map(i=>i.bar),
+    ...candidates.filter(c=>c.reference==='bar-differs').map(c=>c.bar),
+    ...candidates.map(c=>c.bar),...cross.items.map(i=>i.bar),...ref.conflicts])].filter(n=>n>0).slice(0,3);
   const out=path.resolve(opt.out);
   const clips=[];
   await fs.mkdir(out);
@@ -48,8 +117,8 @@ module.exports=async function coach(ctx) {
   }
   const latest=await run(['inspect','--home',home,'--song',opt.song]);
   if(latest.baseDigest!==meta.baseDigest) throw Error('谱面已变化，弃用本轮片段。');
-  const report={...meta,focus,lessons,clips,candidates,ref,track:audio.track,audioTotals:audio.audioTotals,
+  const report={...meta,focus,lessons,clips,candidates,cross,ref,track:audio.track,audioTotals:audio.audioTotals,
     totals:audio.totals,instrumentVerified:false};
   await fs.writeFile(path.join(out,'review.json'),JSON.stringify(report,null,2),{flag:'wx'});
-  return {revision:meta.revision,candidates:candidates.length,clips:clips.length,lessons,risks:ref.risks};
+  return {revision:meta.revision,crossChecks:cross.items.length,candidates:candidates.length,clips:clips.length,lessons,risks:ref.risks};
 };

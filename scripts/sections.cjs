@@ -91,5 +91,12 @@ module.exports=async function sections({opt,home,meta,input,run,...project}) {
   const result=trace(parts[part].bars.map(referenceGrid),localGrid(project));
   const latest=await run(['inspect','--home',home,'--song',opt.song]);
   if (latest.baseDigest!==meta.baseDigest) throw new Error('谱面发生变化，请重新对齐。');
-  return {...meta,part,tracks,warnings:parts[part].warnings ?? [],...result};
+  const counts=new Map();
+  for (const bar of parts[part].bars) for (const hit of bar.hits)
+    counts.set(hit.instrument,(counts.get(hit.instrument)??0)+1);
+  const events=project.edits?.events??project.events;
+  const coverage=Object.entries(events).map(([instrument,hits])=>({
+    instrument,local:hits.length,reference:counts.get(instrument)??0,
+  }));
+  return {...meta,part,tracks,coverage,warnings:parts[part].warnings ?? [],...result};
 };

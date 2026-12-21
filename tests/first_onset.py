@@ -28,6 +28,24 @@ class BoundaryTest(unittest.TestCase):
 
 
 class ListeningTest(unittest.TestCase):
+    def test_check_bleed_but_preserve_repeated_hats(self):
+        try:
+            import numpy as np
+        except ImportError:
+            self.skipTest('analysis runtime required')
+        frames = np.zeros((300, 5))
+        frames[[20, 40, 61, 120, 180, 240], 3] = .32
+        frames[[40, 120, 240], 1] = .9
+        frames[240, 3] = .8
+        frames[280, 1] = .14
+        self.assertEqual(rules['hat_checks'](frames, thresholds),
+                         [dict(time=1.2, instrument='hihat')])
+        weak = dict(time=2.8, instrument='snare')
+        self.assertNotIn(weak, rules['weak_hits'](frames, thresholds))
+        self.assertIn(weak, rules['weak_hits'](frames, thresholds, extended=True))
+        frames[120, 1] = np.nan
+        self.assertEqual(rules['hat_checks'](frames, thresholds), [])
+
     def test_review_peaks(self):
         try:
             import numpy as np

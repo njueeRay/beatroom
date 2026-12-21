@@ -36,19 +36,46 @@ def candidates(frames, thresholds):
     return result
 
 
-def weak_hits(frames, thresholds):
+def contrast(x):
+    """Local prominence at 100 Hz with the detector's asymmetric context."""
+    import numpy as np
+    return x - np.convolve(np.pad(x, (10, 1), mode='edge'), np.ones(12)/12, 'valid')
+
+
+def hat_checks(frames, thresholds):
+    """Flag possible bleed only at weak, non-repeating hat attacks."""
+    import numpy as np
+    if frames.ndim != 2 or frames.shape[1] != len(CHANNELS) or len(frames) < 6:
+        return []
+    if not np.isfinite(frames).all() or frames.min() < 0 or frames.max() > 1:
+        return []
+    z = contrast(frames[:, CHANNELS.index('hihat')])
+    y = z[2:-1]
+    peaks = (y >= z[:-3]) & (y >= z[1:-2]) & (y > z[3:])
+    hats = set((np.flatnonzero(peaks & (y >= thresholds['hihat'])) + 2).tolist())
+    ranked = []
+    for i in hats:
+        if z[i] >= .37 or max(frames[i, j] for j in (0, 1, 4)) < .4:
+            continue
+        # Protect runs of three evenly spaced hits, even at sixteenth-note rates.
+        if any(i-d in hats and i+d+j in hats for d in range(8, 50) for j in range(-3, 4)):
+            continue
+        ranked.append((z[i], i))
+    return [dict(time=i/100, instrument='hihat') for _, i in sorted(ranked)[:32]]
+
+
+def weak_hits(frames, thresholds, *, extended=False):
     """Bounded listening hints, never insert these peaks into the score."""
     import numpy as np
     if frames.ndim != 2 or frames.shape[1] != len(CHANNELS) or len(frames) < 6:
         return []
     ranked = []
-    for name, floor in [('snare', .16), ('tom', .28)]:
+    for name, floor in [('snare', .10 if extended else .16), ('tom', .28)]:
         x = frames[:, CHANNELS.index(name)]
         if not np.isfinite(x).all() or x.min() < 0 or x.max() > 1:
             continue
         # Match the 100 Hz detector's ten-frame history and one-frame lookahead.
-        avg = np.convolve(np.pad(x, (10, 1), mode='edge'), np.ones(12)/12, 'valid')
-        z = x - avg
+        z = contrast(x)
         y = z[2:-1]
         peaks = (y >= z[:-3]) & (y >= z[1:-2]) & (y > z[3:])
         strong = np.flatnonzero(peaks & (y >= thresholds[name])) + 2
@@ -74,7 +101,10 @@ def main():
     frames = np.load(args.activations, mmap_mode='r', allow_pickle=False)
     picks = candidates(frames, thresholds) if frames.ndim == 2 else []
     if args.review:
-        picks = dict(leading=picks, weakHits=weak_hits(frames, thresholds))
+        picks = dict(leading=picks, weakHits=weak_hits(frames, thresholds),
+                     extendedSnare=[h for h in weak_hits(frames, thresholds, extended=True)
+                                    if h['instrument'] == 'snare'],
+                     hatChecks=hat_checks(frames, thresholds))
     print(json.dumps(picks))
 
 

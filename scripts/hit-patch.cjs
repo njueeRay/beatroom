@@ -28,17 +28,17 @@ function unpack(score) {
   });
 }
 
-function rebuild(score,hits) {
+function rebuild(score,hits,explicitToms) {
   const events = Object.fromEntries(Object.keys(drumNotes).map(k=>[k,[]]));
   const sticking = [], drumDetails = [], counts = new Map();
-  for (const {instrument,time,midi,hand} of hits.sort((a,b)=>a.time-b.time)) {
+  for (const {id,instrument,time,midi,hand} of hits.sort((a,b)=>a.time-b.time)) {
     const token = instrument+':'+time;
     const occurrence = counts.get(token) ?? 0;
     counts.set(token,occurrence+1);
     events[instrument].push(time);
     const hit = {instrument,time,occurrence};
     if (hand !== null) sticking.push({...hit,hand});
-    if (midi !== drumNotes[instrument][0]) drumDetails.push({...hit,midi});
+    if (midi !== drumNotes[instrument][0] || (instrument === 'tom' && explicitToms.has(id))) drumDetails.push({...hit,midi});
   }
   return {...score,events,sticking,drumDetails};
 }
@@ -129,7 +129,19 @@ module.exports = async function patch({command,opt,folder,project,timeline,event
   }
   check(!remaining.size,'请保留原击打编号，删除时显式设置 remove 为 true。');
   const updated = original.map(h=>modified.get(h.id)).filter(Boolean).concat(additions);
-  const draft = rebuild(score,all.map(h=>modified.has(h.id)?modified.get(h.id):h).filter(Boolean).concat(additions));
+  // A generic tom also plays GM 45. Preserve the low-tom staff position
+  // only for explicit details or a new choice, including outside the patch.
+  const explicitToms = new Set();
+  const times = new Map();
+  const details = new Set((score.drumDetails ?? []).map(key));
+  for (const hit of all) if (hit.instrument==='tom') {
+    const occurrence=times.get(hit.time) ?? 0;
+    times.set(hit.time,occurrence+1);
+    if (details.has(key({...hit,occurrence}))) explicitToms.add(hit.id);
+  }
+  for (const {before,after} of changes)
+    if (after?.instrument==='tom' && before?.midi!==after.midi) explicitToms.add(after.id);
+  const draft = rebuild(score,all.map(h=>modified.has(h.id)?modified.get(h.id):h).filter(Boolean).concat(additions),explicitToms);
   validateEdits(draft,timeline);
   if (command==='hits-check') {
     check(/[.]html$/i.test(opt.out),'请指定新的 HTML 文件。');

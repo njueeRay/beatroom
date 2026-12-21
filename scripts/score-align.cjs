@@ -238,7 +238,7 @@ function alignScore(part, project, options = {}) {
     const key = instrument + ':' + time;
     const occurrence = occurrences.get(key) || 0;
     occurrences.set(key, occurrence + 1);
-    if (midi !== undefined && midi !== drumNotes[instrument][0])
+    if (midi !== undefined && (instrument === 'tom' || midi !== drumNotes[instrument][0]))
       updatedDetails.push({instrument, time, occurrence, midi});
     if (instrument !== 'kick' && (hand === 'L' || hand === 'R'))
       edits.sticking.push({instrument, time, hand, occurrence});

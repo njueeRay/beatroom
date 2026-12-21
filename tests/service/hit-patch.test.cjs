@@ -67,3 +67,11 @@ test('no-op approval leaves the revision unchanged',async t=>{
   assert.deepEqual(await apply(result.approved),{changed:0,revision:1});
   assert.equal(await fs.readFile(src,'utf8'),before);
 });
+
+test('explicit low tom is retained after a patch', async t=>{
+  const {pack,write,preview,apply,src} = await fixture(t);
+  pack.hits.push({instrument:'tom',midi:45,time:pack.hits[0].time,hand:null});
+  await write();
+  await apply((await preview()).approved);
+  assert.ok(JSON.parse(await fs.readFile(src)).drumDetails.some(d=>d.midi===45));
+});
