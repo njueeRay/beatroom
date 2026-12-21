@@ -6,6 +6,8 @@
 
 [**Download for Windows**](https://github.com/njueeRay/beatroom/releases/latest) · [Upgrade safely](docs/download.md) · [Guides](docs/index.md)
 
+**Trying 0.98.0 Alpha?** A local assistant can flag hits worth replaying. Listen before you change the score. [Find the prerelease](https://github.com/njueeRay/beatroom/releases) and [copy your library](docs/download.md) first. For everyday practice, use the stable download above.
+
 [![Night Ride. Follow the score, hear the drums alone, then play over the backing track. Open the video for sound.](docs/media/night-ride.webp)](docs/media/night-ride.mp4)
 
 [**Watch with sound · 23 s**](docs/media/night-ride.mp4) · [Transcript](docs/demo.md) · [Listen to Night Ride](docs/media/night-ride.mp3)
