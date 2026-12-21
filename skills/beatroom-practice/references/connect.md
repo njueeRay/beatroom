@@ -15,6 +15,10 @@ else { throw '请确认当前桌面应用使用的曲库' }
 & $runtime $cli list --home $library
 ```
 
-先核对歌名、时长和版本，重名无法区分时询问用户。将完整 projectId 赋给 $id，运行 `& $runtime $cli inspect --home $library --song $id`。不要用列表序号代替。doctor 只检查配置存在性。
+先核对歌名、时长和版本，重名无法区分时询问用户。将完整 projectId 赋给 $id，运行 `& $runtime $cli inspect --home $library --song $id`。不要用列表序号代替。
+
+**现在能分析歌曲吗？** 在 0.98.0 Alpha 中，运行 `& $runtime $cli doctor --home $library`。先看 `ready`，再按 `checks` 找出缺少的工具或模型。旧版如果只报告配置是否存在，请到桌面曲库的导入区确认。
+
+如果保存的 JSON 里中文变成乱码，先将当前 PowerShell 会话的 `[Console]::OutputEncoding` 设为 `[System.Text.UTF8Encoding]::new($false)`。校谱时可直接读取命令写入的 UTF-8 文件 `review.json`。
 
 处理交接回执时，pending 用返回的 request 查询 `& $runtime $cli status --home $library --request $request`。busy 时保留播放和草稿，不重复派发。核对窗口或回执后才报告已打开。命令报错先核对版本和输入。
