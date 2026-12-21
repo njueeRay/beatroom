@@ -12,6 +12,8 @@
 
 **从便携版升级？** 保存并退出旧版。首次启动前，把整份 `Library` 复制到新版 `App` 旁边，保留旧目录。[便携版迁移](docs/download.md) · [旧网页版迁移](docs/transfer.md)
 
+**首次用 AI 助手？** [从空曲库到第一份可打印的谱](skills/beatroom-practice/references/first.md) · [练歌 Skill](skills/beatroom-practice/SKILL.md)。先核对包内命令，源码新功能可能尚未发行。
+
 ## 先练《夜航》里的一次换段
 
 在发布页下载 Windows x64 ZIP 和 `SHA256SUMS.txt`，按[安装指南](docs/download.md)校验后完整解压，双击 **`App/Beatroom.exe`**。这是未签名的中文便携版。示范曲和 71 条基本功都能离线练习，无需配置分析引擎或 AI 助手。

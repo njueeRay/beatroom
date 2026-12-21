@@ -1,0 +1,65 @@
+# 从空曲库到第一份鼓谱
+
+在 Windows PowerShell 中进入解压后的 App 目录。先用内置《夜航》验证流程，曲谱和伴奏来自同一份编配。练自己的歌另见[真实音频导入](import.md)。
+
+```powershell
+$runtime = (Resolve-Path ./runtime/node.exe).Path
+$cli = (Resolve-Path ./scripts/beatroom.cjs).Path
+& $runtime $cli --help
+```
+
+旧版没有 learn-demo 时，双击 Beatroom.exe，进入曲库点「试练示范曲」，按 README 选第 4 小节至第 5 小节练习。不要把新版脚本塞进旧版目录。下文要求支持 learn-demo 的版本。
+
+## 创建练习
+
+```powershell
+$root = Join-Path ([Environment]::GetFolderPath('MyDocuments')) ("lesson-" + [guid]::NewGuid())
+New-Item -ItemType Directory -Path $root | Out-Null
+$library = Join-Path $root Library
+$out = Join-Path $root practice
+$lesson = & $runtime $cli learn-demo --home $library --out $out | ConvertFrom-Json
+if ($LASTEXITCODE -ne 0) { throw '先按错误中的 recovery 处理' }
+$id = $lesson.song
+$target = @('--home',$library,'--song',$id)
+$score = Join-Path $out score/exercise.musicxml
+& $runtime $cli sections @target --file $score
+```
+
+命令创建独立曲库，导出完整 8 小节和三条音轨，再读回乐谱。核对 aligned 和 8 个对应小节。打开输出目录里的 preview.html，对比第 4 小节最后两下军鼓的右手和左手。只想看谱可以跳过保存。
+
+## 确认手序后再保存
+
+仅当用户确认时或在本次全新示范库做验收时执行。改动仅限示范曲。不要对个人曲库套用。
+
+```powershell
+$file = Join-Path $out suggested.brhits
+$preview = & $runtime $cli hits-check @target --file $file --out (Join-Path $out check.html) | ConvertFrom-Json
+if ($LASTEXITCODE -ne 0 -or $preview.changes.Count -ne 2) { throw '请重新核对两处手序' }
+& $runtime $cli hits-apply @target --file $file --approved $preview.approved
+if ($LASTEXITCODE -ne 0) { throw '不要重复提交旧包' }
+& $runtime $cli inspect @target
+& $runtime $cli exercise @target --start 1 --count 8 --mode groove --out (Join-Path $out revised)
+$score = Join-Path $out revised/exercise.musicxml
+```
+
+## 跟练与打印
+
+验收用下面的命令静默播放 9–15 秒，检查 take 里第 4、5 小节的 PNG 和 frames.jsonl。要实际听，打开 score 目录中的 input.wav、drums.wav 或 drumless.wav。桌面跟练可在新 PowerShell 窗口设置 $env:BEATROOM_DESKTOP_HOME 为上面的独立曲库绝对路径，再启动 Beatroom.exe，选两拍、75% 与循环。
+
+```powershell
+& $runtime $cli playback @target --from 9 --until 15 --interval 600 --out (Join-Path $out take)
+```
+
+用 MuseScore Studio 打开 $score 指向的 MusicXML，检查末小节和手序，再从「文件 → 导出」选 PDF。找不到程序时，在开始菜单搜索 MuseScore Studio，或用下方命令在常见软件目录查找。自定义安装可把目录加入列表。确认找到的是本机安装的 MuseScore 后执行导出。
+
+```powershell
+$dirs = @($env:ProgramFiles, "${env:ProgramFiles(x86)}") + (Get-PSDrive -PSProvider FileSystem | ForEach-Object { Join-Path $_.Root Software })
+$dirs | ForEach-Object { Get-ChildItem "$_\MuseScore*\*\bin\MuseScore4.exe","$_\MuseScore*\bin\MuseScore4.exe" -ErrorAction SilentlyContinue } | Select-Object -ExpandProperty FullName
+$ms = Read-Host '粘贴上面确认过的 MuseScore4.exe 完整路径'
+$pdf = Join-Path $out lesson.pdf
+if (Test-Path $pdf) { throw '请另选 PDF 文件名' }
+& $ms -o $pdf $score | Out-Host
+Get-Item $pdf
+```
+
+示范谱标题应显示《夜航》、80 BPM 和修订号。PDF 是打印文件，保留 MusicXML 供继续编辑。核对第一页和尾小节后再交付。

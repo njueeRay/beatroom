@@ -7,6 +7,7 @@ description: 帮助练鼓者用 Beatroom 桌面版找谱、导入歌曲、定位
 
 先判断用户手上有什么、想在哪一拍开始练。只读当前分支，完成一个目标后再决定是否继续。
 
+- 首次使用、空库或想打印第一份鼓谱 → [从零到第一张谱](references/first.md)
 - 结合外谱和鼓轨生成练习 → [复听与练习](references/session.md#复听与练习)
 - 后台观察、对齐、诊断和恢复 → [按目标选择命令](references/session.md)
 - 准备歌曲

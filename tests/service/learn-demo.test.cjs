@@ -1,0 +1,24 @@
+'use strict';
+const {run}=require('../../scripts/beatroom.cjs');
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const path=require('node:path');
+const fs=require('node:fs/promises');
+const os=require('node:os');
+test('first lesson creates a new library and leaves the practice revision untouched',async t=>{
+  const root=await fs.mkdtemp(path.join(os.tmpdir(),'br-first-'));
+  t.after(()=>fs.rm(root,{recursive:true,force:true}));
+  const home=path.join(root,'library'), out=path.join(root,'out');
+  const args=['learn-demo','--home',home,'--out',out];
+  await assert.rejects(run([...args.slice(0,-1),root]),{code:'EEXIST'});
+  await assert.rejects(fs.stat(home),{code:'ENOENT'});
+  const info=await run(args);
+  assert.equal(info.bars,8);
+  assert.equal(info.changes,2);
+  assert.equal(info.audio.length,3);
+  assert.equal((await run(['inspect','--home',home,'--song',info.song])).revision,1);
+  await assert.rejects(run(args),{code:'EEXIST'});
+  await fs.access(path.join(out,'preview.html'));
+  assert.match(await fs.readFile(path.join(out,'score','exercise.musicxml'),'utf8'),/夜航 · 80 BPM/);
+  assert.equal((await run(['learn-demo','--help'])).name,'learn-demo');
+});

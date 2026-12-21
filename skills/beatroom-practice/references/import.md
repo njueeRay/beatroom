@@ -1,5 +1,7 @@
 # 导入与恢复
 
+分析新歌需要本机引擎。退出桌面后，在曲库根目录设置 UTF-8 的 engine.json，runtime 和 engine 使用已安装运行环境、引擎的绝对路径，tools 为 FFmpeg 与 FFprobe 目录数组。重开并在曲库检查就绪状态。没有这些组件时请先用[示范](first.md)，不可把示范曲说成音频识别结果。
+
 按[连接说明](connect.md)查重。将用户指定的本机 MP3 或 WAV 路径赋给 $audio。先确认桌面导入区的分析引擎就绪。
 
 ```powershell

@@ -12,6 +12,8 @@
 
 **Upgrading the portable app?** Save and close the old app. Before first launch, copy the entire `Library` folder next to the new `App` folder. Keep your old copy. [Portable upgrade](docs/download.md) · [Web migration](docs/transfer.md)
 
+**Using an assistant?** [Start with an empty library and print a score](skills/beatroom-practice/references/first.md) · [Practice skill](skills/beatroom-practice/SKILL.md) (Chinese). Check the bundled CLI first. Source features may be ahead of the latest release.
+
 ## Try a two-beat transition in Night Ride
 
 Download the Windows x64 ZIP and `SHA256SUMS.txt` from the release page. [Verify the checksum](docs/download.md), extract the full archive and launch **`App/Beatroom.exe`**. The portable app is unsigned and the interface is in Chinese. The demo and 71 drills work offline without an analysis engine or AI assistant.

@@ -35,6 +35,8 @@ const assets = {
     "build-timeline.py",
     "catalog.cjs",
     "demo.cjs",
+    "cli-contract.cjs",
+    "learn-demo.cjs",
     "desktop-host.cjs",
     "diagnostics.cjs",
     "drum-evidence.cjs",

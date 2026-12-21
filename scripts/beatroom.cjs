@@ -12,7 +12,9 @@ const {readScore} = require('./score-reader.cjs');
 const {alignScore} = require('./score-align.cjs');
 const {scoreIdentity} = require('./transfer.cjs');
 
+const {capabilities,errorPayload,formsFor}=require('./cli-contract.cjs');
 const commands = new Map([
+  ['learn-demo',['home','out']],
   ['hits-pack',['home','song','bar','count','out']],
   ['hits-check',['home','song','file','out']],
   ['hits-apply',['home','song','file','approved']],
@@ -52,8 +54,8 @@ function check(ok, message) {
 
 function options(command, args) {
   check(commands.has(command), '请用 --help 查看可用命令。');
-  const allowed = command === 'open' && !args.includes('--review')
-    ? ['home','song','bar'] : commands.get(command);
+  const form=formsFor(command,commands.get(command))[command==='open' && !args.includes('--review') ? 1 : 0];
+  const allowed=[...form.required,...form.optional];
   const result = Object.create(null);
   for (let i=0; i<args.length; i+=2) {
     const key = args[i].slice(2), value = args[i+1];
@@ -64,12 +66,7 @@ function options(command, args) {
       result[key] = Number(value);
     } else result[key] = value;
   }
-  for (const key of allowed) {
-    if (key === 'home' && (result.audio && command === 'import' || result.review)) continue;
-    if (command==='coach' && ['speed','focus'].includes(key)) continue;
-    if (command === 'history' && key === 'version') continue;
-    if (!['part','start','request'].includes(key)) check(key in result, '缺少 --'+key);
-  }
+  for (const key of form.required) check(key in result,'缺少 --'+key);
   return result;
 }
 
@@ -189,14 +186,13 @@ async function latest(home) {
 }
 
 async function run([command,...args], dispatch = send, evaluationOnly = false) {
-  if (command==='capabilities' && !args.length) return {schema:1,commands:[...commands].map(([name,flags])=>({
-    name,flags,requiresConfirmation:['restore-edits','hits-apply','lyrics-apply'].includes(name),
-    writesScore:['restore-edits','hits-apply','lyrics-apply'].includes(name),
-    desktopRequest:['open','import','retry','cancel'].includes(name)
-  }))};
+  if (command==='capabilities' && !args.length) return capabilities(commands);
+  if (args.length===1 && args[0]==='--help' && commands.has(command))
+    return capabilities(commands).commands.find(c=>c.name===command);
   if (command === '--help') return {discovery:'capabilities',commands:Object.fromEntries(commands),openAlternative:['home','song','bar'],optional:['part','start','request'],defaultHome:['import','open --review']};
   const opt = options(command,args);
   const home = opt.home ? path.resolve(opt.home) : await desktopHome();
+  if (command==='learn-demo') return require('./learn-demo.cjs')({run,home,opt});
   if (command.startsWith('job-') || command === 'desktop-state')
     return require('./jobs.cjs').control(command,home,opt);
   if (command === 'batch-audit') return require('./batch-audit.cjs')({run,home,opt});
@@ -259,7 +255,7 @@ async function run([command,...args], dispatch = send, evaluationOnly = false) {
   if (command.startsWith('hits-')) {
     return require('./hit-patch.cjs')({command,opt,folder,project,timeline,events,edits,baseDigest,input});
   }
-  if (command === 'exercise') return require('./exercise.cjs')({folder,project,timeline,events,edits,opt});
+  if (command === 'exercise') return require('./exercise.cjs')(context);
   if (command === 'match-scores') return require('./match-scores.cjs')({run,home,opt});
   if (command === 'lrc-export') {
     check(/[.]lrc$/i.test(opt.out),'请使用 .lrc 后缀。');
@@ -330,6 +326,6 @@ if (require.main === module) run(process.argv.slice(2)).then(
       process.exitCode = 2;
   },
   error => {
-    console.error(JSON.stringify({error:error instanceof SyntaxError ? '输入 JSON 无效。' : error.syscall ? '文件操作失败，请检查路径、权限或目标是否已存在。' : error.message,code:error.code}));
+    console.error(JSON.stringify(errorPayload(error)));
     process.exitCode=1;
   });
