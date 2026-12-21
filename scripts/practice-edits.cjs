@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const BarRules = require('../core/bar-rules.js');
 
-const {drumNotes} = require('../core/score-time.js');
+const {drumNotes,validArticulation} = require('../core/score-time.js');
 const instruments = Object.keys(drumNotes);
 const {maxBodyBytes, maxSheetBytes, maxBars, maxHits, sheetIssue} = require('../core/limits.js');
 
@@ -113,7 +113,20 @@ function validateDetails(rows, events, discardMissing = false) {
     const hit = key + ':' + occurrence;
     if (seen.has(hit)) invalid('一次击打只能指定一种鼓件。');
     seen.add(hit);
-    if ((instrument === 'tom' || midi !== drumNotes[instrument][0])) result.push({instrument,time,occurrence,midi});
+    const {velocity,articulation} = row;
+    if (velocity !== undefined && (!Number.isInteger(velocity) || velocity < 1 || velocity > 127))
+      invalid('击打力度须为 1 至 127 的整数。');
+    if (!validArticulation(instrument,articulation))
+      invalid('未知的演奏技法，止音只适用于镲片。');
+    const detail = {instrument,time,occurrence,midi};
+    if (row.genericTom !== undefined) {
+      if (row.genericTom !== true || midi !== 45) invalid('通用通鼓标记与音色不符。');
+      detail.genericTom = true;
+    }
+    if (velocity !== undefined && (velocity !== 96 || articulation !== undefined)) detail.velocity = velocity;
+    if (articulation !== undefined) detail.articulation = articulation;
+    if ((instrument === 'tom' && !row.genericTom) || midi !== drumNotes[instrument][0] ||
+        detail.velocity !== undefined || articulation !== undefined) result.push(detail);
   }
   return result;
 }

@@ -21,7 +21,7 @@ async function fixture(t) {
   const out = path.join(home,'diff.html');
   const preview = () => run(['hits-check',...args,'--file',file,'--out',out]);
   const apply = token => run(['hits-apply',...args,'--file',file,'--approved',token]);
-  return {home,src,before,pack,write,out,preview,apply};
+  return {home,src,before,pack,write,out,preview,apply,args};
 }
 
 test('hit patch retains duplicate metadata, notes, other bars and history',async t=>{
@@ -74,4 +74,56 @@ test('explicit low tom is retained after a patch', async t=>{
   await write();
   await apply((await preview()).approved);
   assert.ok(JSON.parse(await fs.readFile(src)).drumDetails.some(d=>d.midi===45));
+});
+
+test('velocity and articulation survive preview, apply, a second pack and reset',async t=>{
+  const {pack,args,home,out,write,preview,apply,src} = await fixture(t);
+  const snare=pack.hits.find(h=>h.instrument==='snare');
+  Object.assign(snare,{velocity:34,articulation:'ghost'});
+  pack.hits[0].velocity ??= 96;
+  await write();
+  const review=await preview();
+  assert.equal(review.changes.length,1);
+  assert.match(await fs.readFile(out,'utf8'),/力度 34 · 幽灵音/);
+  await apply(review.approved);
+  const file=path.join(home,'next.brhits');
+  await run(['hits-pack',...args,'--bar','1','--count','1','--out',file]);
+  const next=JSON.parse(await fs.readFile(file));
+  const hit=next.hits.find(h=>h.id===snare.id);
+  assert.deepEqual(hit,snare);
+  hit.velocity=96;
+  delete hit.articulation;
+  await fs.writeFile(file,JSON.stringify(next));
+  const check=await run(['hits-check',...args,'--file',file,'--out',path.join(home,'next.html')]);
+  assert.equal(check.changes.length,1);
+  await run(['hits-apply',...args,'--file',file,'--approved',check.approved]);
+  const saved=JSON.parse(await fs.readFile(src));
+  assert.ok(!saved.drumDetails?.some(h=>h.instrument==='snare' && h.time===hit.time));
+});
+
+test('invalid expression values fail before rendering a preview',async t=>{
+  const {pack,write,preview} = await fixture(t);
+  const hit=pack.hits[0];
+  for (const velocity of [0,128,3.5,null,'80']) {
+    hit.velocity=velocity;
+    await write();
+    await assert.rejects(preview(),/力度/);
+  }
+  delete hit.velocity;
+  hit.articulation='<script>';
+  await write();
+  await assert.rejects(preview(),/技法/);
+});
+
+test('explicit velocity 96 overrides ghost dynamics; choke is reserved for cymbals',async t=>{
+  const {pack,write,preview,apply,src}=await fixture(t);
+  const h=pack.hits.find(x=>x.instrument==='snare');
+  h.articulation='choke';
+  await write();
+  await assert.rejects(preview(),/止音/);
+  Object.assign(h,{articulation:'ghost',velocity:96});
+  await write();
+  await apply((await preview()).approved);
+  const saved=JSON.parse(await fs.readFile(src));
+  assert.equal(saved.drumDetails.find(x=>x.articulation==='ghost').velocity,96);
 });

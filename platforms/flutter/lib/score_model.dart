@@ -3,6 +3,45 @@ import 'dart:math' as math;
 typedef ScoreMap = Map<String, dynamic>;
 typedef Strike = ({String drum, double time, int occurrence});
 
+typedef Expression = ({int? velocity, String? articulation});
+const drumSounds = {
+  'kick': {36: '底鼓', 35: '原声底鼓'},
+  'snare': {38: '军鼓', 37: '边击', 39: '拍手', 40: '电子军鼓'},
+  'tom': {
+    45: '低通鼓',
+    41: '低落地通鼓',
+    43: '高落地通鼓',
+    47: '中低通鼓',
+    48: '中高通鼓',
+    50: '高通鼓',
+  },
+  'hihat': {42: '闭镲', 44: '脚踩镲', 46: '开镲'},
+  'cymbal': {
+    49: '碎音镲',
+    51: '叮叮镲',
+    52: '中国镲',
+    53: '镲帽',
+    55: '水镲',
+    57: '碎音镲 2',
+    59: '叮叮镲 2',
+  },
+};
+const techniques = {
+  'accent': '> 重音',
+  'ghost': '( ) 幽灵音',
+  'flam': '单倚音 · Flam',
+  'drag': '双倚音 · Drag',
+  'roll': '/// 滚奏',
+  'choke': '+ 止音',
+};
+int effectiveVelocity(Expression? e) =>
+    e?.velocity ??
+    switch (e?.articulation) {
+      'accent' => 120,
+      'ghost' => 40,
+      _ => 96,
+    };
+
 const kitLabels = {
   'cymbal': '镲',
   'hihat': '踩镲',
@@ -53,12 +92,17 @@ class ScoreDraft {
     markers = _rows(edits['reviewMarkers']);
     _hasDetailMap = edits.containsKey('drumDetails');
     for (final row in edits['drumDetails'] ?? const []) {
-      details[(
-            drum: row['instrument'],
-            time: secondsOf(row),
-            occurrence: row['occurrence'],
-          )] =
-          row['midi'];
+      final Strike hit = (
+        drum: row['instrument'],
+        time: secondsOf(row),
+        occurrence: row['occurrence'],
+      );
+      if (row['genericTom'] != true) details[hit] = row['midi'];
+      final int? velocity = row['velocity'];
+      final String? articulation = row['articulation'];
+      if (velocity != null || articulation != null) {
+        expression[hit] = (velocity: velocity, articulation: articulation);
+      }
     }
     for (final row in edits['sticking'] ?? const []) {
       final Strike anchor = (
@@ -73,6 +117,7 @@ class ScoreDraft {
   final Map<String, List<double>> events = {};
   late final bool _hasDetailMap;
   final Map<Strike, int> details = {};
+  final Map<Strike, Expression> expression = {};
   final Map<Strike, String> hands = {};
   late final List<ScoreMap> bars, annotations, markers;
 
@@ -83,14 +128,23 @@ class ScoreDraft {
       ..sort((a, b) => secondsOf(a).compareTo(secondsOf(b))),
     'reviewMarkers': markers
       ..sort((a, b) => secondsOf(a).compareTo(secondsOf(b))),
-    if (_hasDetailMap || details.isNotEmpty)
+    if (_hasDetailMap || details.isNotEmpty || expression.isNotEmpty)
       'drumDetails': [
-        for (final pair in details.entries)
+        for (final pair in {
+          ...details,
+          for (final h in expression.keys)
+            if (!details.containsKey(h)) h: drumSounds[h.drum]!.keys.first,
+        }.entries)
           {
             'instrument': pair.key.drum,
             'time': pair.key.time,
             'occurrence': pair.key.occurrence,
             'midi': pair.value,
+            if (pair.key.drum == 'tom' && !details.containsKey(pair.key))
+              'genericTom': true,
+            if (expression[pair.key]?.velocity case final int v) 'velocity': v,
+            if (expression[pair.key]?.articulation case final String a)
+              'articulation': a,
           },
       ],
     'sticking': [
@@ -220,9 +274,18 @@ class ScoreDraft {
     list.removeAt(index);
     hands.remove(hit);
     details.remove(hit);
+    expression.remove(hit);
     // Equal-time strikes are indexed separately. Removing #0 shifts only
     // its siblings, never marks on adjacent notes within the same grid cell.
     for (int i = index; i < list.length && list[i] == hit.time; i++) {
+      final shifted = expression.remove((
+        drum: hit.drum,
+        time: hit.time,
+        occurrence: i - first + 1,
+      ));
+      if (shifted != null)
+        expression[(drum: hit.drum, time: hit.time, occurrence: i - first)] =
+            shifted;
       final midi = details.remove((
         drum: hit.drum,
         time: hit.time,
@@ -346,6 +409,7 @@ class Measure {
   }
 
   final Map<Strike, int> details = {};
+  final Map<Strike, Expression> expression = {};
   String symbol(Strike hit) => drumSymbol(hit, details[hit]);
   double get firstBeat => beats.isEmpty ? start : beats.first;
   bool get pickup => pulses.length > beats.length;
@@ -379,6 +443,10 @@ class Measure {
   }
 
   double get minimumWidth {
+    if (expression.values.any(
+      (e) => e.articulation == 'flam' || e.articulation == 'drag',
+    ))
+      return 54.0 + pulses.length * 136.0;
     final pair = slots.asMap().entries.any(
       (entry) =>
           hasTopLinePair(entry.key) ||
@@ -413,6 +481,8 @@ class ScoreSheet {
         }
         final hit = (drum: entry.key, time: time, occurrence: occurrence);
         measures[index].slots[slot].add(hit);
+        final expr = draft.expression[hit];
+        if (expr != null) measures[index].expression[hit] = expr;
         final midi = draft.details[hit];
         if (midi != null) measures[index].details[hit] = midi;
       }

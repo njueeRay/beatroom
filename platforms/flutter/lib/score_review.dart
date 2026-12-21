@@ -4,7 +4,7 @@ import 'score_model.dart';
 typedef ScoreChoice = ({Set<int> selected, String? notation, ScoreMap edits});
 typedef ScoreListen =
     Future<void> Function(int measureIndex, String source, ScoreMap edits);
-typedef _Hit = ({Strike strike, int? midi, String? hand});
+typedef _Hit = ({Strike strike, Expression? expr, int? midi, String? hand});
 typedef _Delta = ({_Hit? old, _Hit? next});
 typedef ChangeKey = ({int bar, int row});
 
@@ -70,8 +70,12 @@ class ScoreReview {
   final _steps = <ChangeKey, _Delta>{};
   Iterable<ChangeKey> get keys => _steps.keys;
 
-  static _Hit _hit(ScoreSheet sheet, Strike s) =>
-      (strike: s, midi: sheet.draft.details[s], hand: sheet.draft.hands[s]);
+  static _Hit _hit(ScoreSheet sheet, Strike s) => (
+    strike: s,
+    expr: sheet.draft.expression[s],
+    midi: sheet.draft.details[s],
+    hand: sheet.draft.hands[s],
+  );
 
   static String _label(_Hit h) => [
     kitLabels[h.strike.drum]!,
@@ -83,6 +87,8 @@ class ScoreReview {
         37 => '边击',
         _ => 'GM ${h.midi}',
       },
+    if (h.expr?.articulation case final String a) techniques[a] ?? a,
+    if (h.expr?.velocity case final int v) '力度 $v',
     if (h.hand != null) h.hand!,
     if (h.strike.occurrence > 0) '第 ${h.strike.occurrence + 1} 击',
   ].join(' ');
@@ -115,6 +121,7 @@ class ScoreReview {
     }
     result.hands.clear();
     result.details.clear();
+    result.expression.clear();
     final ordered = hits.keys.toList()
       ..sort((a, b) {
         final byTime = a.time.compareTo(b.time);
@@ -129,6 +136,7 @@ class ScoreReview {
       final anchor = (drum: s.drum, time: s.time, occurrence: occurrence);
       result.events[s.drum]!.add(s.time);
       if (h.hand != null) result.hands[anchor] = h.hand!;
+      if (h.expr != null) result.expression[anchor] = h.expr!;
       if (h.midi != null) result.details[anchor] = h.midi!;
     }
     return {...incoming, 'drumDetails': <ScoreMap>[], ...result.toEdits()};

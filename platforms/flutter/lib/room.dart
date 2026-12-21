@@ -1036,28 +1036,64 @@ void _renderOverlay(
         for (int i = cursor.index; i < hits.length; i++) {
           final time = hits[i];
           final at = ((time - offset) * hz).round() - start;
-          if (at >= size) break;
+          // Keep lookahead for up to two grace attacks across WAV blocks.
+          if (at >= size + 1440) break;
           final hit = (drum: drum, time: time, occurrence: occurrence);
           occurrence = i + 1 < hits.length && hits[i + 1] == time
               ? occurrence + 1
               : 0;
           // MIDI details use absolute times even when the clip starts mid-song.
-          final id = drumSymbol(hit, score.details[hit]);
+          final id = switch (score.details[hit]) {
+            35 => 'acousticKick',
+            39 => 'clap',
+            40 => 'electronic',
+            52 => 'china',
+            55 => 'splash',
+            57 => 'crash2',
+            59 => 'ride2',
+            _ => drumSymbol(hit, score.details[hit]),
+          };
+          final expr = score.expression[hit];
+          final mark = expr?.articulation;
+          final gain = effectiveVelocity(expr) / 96;
           final voice = voices.putIfAbsent(id, () => drumVoice(id));
           var length = voice.length;
           if (id == 'open' && i + 1 < hits.length) {
             length = ((hits[i + 1] - time) * hz).round().clamp(0, length);
           }
+          if (mark == 'choke') length = length.clamp(0, hz ~/ 14);
+          final grace = mark == 'drag'
+              ? 2
+              : mark == 'flam'
+              ? 1
+              : 0;
+          final roll = mark == 'roll' ? 3 : 0;
           if (time >= offset) {
-            for (int j = at < 0 ? -at : 0; j < length && at + j < size; j++) {
-              final fade = length < voice.length && length - j < 96
-                  ? (length - j) / 96
-                  : 1.0;
-              samples[at +
-                  j] = (samples[at + j] + (voice[j] * fade * 14500).round())
-                  .clamp(-32768, 32767);
+            for (int stroke = -grace; stroke <= roll; stroke++) {
+              final pos = at + stroke * (stroke < 0 ? 720 : 960);
+              final volume =
+                  gain *
+                  (stroke < 0
+                      ? 0.43
+                      : stroke == 0
+                      ? 1
+                      : .69);
+              for (
+                int j = pos < 0 ? -pos : 0;
+                j < length && pos + j < size;
+                j++
+              ) {
+                final fade = length < voice.length && length - j < 96
+                    ? (length - j) / 96
+                    : 1.0;
+                samples[pos + j] =
+                    (samples[pos + j] +
+                            (voice[j] * fade * 14500 * volume).round())
+                        .clamp(-32768, 32767);
+              }
             }
           }
+          length += roll * 960;
           // Only discard a contiguous prefix. Longer tails may precede short hits.
           if (i == cursors[drum]!.index &&
               (time < offset || at + length <= size)) {

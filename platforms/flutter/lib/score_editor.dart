@@ -124,19 +124,22 @@ class _EditorState extends State<_Editor> {
         'edits': {
           'bars': [],
           'events': {
-            hit.drum: [hit.time],
+            hit.drum: [0.08],
           },
         },
       });
+      final expr = draft.expression[hit];
+      if (expr != null)
+        sample.expression[(drum: hit.drum, time: 0.08, occurrence: 0)] = expr;
       final midi = draft.details[hit];
       if (midi != null) {
-        sample.details[(drum: hit.drum, time: hit.time, occurrence: 0)] = midi;
+        sample.details[(drum: hit.drum, time: 0.08, occurrence: 0)] = midi;
       }
       final file = clip = File(
         '${widget.scratch!.path}/note-$pid-${DateTime.now().microsecondsSinceEpoch}.wav',
       );
       file.parent.createSync(recursive: true);
-      renderReferenceSample(file, sample, 1.2, offset: hit.time);
+      renderReferenceSample(file, sample, 1.2);
       final player = preview = DeckAudio();
       player.open(file.absolute.path);
       player.play();
@@ -195,9 +198,10 @@ class _EditorState extends State<_Editor> {
   Future<void> strike(String drum, int slot) async {
     final hits = bar.slots[slot].where((h) => h.drum == drum).toList();
     final hitMode = mode == 'hit';
-    if (mode != 'listen' && !hitMode && drum == 'kick') return;
+    if (mode != 'expression' && mode != 'listen' && !hitMode && drum == 'kick')
+      return;
     if (hits.isEmpty) {
-      if (mode == 'erase' || mode == 'listen') return;
+      if (mode == 'erase' || mode == 'listen' || mode == 'expression') return;
       update(
         () => draft.addHit(drum, bar.slotTime(slot), hitMode ? null : mode),
       );
@@ -221,6 +225,10 @@ class _EditorState extends State<_Editor> {
     }
     if (!mounted || target == null) return;
     final hit = target;
+    if (mode == 'expression') {
+      await editExpression(hit);
+      return;
+    }
     if (mode == 'listen') {
       audition(hit);
       return;
@@ -236,12 +244,131 @@ class _EditorState extends State<_Editor> {
     });
   }
 
+  Future<void> editExpression(Strike hit) async {
+    final sounds = drumSounds[hit.drum]!;
+    int midi =
+        draft.details[hit] ?? (hit.drum == 'tom' ? 0 : sounds.keys.first);
+    String? mark = draft.expression[hit]?.articulation;
+    int? velocity = draft.expression[hit]?.velocity;
+    final apply = await showDialog<bool>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, refresh) {
+          final level = effectiveVelocity((
+            articulation: mark,
+            velocity: velocity,
+          ));
+          return AlertDialog(
+            title: Text(
+              '${kitLabels[hit.drum]} · ${hit.time.toStringAsFixed(3)} 秒',
+            ),
+            scrollable: true,
+            content: SizedBox(
+              width: 380,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  DropdownButton<int>(
+                    isExpanded: true,
+                    value: midi,
+                    items: [
+                      if (hit.drum == 'tom')
+                        const DropdownMenuItem(
+                          value: 0,
+                          child: Text('通鼓 · 通用谱位'),
+                        ),
+                      for (final sound in sounds.entries)
+                        DropdownMenuItem(
+                          value: sound.key,
+                          child: Text('${sound.value} · GM ${sound.key}'),
+                        ),
+                    ],
+                    onChanged: (v) => refresh(() => midi = v!),
+                  ),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    children: [
+                      for (final id in <String?>[null, ...techniques.keys])
+                        if (id != 'choke' || isMetal(hit.drum) || mark == id)
+                          ChoiceChip(
+                            label: Text(techniques[id] ?? '普通'),
+                            selected: mark == id,
+                            showCheckmark: false,
+                            onSelected: (_) => refresh(() => mark = id),
+                          ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Text('力度  $level'),
+                      const Spacer(),
+                      TextButton(
+                        onPressed: velocity == null
+                            ? null
+                            : () => refresh(() => velocity = null),
+                        child: Text(velocity == null ? '随奏法' : '恢复自动'),
+                      ),
+                    ],
+                  ),
+                  Slider(
+                    min: 1,
+                    max: 127,
+                    divisions: 126,
+                    value: level.toDouble(),
+                    onChanged: (v) => refresh(() => velocity = v.round()),
+                  ),
+                  const Text(
+                    '× 镲片或边击，● 鼓面，△ 镲帽。单倚音和双倚音分别在主击前加一击和两击。',
+                    style: TextStyle(fontSize: 12, color: scoreMuted),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('取消'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('应用'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    if (!mounted || apply != true) return;
+    update(() {
+      if (midi == 0 ||
+          (hit.drum != 'tom' &&
+              midi == sounds.keys.first &&
+              velocity == null &&
+              mark == null)) {
+        draft.details.remove(hit);
+      } else {
+        draft.details[hit] = midi;
+      }
+      if (velocity == null && mark == null) {
+        draft.expression.remove(hit);
+      } else {
+        draft.expression[hit] = (velocity: velocity, articulation: mark);
+      }
+    });
+  }
+
   String hitLabel(Strike h) =>
       '鼓点 ' +
       h.time.toStringAsFixed(4) +
       ' 秒' +
       (h.occurrence > 0
           ? ' · 同刻第 ' + (h.occurrence + 1).toString() + ' 击'
+          : '') +
+      (draft.expression.containsKey(h)
+          ? ' · ${techniques[draft.expression[h]?.articulation] ?? "普通"} · 力度 ${effectiveVelocity(draft.expression[h])}'
           : '') +
       (draft.hands.containsKey(h) ? ' · ' + draft.hands[h]! : '');
   String kindOf(ScoreMap row) => row['kind'] ?? 'marker';
@@ -521,7 +648,7 @@ class _EditorState extends State<_Editor> {
     final hits = bar.slots[slot].where((h) => h.drum == drum).toList();
     final disabled =
         pending ||
-        (mode == 'listen'
+        (mode == 'listen' || mode == 'expression'
             ? hits.isEmpty
             : mode != 'hit' &&
                   (drum == 'kick' || mode == 'erase' && hits.isEmpty));
@@ -538,6 +665,10 @@ class _EditorState extends State<_Editor> {
         ' 秒';
     final glyph = hits.length > 1
         ? hits.length.toString()
+        : mode == 'expression' &&
+              occupied &&
+              draft.expression.containsKey(hits.first)
+        ? '${effectiveVelocity(draft.expression[hits.first])}'
         : hand.isNotEmpty
         ? hand
         : occupied
@@ -808,6 +939,10 @@ class _EditorState extends State<_Editor> {
                                     label: Text('鼓点'),
                                   ),
                                   const ButtonSegment(
+                                    value: 'expression',
+                                    label: Text('奏法'),
+                                  ),
+                                  const ButtonSegment(
                                     value: 'L',
                                     label: Text('L 左手'),
                                   ),
@@ -826,6 +961,7 @@ class _EditorState extends State<_Editor> {
                               ),
                               Text(
                                 switch (mode) {
+                                  'expression' => '点已有鼓点，调整音色、力度和奏法。',
                                   'listen' => '点击已有鼓点听单击音色，谱面保持不变。',
                                   'hit' => '点空格补一击，点已有鼓点移除。数字表示同格多击。',
                                   'erase' => '只移除左右手标记，保留击打。',

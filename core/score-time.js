@@ -76,6 +76,17 @@ const ScoreTime = (() => {
     return hitAnchors;
   }
 
+  const articulations = Object.freeze(['accent','ghost','flam','drag','roll','choke']);
+
+  function effectiveVelocity(hit) {
+    return hit.velocity ?? (hit.articulation === 'accent' ? 120 : hit.articulation === 'ghost' ? 40 : 96);
+  }
+
+  function validArticulation(instrument, mark) {
+    return mark === undefined || (articulations.includes(mark) &&
+      (mark !== 'choke' || instrument === 'hihat' || instrument === 'cymbal'));
+  }
+
   // First item is the legacy sound for scores without an explicit variant.
   const drumNotes = Object.freeze({
     kick:Object.freeze([36,35]),
@@ -96,6 +107,6 @@ const ScoreTime = (() => {
       ...(savedEdits?.drumDetails ? {drumDetails:savedEdits.drumDetails} : {}),
     });
   }
-  return Object.freeze({startOf,normaliseBars,locate,assignEvents,draft,drumNotes});
+  return Object.freeze({startOf,normaliseBars,locate,assignEvents,draft,drumNotes,articulations,effectiveVelocity,validArticulation});
 })();
 module.exports = ScoreTime;

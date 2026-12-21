@@ -93,14 +93,15 @@ function alignScore(part, project, options = {}) {
   const prior = Object.fromEntries(kit.map(id => [id, (edits.events[id] || []).map(startOf).sort((a,b) => a-b)]));
   const anchors = assignEvents(bars, prior, kit.map(id => ({id})));
   const hands = new Map(edits.sticking.map(h => [h.instrument+':'+h.time+':'+h.occurrence,h.hand]));
-  const details = new Map((edits.drumDetails || []).map(h => [h.instrument+':'+h.time+':'+h.occurrence,h.midi]));
+  const details = new Map((edits.drumDetails || []).map(h => [h.instrument+':'+h.time+':'+h.occurrence,h]));
   const old = {};
   for (const id of kit) {
-    old[id] = anchors.get(id).map(h => ({...h, midi:details.get(id+':'+h.time+':'+h.occurrence), hand:hands.get(id+':'+h.time+':'+h.occurrence)}));
+    old[id] = anchors.get(id).map(h => ({...h, ...details.get(id+':'+h.time+':'+h.occurrence), hand:hands.get(id+':'+h.time+':'+h.occurrence)}));
   }
   // Unlike a printed score, MIDI contains measured attacks just before the
   // next downbeat. Keep those in their actual measure when matching.
-  const performance = source.some(bar => bar.hits.some(h => h.velocity !== undefined));
+  // MusicXML may carry dynamics without encoding performance timing.
+  const performance = part.performance ?? source.some(bar => bar.hits.some(h => h.velocity !== undefined));
   // A quantized excerpt has no preceding bar to encode early downbeats.
   // Use the displayed boundaries at both ends, preserving live microtiming.
   const gridExcerpt = performance && source.length < bars.length &&
@@ -199,7 +200,12 @@ function alignScore(part, project, options = {}) {
           const previous = old[id][event];
           const hit = group[n];
           if (hit) {
-            next.push({...hit, midi:hit.midi ?? previous.midi, time:(hit.exact && (!performance || gridExcerpt)) || Math.abs(hit.time - previous.time) <= hit.tolerance ? previous.time : hit.time, hand:hit.hand || previous.hand});
+            const midi = hit.midi ?? previous.midi;
+            next.push({...hit, midi,
+              genericTom:hit.midi === undefined ? previous.genericTom : hit.genericTom,
+              velocity:hit.velocity ?? previous.velocity,
+              articulation:hit.articulation ?? (midi===(previous.midi ?? drumNotes[id][0]) ? previous.articulation : undefined),
+              time:(hit.exact && (!performance || gridExcerpt)) || Math.abs(hit.time - previous.time) <= hit.tolerance ? previous.time : hit.time, hand:hit.hand || previous.hand});
             matched++;
           } else if (!performance && group.length === 1 && group[0].exact) {
             // MusicXML encodes a stack of strikes in one slot as one note.
@@ -233,13 +239,18 @@ function alignScore(part, project, options = {}) {
   edits.sticking = [];
   const updatedDetails = [];
   const occurrences = new Map();
-  for (const {instrument, time, hand, midi} of next) {
+  for (const {instrument, time, hand, midi, velocity, articulation, genericTom} of next) {
     edits.events[instrument].push(time);
     const key = instrument + ':' + time;
     const occurrence = occurrences.get(key) || 0;
     occurrences.set(key, occurrence + 1);
-    if (midi !== undefined && (instrument === 'tom' || midi !== drumNotes[instrument][0]))
-      updatedDetails.push({instrument, time, occurrence, midi});
+    const fallback = drumNotes[instrument][0];
+    const detail = {instrument,time,occurrence,midi:midi ?? fallback};
+    if (instrument==='tom' && (genericTom || midi===undefined)) detail.genericTom = true;
+    if (velocity !== undefined && (velocity !== 96 || articulation !== undefined)) detail.velocity = velocity;
+    if (articulation !== undefined) detail.articulation = articulation;
+    if (detail.velocity !== undefined || articulation !== undefined ||
+        (midi !== undefined && ((instrument === 'tom' && !genericTom) || midi !== fallback))) updatedDetails.push(detail);
     if (instrument !== 'kick' && (hand === 'L' || hand === 'R'))
       edits.sticking.push({instrument, time, hand, occurrence});
   }

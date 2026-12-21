@@ -199,6 +199,37 @@ function sharedEndings(top, measures) {
   });
 }
 
+function expression(note, drum, warnings) {
+  const result = {};
+  // MusicXML dynamics are percentages of forte (MIDI 90).
+  if (note.attr.dynamics !== undefined) {
+    const velocity = Math.round(Number(note.attr.dynamics) * .9);
+    if (Number.isFinite(velocity) && velocity > 0)
+      result.velocity = Math.min(127, velocity);
+    else warnings.add('无效或无声的击打力度未导入。');
+  }
+  const marks = new Set();
+  if (child(note,'notehead')?.attr.parentheses === 'yes') marks.add('ghost');
+  for (const notation of children(note,'notations')) {
+    for (const group of children(notation,'articulations'))
+      if (child(group,'accent') || child(group,'strong-accent')) marks.add('accent');
+    for (const group of children(notation,'ornaments')) {
+      const trill = child(group,'tremolo');
+      if (trill && (trill.attr.type ?? 'single') === 'single') marks.add('roll');
+    }
+    for (const group of children(notation,'technical')) {
+      if (child(group,'stopped') && ['cymbal','hihat'].includes(drum.instrument)) marks.add('choke');
+      for (const other of children(group,'other-technical')) {
+        const text = other.text.trim().toLowerCase();
+        if (text === 'flam' || text === 'drag') marks.add(text);
+      }
+    }
+  }
+  if (marks.size > 1) warnings.add('同一击打有多个奏法，仅保留第一项，请复核原谱。');
+  if (marks.size) result.articulation = marks.values().next().value;
+  return result;
+}
+
 function musicXml(data) {
   const doc = xml(data);
   check(doc.tag === 'score-partwise', '请从制谱软件导出分谱式 MusicXML。');
@@ -221,7 +252,7 @@ function musicXml(data) {
     for (const measure of measures) {
       check(bars.length < maxBars);
       let cursor = 0, span = 0, prev;
-      const hits = [], cues = [];
+      const hits = [], cues = [], ornaments = new Map();
       for (const item of measure.items) {
         if (item.tag === 'attributes') {
           divisions = Number(value(item,'divisions') ?? divisions);
@@ -231,9 +262,15 @@ function musicXml(data) {
         }
         if (item.tag === 'direction') {
           for (const group of children(item,'direction-type')) {
-            for (const mark of group.items)
+            for (const mark of group.items) {
+              const label = mark.tag === 'words' && /^(Flam|Drag) \(GM (\d{2})\)$/.exec(mark.text.trim());
+              if (label && item.attr.placement !== 'below') {
+                const beat = cursor + Number(value(item,'offset') ?? 0)/divisions;
+                ornaments.set(beat.toFixed(6)+':'+label[2],label[1].toLowerCase());
+              }
               if (mark.tag === 'rehearsal' || (mark.tag === 'words' && item.attr.placement === 'below'))
                 cues.push(mark.text);
+            }
           }
         }
         if (item.tag === 'note') for (const lyric of children(item, 'lyric'))
@@ -264,9 +301,17 @@ function musicXml(data) {
         // Grace strokes share the principal beat. No tempo-dependent offset
         // is implied by MusicXML, so never advance the voice cursor.
         if (grace) warnings.add('装饰音按所附拍位计入，实际提前量请复听。');
-        hits.push({beat:prev, ...drum, ...(grace ? {grace:true} : {}), duration, stem:value(item,'stem'), voice:value(item,'voice'),
+        const display = child(item,'unpitched');
+        const genericTom = key === 'P1-tom' && pitch === 45 &&
+          value(display,'display-step') === 'E' && value(display,'display-octave') === '5';
+        hits.push({beat:prev, ...drum, ...expression(item, drum, warnings), ...(genericTom ? {genericTom:true} : {}), ...(grace ? {grace:true} : {}), duration, stem:value(item,'stem'), voice:value(item,'voice'),
           head:value(item,'notehead'), hand:/^[RL]$/.test(finger) ? finger : undefined});
         count++;
+      }
+      for (const hit of hits) {
+        if (hit.grace || hit.articulation) continue;
+        const mark = ornaments.get(hit.beat.toFixed(6)+':'+hit.midi);
+        if (mark) hit.articulation = mark;
       }
       hits.sort((a,b) => a.beat-b.beat);
       const number = Number(measure.attr.number);
@@ -274,7 +319,7 @@ function musicXml(data) {
         ...sig, beats:span || sig.beats, hits, cues});
     }
     if (missed) warnings.add('有 ' + missed + ' 个打击乐音符无法映射到鼓组。');
-    if (count) parts.push({id, name:value(def,'part-name') || id,
+    if (count) parts.push({id, performance:false, name:value(def,'part-name') || id,
       bars:playbackOrder(bars, sharedEndings(top, measures), warnings), warnings:[...warnings]});
   }
   return {parts};
@@ -380,6 +425,7 @@ function midi(data) {
       at = until;
       if (at === boundaries[next]) next++;
     }
+    part.performance = true;
     delete part.hits;
   }
   return {parts};

@@ -135,7 +135,11 @@ Float64List drumVoice(String id) {
   };
   final pitch = tomHz[id];
   final duration = switch (id) {
-    'ride' => .82,
+    'ride' || 'ride2' => .82,
+    'china' || 'crash2' => .66,
+    'splash' => .28,
+    'electronic' || 'clap' => .245,
+    'acousticKick' => .37,
     'bell' => .69,
     'open' => .48,
     _ when pitch != null => .35,
@@ -153,6 +157,34 @@ Float64List drumVoice(String id) {
     final high = (grain - prior) * .55;
     prior = grain;
     final value = switch (id) {
+      'acousticKick' =>
+        .94 *
+                math.sin(tau * (48 * t + 2.1 * (1 - math.exp(-40 * t)))) *
+                math.exp(-12 * t) +
+            .18 * grain * math.exp(-95 * t),
+      'clap' =>
+        .81 *
+            high *
+            math.exp(-19 * t) *
+            (t < .026 ? (.58 + .42 * math.cos(tau * 95 * t)) : 1),
+      'electronic' =>
+        .6 * math.sin(tau * 218 * t) * math.exp(-25 * t) +
+            .6 * high * math.exp(-16 * t),
+      'china' || 'crash2' || 'ride2' || 'splash' =>
+        (.52 * high +
+                .17 *
+                    math.sin(
+                      tau *
+                          (switch (id) {
+                            'china' => 1279,
+                            'crash2' => 2647,
+                            'ride2' => 3713,
+                            _ => 5171,
+                          }) *
+                          t,
+                    ) +
+                .09 * math.sin(tau * 4589 * t)) *
+            math.exp(-(id == 'splash' ? 21 : 7) * t),
       'kick' =>
         math.sin(tau * (54 * t + 2.4 * (1 - math.exp(-48 * t)))) *
                 math.exp(-14 * t) +

@@ -19,7 +19,7 @@ function extract(input, type, {part, start, end, bpm}) {
     if (meter !== beats+'/4' || !Number.isInteger(beats) || beats < 1 || beats > 32)
       throw new Error('仅支持完整的四分音符拍小节，弱起和其他拍号请在制谱软件处理。');
     const seen = new Map();
-    for (const {instrument,midi,beat} of hits) {
+    for (const {instrument,midi,beat,velocity,articulation,genericTom} of hits) {
       if (beat < 0 || beat >= beats || Math.abs(beat*4-Math.round(beat*4)) > 1e-6)
         throw new Error('击打超出十六分网格，请保留原谱。');
       const time = seconds(cursor+beat);
@@ -27,7 +27,7 @@ function extract(input, type, {part, start, end, bpm}) {
       const occurrence = seen.get(key) || 0;
       seen.set(key,occurrence+1);
       events[instrument].push(time);
-      drumDetails.push({time,instrument,midi,occurrence});
+      drumDetails.push({time,instrument,midi,occurrence,velocity,articulation,genericTom});
     }
     const bar = {number:start+i,start:seconds(cursor),timeSignature:meter,
       beats:Array.from({length:beats},(_,j)=>seconds(cursor+j))};

@@ -3,7 +3,7 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const {createHash} = require('node:crypto');
-const {drumNotes} = require('../core/score-time.js');
+const {drumNotes,effectiveVelocity} = require('../core/score-time.js');
 const {validateEdits,saveEdits} = require('./practice-edits.cjs');
 const {scoreIdentity} = require('./transfer.cjs');
 
@@ -13,17 +13,25 @@ const suffix = /[.]brhits$/i;
 const key = h => [h.instrument,h.time,h.occurrence].join(':');
 const check = (ok,message) => { if (!ok) throw Error(message); };
 
+function expression({velocity,articulation}={}) {
+  const fields = {};
+  if (velocity!==undefined && (velocity!==96 || articulation!==undefined)) fields.velocity=velocity;
+  if (articulation!==undefined) fields.articulation=articulation;
+  return fields;
+}
+
 function unpack(score) {
   const hands = new Map((score.sticking ?? []).map(h=>[key(h),h.hand]));
-  const kit = new Map((score.drumDetails ?? []).map(h=>[key(h),h.midi]));
+  const kit = new Map((score.drumDetails ?? []).map(h=>[key(h),h]));
   return Object.keys(drumNotes).flatMap(instrument=>{
     let previous, occurrence;
     return score.events[instrument].map((time,i)=>{
       occurrence = previous === time ? occurrence+1 : 0;
       previous = time;
       const id = key({instrument,time,occurrence});
+      const detail=kit.get(id);
       return {id:instrument+'-'+i,instrument,time,
-        midi:kit.get(id) ?? drumNotes[instrument][0],hand:hands.get(id) ?? null};
+        midi:detail?.midi ?? drumNotes[instrument][0],hand:hands.get(id) ?? null,...expression(detail)};
     });
   });
 }
@@ -31,14 +39,17 @@ function unpack(score) {
 function rebuild(score,hits,explicitToms) {
   const events = Object.fromEntries(Object.keys(drumNotes).map(k=>[k,[]]));
   const sticking = [], drumDetails = [], counts = new Map();
-  for (const {id,instrument,time,midi,hand} of hits.sort((a,b)=>a.time-b.time)) {
+  for (const {id,instrument,time,midi,hand,...fields} of hits.sort((a,b)=>a.time-b.time)) {
     const token = instrument+':'+time;
     const occurrence = counts.get(token) ?? 0;
     counts.set(token,occurrence+1);
     events[instrument].push(time);
     const hit = {instrument,time,occurrence};
     if (hand !== null) sticking.push({...hit,hand});
-    if (midi !== drumNotes[instrument][0] || (instrument === 'tom' && explicitToms.has(id))) drumDetails.push({...hit,midi});
+    if (midi !== drumNotes[instrument][0] || (instrument === 'tom' && explicitToms.has(id)) ||
+        fields.velocity!==undefined || fields.articulation!==undefined)
+      drumDetails.push({...hit,midi,...fields,
+        ...(instrument==='tom' && midi===45 && !explicitToms.has(id) ? {genericTom:true} : {})});
   }
   return {...score,events,sticking,drumDetails};
 }
@@ -46,6 +57,9 @@ function rebuild(score,hits,explicitToms) {
 function diagram(bars,original,updated,changes) {
   const lanes = Object.keys(drumNotes);
   const names = {kick:'底鼓',snare:'军鼓',tom:'通鼓',hihat:'踩镲',cymbal:'镲片'};
+  const labels = {accent:'重音',ghost:'幽灵音',flam:'单倚音',drag:'双倚音',roll:'滚奏',choke:'止音'};
+  const describe = h=>h ? [names[h.instrument],h.time+' s','GM '+h.midi,h.hand,
+    '力度 '+effectiveVelocity(h),labels[h.articulation]].filter(Boolean).join(' · ') : '—';
   const changed = new Set(changes.map(c=>c.id));
   function plot(bar,hits,after) {
     const x = t=>65+680*(t-bar.start)/(bar.end-bar.start);
@@ -60,11 +74,10 @@ function diagram(bars,original,updated,changes) {
       const y = 33+32*lanes.indexOf(h.instrument);
       const color = changed.has(h.id) ? after ? '#087455':'#c33713' : '#687185';
       return '<circle cx="'+x(h.time)+'" cy="'+(y-n%3*7)+'" r="5" fill="'+color+'"><title>'+
-        names[h.instrument]+' · '+h.time+' s · GM '+h.midi+' '+(h.hand ?? '')+'</title></circle>';
+        describe(h)+'</title></circle>';
     });
     return '<svg viewBox="0 0 760 183">'+[...lines,...beats,...dots].join('')+'</svg>';
   }
-  const describe = h=>h ? names[h.instrument]+' · '+h.time+' s · GM '+h.midi+' '+(h.hand ?? '') : '—';
   return '<!doctype html><meta charset="utf-8"><title>Beatroom · 鼓点校订</title><style>body{background:#fcf8ee;color:#202330;max-width:1450px;margin:4vw auto;padding:0 3%;font:16px system-ui}path{stroke:#dad3c8}svg{width:49%;background:white;font-size:13px}section{border-top:1px solid;padding:18px 0}b{display:inline-block;width:49%;color:#c33713}b+b{color:#087455}li{padding:5px}@media(max-width:760px){svg{width:100%}}</style>'+
     '<h1>Beatroom　/　鼓点校订</h1><p>共 '+changes.length+' 处改动 · 横轴为实际时间，悬停查看击打详情</p>'+
     bars.map(b=>'<section>第 '+b.number+' 小节<p><b>修改前 · 红色</b><b>修改后 · 绿色</b></p>'+
@@ -107,7 +120,7 @@ module.exports = async function patch({command,opt,folder,project,timeline,event
   const remaining = new Map(original.map(h=>[h.id,h]));
   const changes = [], additions = [], modified = new Map();
   for (const row of pack.hits) {
-    check(row && Object.keys(row).every(k=>['id','instrument','time','midi','hand','remove'].includes(k)),
+    check(row && Object.keys(row).every(k=>['id','instrument','time','midi','hand','remove','velocity','articulation'].includes(k)),
       '击打字段无效。');
     const before = remaining.get(row.id);
     check(before || row.id===undefined,'击打编号重复或超出范围。');
@@ -122,7 +135,7 @@ module.exports = async function patch({command,opt,folder,project,timeline,event
       drumNotes[instrument].includes(midi) && Number.isFinite(time) && inside(row) &&
       [null,'L','R'].includes(hand),'请核对击打时间、音色或左右手。');
     const id = before?.id ?? 'new-'+additions.length;
-    const after = {id,instrument,time,midi,hand};
+    const after = {id,instrument,time,midi,hand,...expression(row)};
     if (!before) additions.push(after);
     else modified.set(id,after);
     if (JSON.stringify(before)!==JSON.stringify(after)) changes.push({id,before:before ?? null,after});
@@ -133,7 +146,7 @@ module.exports = async function patch({command,opt,folder,project,timeline,event
   // only for explicit details or a new choice, including outside the patch.
   const explicitToms = new Set();
   const times = new Map();
-  const details = new Set((score.drumDetails ?? []).map(key));
+  const details = new Set((score.drumDetails ?? []).filter(d=>!d.genericTom).map(key));
   for (const hit of all) if (hit.instrument==='tom') {
     const occurrence=times.get(hit.time) ?? 0;
     times.set(hit.time,occurrence+1);

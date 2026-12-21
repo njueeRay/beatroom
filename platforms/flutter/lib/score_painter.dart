@@ -15,7 +15,14 @@ class StaffGeometry {
   final double width;
   final bool signature;
   static const height = 132.0;
-  double get lead => signature ? 43.0 : 6.0;
+  double get lead {
+    final ornament = measure.slots.first.any((hit) {
+      final mark = measure.expression[hit]?.articulation;
+      return mark == 'drag' || mark == 'flam';
+    });
+    return (signature ? 43.0 : 6.0) + (ornament ? 16.0 : 0.0);
+  }
+
   double get beat => (width - lead - 9) / measure.pulses.length;
   double x(int slot) =>
       lead + (slot ~/ 4) * beat + 7 + (slot % 4) * (beat - 4) / 4;
@@ -91,6 +98,74 @@ class _Engraver extends StaffInk {
 
   @override
   bool separateTopLine(int slot) => g.measure.hasTopLinePair(slot);
+
+  @override
+  void decorate(VoiceNote note, String id, bool down, double tip) {
+    final bar = g.measure;
+    if (bar.expression.isEmpty) return;
+    final marks = <String>{
+      for (final hit in bar.slots[note.slot])
+        if (bar.symbol(hit) == id)
+          if (bar.expression[hit]?.articulation case final String a) a,
+    };
+    final x = headX(note, id);
+    final cy = StaffInk.y[id]!;
+    for (final mark in marks) {
+      switch (mark) {
+        case 'ghost':
+          for (final side in [-1.0, 1.0]) {
+            canvas.drawPath(
+              Path()
+                ..moveTo(x + side * 5.6, cy - 5)
+                ..quadraticBezierTo(x + side * 9, cy, x + side * 5.6, cy + 5),
+              pen..strokeWidth = 1.1,
+            );
+          }
+        case 'accent':
+        case 'choke':
+          // Clear the beam and leave the outer margin for R/L.
+          final metal =
+              isMetal(id) ||
+              const {'open', 'bell', 'ride', 'pedal'}.contains(id);
+          final at = metal
+              ? (down ? 25.0 : math.max(tip - 6, 17.0))
+              : (down ? math.min(tip + 7, 113.0) : 96.0);
+          final center = metal && !down && tip < 23 ? x - 3 : x;
+          if (mark == 'accent') {
+            line(center - 4, at - 2.5, center + 4, at, 1.4);
+            line(center - 4, at + 2.5, center + 4, at, 1.4);
+          } else {
+            line(center - 3.5, at, center + 3.5, at, 1.4);
+            line(center, at - 3.5, center, at + 3.5, 1.4);
+          }
+        case 'roll':
+          final stem = stemX(note, down);
+          for (int j = 0; j < 3; j++) {
+            final y = tip + (down ? -1 : 1) * (9 + j * 4);
+            line(stem - 4, y + 1.5, stem + 4, y - 1.5, 1.9);
+          }
+        case 'flam':
+        case 'drag':
+          final count = mark == 'drag' ? 2 : 1;
+          for (int i = 0; i < count; i++) {
+            final left = x - 11 - 6 * i;
+            canvas.drawOval(
+              Rect.fromCenter(center: Offset(left, cy), width: 5, height: 3.7),
+              black,
+            );
+            line(left + 2, cy, left + 2, cy - 14, 1);
+          }
+          if (count == 2) {
+            for (final offset in [11.0, 14.0]) {
+              line(x - 15, cy - offset, x - 9, cy - offset, 1.7);
+            }
+          } else {
+            line(x - 9, cy - 14, x - 5, cy - 10, 1.3);
+            line(x - 12, cy - 6, x - 5, cy - 11, 1);
+          }
+      }
+    }
+  }
 
   void draw(String notation) {
     final bar = g.measure;
@@ -268,6 +343,8 @@ class StaffInk {
     return voiceX(note) + (down && !between ? -4.0 : 4.0);
   }
 
+  void decorate(VoiceNote note, String id, bool down, double tip) {}
+
   void voice(List<VoiceNote> notes, bool down, double restY) {
     for (int i = 0; i < notes.length;) {
       final first = notes[i];
@@ -294,6 +371,7 @@ class StaffInk {
         line(stem, root, stem, tip, 1.35);
         for (final id in n.drums) {
           _head(headX(n, id), id);
+          decorate(n, id, down, tip);
         }
         if (run.length == 1) {
           if (n.length <= 2) _flag(stem, tip, down);

@@ -60,6 +60,36 @@ class _BarInk extends StaffInk {
 }
 
 void main() {
+  testWidgets('six markings paint without moving the musical beat', (
+    tester,
+  ) async {
+    final bar = Measure(example()['edits']['bars'][0]);
+    final hit = (drum: 'snare', time: 0.0, occurrence: 0);
+    for (final mark in techniques.keys) {
+      final current = mark == 'choke'
+          ? (drum: 'cymbal', time: 0.0, occurrence: 0)
+          : hit;
+      bar.slots[0]
+        ..clear()
+        ..add(current);
+      bar.expression.clear();
+      bar.expression[current] = (articulation: mark, velocity: 72);
+      final geometry = StaffGeometry(bar, bar.minimumWidth, true);
+      if (mark == 'flam' || mark == 'drag')
+        expect(geometry.x(0), greaterThan(60));
+      expect(geometry.seek(geometry.x(0)), 0);
+      final recorder = ui.PictureRecorder();
+      StaffPainter(
+        bar,
+        {hit: 'L'},
+        1,
+        true,
+        true,
+      ).paint(Canvas(recorder), Size(bar.minimumWidth, 132));
+      recorder.endRecording().dispose();
+    }
+  });
+
   test('a timed lyric crosses bars without duplicating source cues', () {
     final draft = ScoreDraft(example());
     draft.annotations.single['end'] = 10;
