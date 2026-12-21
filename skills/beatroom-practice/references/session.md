@@ -11,3 +11,5 @@
 ## 复听与练习
 
 先用 capabilities 核实命令与参数。使用 sections 核对外谱插入和删节，遇到 needsPart 先选鼓轨。用 evidence 看疑点附近是否有起音。coach 组合两者，指定 --file 外谱和 --out 新目录，按需要传 --focus coordination 或 offbeat 和 --speed 起速百分比。先听 review.json 中的重点小节，再核对邻近小节。没有独立来源时说明证据限制。用户同意具体改动后才进入改谱预览。
+
+判断单次击打时查 hitEvidence 与 mapping 中同鼓同格的 differences。bar-differs 只描述整小节。若同格军鼓数量相同，只有踩镲多出，保留军鼓并复听踩镲。标记 simultaneous 时音频起音不能区分两者。

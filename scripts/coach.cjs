@@ -20,7 +20,11 @@ module.exports=async function coach(ctx) {
     const match=lookup.get(f.bar);
     const conflict=ref.conflicts.includes(f.bar);
     const uncertain=!match || match.meterConflict || ref.risks.some(x=>['ambiguous','weak'].includes(x));
-    return {...f,sourceBar:match?.sourceBar,reference:uncertain?'uncertain':conflict?'bar-differs':'bar-agrees',
+    const delta=match?.differences?.find(d=>d.instrument===f.instrument &&
+      d.beat===f.beat && d.division===f.division);
+    const hitEvidence=uncertain || !['missing','extra'].includes(f.kind)?'unknown':
+      !delta?'same-count':delta.side===(f.kind==='extra'?'local':'reference')?'supports':'opposite';
+    return {...f,hitEvidence,sourceBar:match?.sourceBar,reference:uncertain?'uncertain':conflict?'bar-differs':'bar-agrees',
       action:f.kind==='missing'?'listen-for-missing':f.kind==='extra'?'check-variation':'inspect'};
   });
   const {lessons}=await diagnose({...ctx,command:'practice-plan'});

@@ -4,6 +4,8 @@
 
 ## 从任务开始
 
+[首次示范与打印](../skills/beatroom-practice/references/first.md) · [命令发现与错误恢复](cli-contract.md) · [逐鼓评测](onset-metrics.md)
+
 | 目的 | 命令与说明 |
 |---|---|
 | 从复听疑点到专项练习 | [coach、evidence、sections 和 capabilities](coach.md) |

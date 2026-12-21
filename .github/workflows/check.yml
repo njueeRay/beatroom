@@ -35,6 +35,7 @@ jobs:
         run: |
           python tests/first_onset.py
           python tests/score_metrics.py
+          python tests/onset_metrics.py
       - name: Run isolated service tests
         shell: bash
         run: node --test --test-concurrency=1 tests/service/*.test.cjs

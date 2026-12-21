@@ -75,7 +75,7 @@ async function audio(file, begin, end) {
   } finally { await handle.close(); }
 }
 
-module.exports = async function exercise({folder,timeline,events,edits,opt}) {
+module.exports = async function exercise({folder,timeline,events,edits,opt,project}) {
   const {mode,start,out} = opt;
   const count = Number(opt.count);
   if (!['groove','fill'].includes(mode) || !Number.isInteger(count) || count<1 || count>16)
@@ -90,7 +90,7 @@ module.exports = async function exercise({folder,timeline,events,edits,opt}) {
   const within = t=>t>=begin && t<end;
   const details = list=>(list ?? []).filter(x=>within(x.time)).map(x=>({...x,time:x.time-begin}));
   const score = {
-    title:'Practice '+slice[0].number+'–'+slice.at(-1).number, artist:'',
+    title:(project?.demo ? path.parse(project.sourceName).name+' · '+project.estimatedBpm+' BPM · ' : 'Practice ')+slice[0].number+'–'+slice.at(-1).number, artist:'',
     durationSeconds:end-begin, stemStyle:'split', revision:edits?.revision ?? 0,
     bars:slice.map(b=>({number:b.number,start:b.start-begin,end:b.end-begin,
       beats:b.beats.map(t=>t-begin),timeSignature:b.timeSignature})),
