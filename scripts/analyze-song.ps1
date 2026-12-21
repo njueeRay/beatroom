@@ -128,6 +128,7 @@ try {
     $added = @()
     $weakHits = $null
     $hatChecks = $null
+    $extendedSnare = $null
     if ($pickState.acts.fps -eq 100 -and $pickState.acts.key -match '^[0-9a-f]{16,40}_fps100$') {
         $cache = Join-Path $sandbox "workdir/acts/$($pickState.acts.key)/activations.npy"
         $thresholds = $pickState.pick.thresholds | ConvertTo-Json -Compress
@@ -137,6 +138,7 @@ try {
         $channels = $review.leading
         $weakHits = $review.weakHits
         $hatChecks = $review.hatChecks
+        $extendedSnare = $review.extendedSnare
         if ($channels.Count) {
             $pick = Invoke-RestMethod "$base/api/events" -NoProxy -TimeoutSec 10
             foreach ($name in $channels) {
@@ -187,6 +189,7 @@ try {
         firstFrameRecovered = $added
         weakHits = $weakHits
         hatChecks = $hatChecks
+        extendedSnare = $extendedSnare
         durationSeconds = $state.input.duration
         estimatedBpm = $state.acts.tempo
         files = @($outputs.Keys) + 'timeline.json'

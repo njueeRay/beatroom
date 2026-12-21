@@ -12,7 +12,9 @@ const {normaliseBars,assignEvents}=require('../core/score-time.js');
 // of opposing deltas. Never present that as independent add/delete advice.
 function cue(ctx,hit,tolerance) {
   const missing=hit.kind==='missing';
-  const source=missing?ctx.project.weakHits:ctx.project.hatChecks;
+  const source=missing
+    ? (ctx.project.extendedSnare ?? ctx.project.weakHits)
+    : ctx.project.hatChecks;
   if (!Array.isArray(source)) return null;
   const times=(ctx.edits?.events??ctx.events)[hit.instrument]??[];
   return source.slice(0,32).find(h=>h?.instrument===hit.instrument &&

@@ -64,13 +64,13 @@ def hat_checks(frames, thresholds):
     return [dict(time=i/100, instrument='hihat') for _, i in sorted(ranked)[:32]]
 
 
-def weak_hits(frames, thresholds):
+def weak_hits(frames, thresholds, *, extended=False):
     """Bounded listening hints, never insert these peaks into the score."""
     import numpy as np
     if frames.ndim != 2 or frames.shape[1] != len(CHANNELS) or len(frames) < 6:
         return []
     ranked = []
-    for name, floor in [('snare', .10), ('tom', .28)]:
+    for name, floor in [('snare', .10 if extended else .16), ('tom', .28)]:
         x = frames[:, CHANNELS.index(name)]
         if not np.isfinite(x).all() or x.min() < 0 or x.max() > 1:
             continue
@@ -102,6 +102,8 @@ def main():
     picks = candidates(frames, thresholds) if frames.ndim == 2 else []
     if args.review:
         picks = dict(leading=picks, weakHits=weak_hits(frames, thresholds),
+                     extendedSnare=[h for h in weak_hits(frames, thresholds, extended=True)
+                                    if h['instrument'] == 'snare'],
                      hatChecks=hat_checks(frames, thresholds))
     print(json.dumps(picks))
 

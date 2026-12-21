@@ -62,7 +62,7 @@ test('sections preserves bar times across cuts and marks tied repeat locations',
   const project=JSON.parse(await fs.readFile(projectFile));
   const weakHits=[{instrument:'snare',time:3.39}];
   const hatChecks=[{instrument:'hihat',time:9.75}];
-  await fs.writeFile(projectFile,JSON.stringify({...project,weakHits,hatChecks}));
+  await fs.writeFile(projectFile,JSON.stringify({...project,weakHits:[],extendedSnare:weakHits,hatChecks}));
   assert.equal((await review('flagged')).items[0].cueTime,9.75);
   const demo=score();
   demo.events.snare.push(3.375);

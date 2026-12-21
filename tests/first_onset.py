@@ -40,7 +40,9 @@ class ListeningTest(unittest.TestCase):
         frames[280, 1] = .14
         self.assertEqual(rules['hat_checks'](frames, thresholds),
                          [dict(time=1.2, instrument='hihat')])
-        self.assertIn(dict(time=2.8, instrument='snare'), rules['weak_hits'](frames, thresholds))
+        weak = dict(time=2.8, instrument='snare')
+        self.assertNotIn(weak, rules['weak_hits'](frames, thresholds))
+        self.assertIn(weak, rules['weak_hits'](frames, thresholds, extended=True))
         frames[120, 1] = np.nan
         self.assertEqual(rules['hat_checks'](frames, thresholds), [])
 
