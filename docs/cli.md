@@ -8,6 +8,7 @@
 
 | 目的 | 命令与说明 |
 |---|---|
+| 分轨漏掉了军鼓，或同拍的镲听不清 | [mix-review 和 coach --mix on](coach.md#分轨后仍怀疑漏击) |
 | 从复听疑点到专项练习 | [coach、evidence、sections 和 capabilities](coach.md) |
 | 后台运行与读取界面状态 | [job-start、job-status 和 desktop-state](jobs.md) |
 | 找出可疑鼓点、安排练习 | [diagnose 和 practice-plan](diagnose.md) |

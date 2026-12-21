@@ -64,6 +64,8 @@ function crossCheck(ctx,ref) {
 
 module.exports=async function coach(ctx) {
   const {opt,meta,home,run}=ctx;
+  if (opt.mix!==undefined && opt.mix!=='on' || (opt.reference || opt.beats) && !opt.mix)
+    throw Error('参数错误。使用 --mix on，可附加 --reference 参考录音.wav。');
   const focus=opt.focus??'review';
   if (!['review','coordination','offbeat'].includes(focus) ||
       opt.speed!==undefined && !/^(?:[5-9][0-9]|100)$/.test(opt.speed))
@@ -105,7 +107,9 @@ module.exports=async function coach(ctx) {
   const priority=l=>focus==='review'?Number(ref.conflicts.includes(l.start)):l[focus];
   lessons.sort((a,b)=>priority(b)-priority(a));
   for (const l of lessons) if (opt.speed) l.training.initial=Number(opt.speed);
+  const mix=opt.mix?await require('./mix-review.cjs').analyze(ctx,context):undefined;
   const targets=[...new Set([
+    ...(mix?.items??[]).filter(i=>i.priority==='listen-first').map(i=>i.bar),
     ...context.items.filter(i=>i.priority==='listen-first').map(i=>i.bar),
     ...cross.items.filter(i=>i.priority==='first').map(i=>i.bar),
     ...candidates.filter(c=>c.reference==='bar-differs').map(c=>c.bar),
@@ -129,8 +133,8 @@ module.exports=async function coach(ctx) {
   const latest=await run(['inspect','--home',home,'--song',opt.song]);
   if(latest.baseDigest!==meta.baseDigest) throw Error('谱面已变化，弃用本轮片段。');
   const report={...meta,focus,lessons,clips,candidates,cross,ref,track:audio.track,audioTotals:audio.audioTotals,
-    context,originalTrack:audio.originalTrack,originalTotals:audio.originalTotals,
+    mix,context,originalTrack:audio.originalTrack,originalTotals:audio.originalTotals,
     totals:audio.totals,instrumentVerified:false};
   await fs.writeFile(path.join(out,'review.json'),JSON.stringify(report,null,2),{flag:'wx'});
-  return {revision:meta.revision,crossChecks:cross.items.length,candidates:candidates.length,clips:clips.length,lessons,risks:ref.risks};
+  return {...(mix?{mixTotals:mix.totals,alignment:mix.alignment.status}:{}),revision:meta.revision,crossChecks:cross.items.length,candidates:candidates.length,clips:clips.length,lessons,risks:ref.risks};
 };

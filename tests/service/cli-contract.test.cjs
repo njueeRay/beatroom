@@ -15,7 +15,7 @@ test('discovery describes alternate forms and side effects without touching a li
   ]);
   assert.deepEqual(byName.import.forms[0].optional,['home']);
   assert.deepEqual(byName.history.forms[0].optional,['version']);
-  assert.deepEqual(byName.coach.forms[0].optional,['part','focus','speed']);
+  assert.deepEqual(byName.coach.forms[0].optional,['part','focus','speed','mix','reference','beats']);
   assert.deepEqual(byName['restore-edits'].forms[0].required,['home','song','version','confirm']);
   assert.ok(byName['learn-demo'].effects.includes('create-library'));
   assert.ok(byName['job-resume'].effects.includes('launch-worker'));

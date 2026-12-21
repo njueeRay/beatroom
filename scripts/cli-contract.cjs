@@ -10,7 +10,8 @@ function formsFor(name,flags) {
   const optional=flags.filter(key=>['part','start','request'].includes(key) ||
     name==='import' && key==='home' ||
     name==='history' && key==='version' ||
-    name==='coach' && ['speed','focus'].includes(key));
+    name==='mix-review' && ['reference','beats'].includes(key) ||
+    name==='coach' && ['speed','focus','mix','reference','beats'].includes(key));
   return [{required:flags.filter(key=>!optional.includes(key)),optional}];
 }
 
@@ -26,7 +27,8 @@ function capabilities(commands) {
     if(flags.includes('out') && !['job-status','job-resume','job-cancel'].includes(name))
       effects.push('create-output');
     if(['job-cancel','job-resume'].includes(name)) effects.push('update-job');
-    if(['job-start','job-resume'].includes(name)) effects.push('launch-worker');
+    if(['job-start','job-resume','mix-review'].includes(name)) effects.push('launch-worker');
+    if(name==='coach') effects.push('may-launch-worker');
     if(['playback','batch-audit','job-start','job-resume'].includes(name)) effects.push('may-play-back');
     return {name,flags,forms,effects,writesScore,requiresConfirmation:writesScore,desktopRequest};
   })};
