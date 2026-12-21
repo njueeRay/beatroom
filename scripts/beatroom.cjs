@@ -16,6 +16,16 @@ const commands = new Map([
   ['hits-pack',['home','song','bar','count','out']],
   ['hits-check',['home','song','file','out']],
   ['hits-apply',['home','song','file','approved']],
+  ['desktop-state',['home']],
+  ['job-start',['home','file','out']],
+  ['job-status',['home','out']],
+  ['job-cancel',['home','out']],
+  ['job-resume',['home','out']],
+  ['history',['home','song','version']],
+  ['restore-edits',['home','song','version','confirm']],
+  ['diagnose',['home','song']],
+  ['practice-plan',['home','song']],
+  ['align-score',['home','song','file','part']],
   ['batch-audit',['home','file','out']],
   ['match-scores',['home','song','file']],
   ['exercise',['home','song','start','count','mode','out']],
@@ -53,6 +63,7 @@ function options(command, args) {
   }
   for (const key of allowed) {
     if (key === 'home' && (result.audio && command === 'import' || result.review)) continue;
+    if (command === 'history' && key === 'version') continue;
     if (!['part','start','request'].includes(key)) check(key in result, '缺少 --'+key);
   }
   return result;
@@ -177,6 +188,8 @@ async function run([command,...args], dispatch = send, evaluationOnly = false) {
   if (command === '--help') return {commands:Object.fromEntries(commands),openAlternative:['home','song','bar'],optional:['part','start','request'],defaultHome:['import','open --review']};
   const opt = options(command,args);
   const home = opt.home ? path.resolve(opt.home) : await desktopHome();
+  if (command.startsWith('job-') || command === 'desktop-state')
+    return require('./jobs.cjs').control(command,home,opt);
   if (command === 'batch-audit') return require('./batch-audit.cjs')({run,home,opt});
   if (command === 'playback') return require('./playback.cjs')(app,home,opt);
   if (command === 'import') return launchFile('audio',opt.audio,dispatch,home);
@@ -227,6 +240,10 @@ async function run([command,...args], dispatch = send, evaluationOnly = false) {
   const meta = {storage,song,baseDigest,revision:edits?.revision ?? 0, durationSeconds,estimatedBpm,
     title:catalog.title(song,path.parse(project.sourceName).name), bars:(edits ?? timeline).bars.length};
   if (command === 'inspect') return meta;
+  const context={command,home,opt,run,folder,project,timeline,events,edits,baseDigest,storage,meta,input};
+  if (command==='history' || command==='restore-edits') return require('./history.cjs')(context);
+  if (command==='diagnose' || command==='practice-plan') return require('./diagnose.cjs')(context);
+  if (command==='align-score') return require('./align-score.cjs')(context);
   if (command.startsWith('hits-')) {
     return require('./hit-patch.cjs')({command,opt,folder,project,timeline,events,edits,baseDigest,input});
   }
