@@ -70,53 +70,98 @@ function precedingIndex(values, time, guard = 0) {
   return Math.max(-1, low - 1);
 }
 
+// Recover consecutive subdivisions only when the source attacks support them.
+// A 16th is six ticks here: two 32nds or three triplet 32nds. A cell with
+// no reliable even subdivision keeps its earlier hits as grace notes.
+function expandDense(bar, rows, report) {
+  const cells = new Map(rows.map(row => [row.slot+':'+row.sound.id,row]));
+  for (const {slot,sound,hits} of rows) {
+    const beat = Math.floor(slot / 4);
+    const span = ((bar.starts[beat+1] ?? bar.end) - bar.starts[beat])/4;
+    const start = bar.starts[beat] + (slot%4)*span;
+    const next = cells.get((slot+1)+':'+sound.id)?.hits;
+    const near = (hit, fraction) => hit && Math.abs((hit.time-start)/span-fraction) < .08;
+    if (!near(hits[0],0)) continue;
+    let extra;
+    if (hits.length===2 && near(hits[1],1/3) && near(next?.[0],2/3) && next.length>1) {
+      extra = [hits.pop(),next.shift()];
+    } else if (hits.length===2 && near(hits[1],.5)) {
+      extra = [hits.pop()];
+    } else if (hits.length===1 && near(next?.[0],.5) && next.length>1) {
+      extra = [next.shift()];
+    }
+    if (!extra) continue;
+    const run = bar.runs.get(slot);
+    if (run && run[0].length !== extra.length) {
+      // Independent rhythms in a single chord cannot share one tuplet.
+      hits.push(...extra);
+      continue;
+    }
+    bar.runs.set(slot,[...(run ?? []),extra]);
+    if (report) report.subdivisionHits += extra.length;
+  }
+  for (const {slot,sound,hits} of rows) {
+    const main = hits.at(-1);
+    bar.sticking.set(slot+':'+sound.id,main.hands);
+    if (hits.length<=1) continue;
+    bar.graces.set(slot,[...(bar.graces.get(slot) ?? []),...hits.slice(0,-1)]);
+    if (report) report.graceHits += hits.length-1;
+  }
+}
+
 function quantizeBars(score, mapping = mappedKit(score), report) {
   const bars = normaliseBars(score.bars);
   const anchors = ScoreTime.assignEvents(bars,score.events,kit);
   const labels = new Map((score.sticking ?? []).map(({instrument,time,occurrence,hand}) =>
-    [`${instrument}:${time}:${occurrence}`,hand]));
-  if (report || labels.size || score.drumDetails?.length) for (const bar of bars) {
+    [[instrument,time,occurrence].join(':'),hand]));
+  for (const bar of bars) {
     bar.sounds = new Map();
+    bar.graces = new Map();
+    bar.runs = new Map();
+    const rows=[];
     bar.refs.forEach((row,beat) => row.forEach((cell,subdivision) => {
+      const slot=beat*4+subdivision;
       for (const [id,indices] of cell) {
-        const sounds = new Set();
-        const groups = report && indices.length > 1 ? new Map() : null;
+        const groups = new Map();
         for (const index of indices) {
           const {time,occurrence} = anchors.get(id)[index];
           const sound = mapping.resolve(id,time,occurrence);
-          sounds.add(sound);
-          if (report) report.sourceHits++;
-          if (groups) {
-            if (!groups.has(sound)) groups.set(sound, []);
-            groups.get(sound).push({time, occurrence});
-          }
-          const hand = labels.get([id,time,occurrence].join(':'));
-          if (hand) {
-            const key = [beat*4+subdivision,sound.id].join(':');
-            const hands = bar.sticking.get(key) ?? [];
-            hands.push(hand);
-            bar.sticking.set(key,hands);
+          if (!groups.has(sound)) groups.set(sound,new Map());
+          const group=groups.get(sound);
+          if (!group.has(time)) group.set(time,{id,sound,time,hands:[],refs:[]});
+          const hit=group.get(time);
+          hit.refs.push({time,occurrence});
+          const hand=labels.get([id,time,occurrence].join(':'));
+          if (hand) hit.hands.push(hand);
+        }
+        for (const [sound,group] of groups) {
+          const hits=[...group.values()].sort((a,b)=>a.time-b.time);
+          rows.push({slot,sound,hits});
+          if (report) {
+            report.writtenHits+=hits.length;
+            for (const hit of hits) if (hit.refs.length>1)
+              report.merges.push({bar:bar.number,slot,instrument:id,midi:sound.midi,hits:hit.refs});
           }
         }
-        if (report) report.writtenHits += sounds.size;
-        if (groups) for (const [{midi},hits] of groups) {
-          if (hits.length > 1) report.merges.push({
-            bar:bar.number, slot:beat*4+subdivision, instrument:id, midi, hits,
-          });
-        }
-        bar.sounds.set([beat*4+subdivision,id].join(':'),[...sounds]);
+        if (report) report.sourceHits+=indices.length;
+        bar.sounds.set([slot,id].join(':'),[...groups.keys()]);
       }
     }));
+    expandDense(bar,rows,report);
   }
   return bars;
 }
 
-// The display grid groups identical GM sounds within a sixteenth.
+// Only coincident hits with the same GM sound still share one notehead.
 // Preserve original seconds and occurrence numbers for local review.
 function musicXmlReport(score) {
-  const report = {revision:score.revision ?? 0, sourceHits:0, writtenHits:0, merges:[]};
+  const report = {revision:score.revision ?? 0, sourceHits:0, writtenHits:0, merges:[], graceHits:0, subdivisionHits:0};
   quantizeBars(score, mappedKit(score), report);
   report.mergedHits = report.sourceHits - report.writtenHits;
+  if (!report.graceHits && !report.subdivisionHits) {
+    delete report.graceHits;
+    delete report.subdivisionHits;
+  }
   return report;
 }
 
@@ -251,10 +296,11 @@ function declarations(items) {
   return [...descriptions, ...pitches].join('');
 }
 
-function writeNotes(instruments, duration, voice, stem, beams, handsByInstrument, sounds) {
-  const type = {1: '16th', 2: 'eighth', 4: 'quarter'}[duration];
-  const timed = `<duration>${duration}</duration>`;
-  const notation = `<voice>${voice}</voice><type>${type}</type>`;
+function writeNotes(instruments, duration, voice, stem, beams, handsByInstrument, sounds, scale, tuplet) {
+  const type = !duration ? 'eighth' : duration < 1 ? '32nd' : {1: '16th', 2: 'eighth', 4: 'quarter'}[duration];
+  const timed = duration ? `<duration>${duration*scale}</duration>` : '';
+  const notation = `<voice>${voice}</voice><type>${type}</type>` +
+    (duration===1/3 ? '<time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>' : '');
   if (!instruments.size) return `<note><rest/>${timed}${notation}</note>`;
   return kit.filter(({id}) => instruments.has(id)).flatMap(sounds).map((item, index) => {
     const position = `<unpitched><display-step>${item.step}</display-step><display-octave>${item.octave}</display-octave></unpitched>`;
@@ -263,12 +309,14 @@ function writeNotes(instruments, duration, voice, stem, beams, handsByInstrument
     const head = shape ? `<notehead>${shape}</notehead>` : '';
     const hand = handsByInstrument(item.id);
     const placement = item.cross ? 'above' : 'below';
-    // The engraving combines multiple raw hits on one drum in the same subdivision.
+
     const open = item.midi === 46 ? '<open-string/>' : '';
-    const sticking = open || hand?.length
-      ? `<notations><technical>${open}${(hand ?? []).map(value => `<fingering placement="${placement}">${xmlText(value)}</fingering>`).join('')}</technical></notations>`
+    const technical = open || hand?.length
+      ? `<technical>${open}${(hand ?? []).map(value => `<fingering placement="${placement}">${xmlText(value)}</fingering>`).join('')}</technical>`
       : '';
-    return `<note>${chord}${position}${timed}<instrument id="P1-${item.id}"/>${notation}<stem>${stem}</stem>${head}${index ? '' : beams}${sticking}</note>`;
+    const marks = (tuplet && !index ? `<tuplet type="${tuplet}"/>` : '') + technical;
+    const sticking=marks ? `<notations>${marks}</notations>` : '';
+    return `<note>${duration ? '' : '<grace slash="yes"/>'}${chord}${position}${timed}<instrument id="P1-${item.id}"/>${notation}<stem>${stem}</stem>${head}${index ? '' : beams}${sticking}</note>`;
   }).join('');
 }
 
@@ -289,11 +337,38 @@ function beamMarkup(group, index) {
     ? state(prev16, next16) : after ? 'forward hook' : 'backward hook');
 }
 
-function writeBeat(lines, bar, beat, {voice, stem, beats}) {
-  for (const [index, {start, duration, instruments}] of beats[beat].entries()) {
+function writeBeat(lines, bar, beat, {voice, stem, beats}, scale) {
+  const group = beats[beat];
+  // Give each recovered group its own three beams, breaking the old
+  // sixteenth beams on either side, including when rests follow the run.
+  const runs = group.map(({start,instruments}) =>
+    (bar.runs.get(beat*4+start) ?? []).filter(run=>instruments.has(run[0].id)));
+  const ordinary = group.map((note,i) => runs[i].length ? {instruments:new Set()} : note);
+  const denseBeams = state => [1,2,3].map(n =>
+    `<beam number="${n}">${state}</beam>`).join('');
+  for (const [index, {start, duration, instruments}] of group.entries()) {
     const slot = beat * 4 + start;
-    lines.push(writeNotes(instruments, duration, voice, stem, beamMarkup(beats[beat], index),
-      id => bar.sticking.get(`${slot}:${id}`), item => bar.sounds?.get([slot,item.id].join(':')) ?? [item]));
+    const graces = (bar.graces.get(slot) ?? []).filter(h=>instruments.has(h.id));
+    for (const hit of graces.sort((a,b)=>a.time-b.time)) {
+      lines.push(writeNotes(new Set([hit.id]),0,voice,stem,'',()=>hit.hands,()=>[hit.sound],scale));
+    }
+    const count = runs[index].length ? runs[index][0].length+1 : 1;
+    const fine=count>1;
+    const size=fine ? 1/count : duration;
+    const beam = fine ? denseBeams('begin') : beamMarkup(ordinary,index);
+    lines.push(writeNotes(instruments, size, voice, stem, beam,
+      id => bar.sticking.get(slot+':'+id), item => bar.sounds.get([slot,item.id].join(':')) ?? [item],scale,
+      count===3 ? 'start' : ''));
+    for(let i=1;i<count;i++){
+      const hits = runs[index].map(run=>run[i-1]);
+      lines.push(writeNotes(new Set(hits.map(h=>h.id)),size,voice,stem,
+        denseBeams(i===count-1 ? 'end' : 'continue'),
+        id=>hits.find(h=>h.sound.id===id).hands,
+        item=>hits.filter(h=>h.id===item.id).map(h=>h.sound),scale,
+        count===3 && i===2 ? 'stop' : ''));
+    }
+    if (fine) for(let rest=1;rest<duration;rest++)
+      lines.push(writeNotes(new Set(),1,voice,stem,'',null,null,scale));
   }
 }
 
@@ -306,6 +381,21 @@ function annotationWords({text, kind}) {
   for (const line of String(text ?? '').split(/\r\n?|\n/u)) {
     const chars = Array.from(graphemes.segment(line), part => part.segment);
     const limit = /^[\x20-\x7e]*$/.test(line) ? 12 : 6;
+    // Prefer whole words in Latin lyrics. Keep the grapheme fallback for
+    // long uninterrupted strings and scripts without word spaces.
+    if (limit === 12 && line.includes(' ') && !line.includes('  ') &&
+        line.split(' ').every(word => word.length <= 20)) {
+      let row = '';
+      for (const word of line.split(' ')) {
+        if (row && row.length + 1 + word.length > 20) {
+          rows.push(row);
+          row = '';
+        }
+        row = row ? row + ' ' + word : word;
+      }
+      rows.push(row);
+      continue;
+    }
     let remaining = Math.max(1, Math.ceil(chars.length / limit));
     let start = 0;
     while (remaining) {
@@ -321,6 +411,7 @@ function annotationWords({text, kind}) {
 function buildMusicXml(score) {
   const mapping = mappedKit(score);
   const bars = quantizeBars(score, mapping);
+  const scale = bars.some(bar=>bar.runs.size) ? 6 : 1;
   const lines = [
     '<?xml version="1.0" encoding="UTF-8"?>',
     '<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">',
@@ -340,7 +431,7 @@ function buildMusicXml(score) {
     lines.push(`<measure number="${bar.number}"${implicit}>`);
     if (index === 0 || currentMeter !== previousMeter) {
       const time = `<time><beats>${numerator}</beats><beat-type>${denominator}</beat-type></time>`;
-      const divisions = index === 0 ? '<divisions>4</divisions>' : '';
+      const divisions = index === 0 ? `<divisions>${4*scale}</divisions>` : '';
       const clef = index === 0 ? '<clef><sign>percussion</sign></clef>' : '';
       lines.push(`<attributes>${divisions}${time}${clef}</attributes>`);
       previousMeter = currentMeter;
@@ -352,7 +443,7 @@ function buildMusicXml(score) {
       const fraction = (annotation.start - bar.starts[beat]) / length;
       const offset = Math.min(bar.starts.length * 4 - 1, beat * 4 + Math.round(fraction * 4));
       const placement = annotation.kind === 'lyric' ? 'below' : 'above';
-      lines.push(`<direction placement="${placement}"><direction-type>${annotationWords(annotation)}</direction-type><offset>${offset}</offset></direction>`);
+      lines.push(`<direction placement="${placement}"><direction-type>${annotationWords(annotation)}</direction-type><offset>${offset*scale}</offset></direction>`);
     }
     const voices = planVoices(bar.slots, score.stemStyle);
     for (let beat = 0; beat < bar.starts.length; beat++) {
@@ -363,11 +454,11 @@ function buildMusicXml(score) {
         lines.push(`<sound tempo="${tempo}"/>`);
         previousTempo = tempo;
       }
-      writeBeat(lines, bar, beat, voices[0]);
+      writeBeat(lines, bar, beat, voices[0],scale);
     }
     if (voices.length === 2) {
-      lines.push(`<backup><duration>${bar.starts.length * 4}</duration></backup>`);
-      bar.slots.forEach((_, beat) => writeBeat(lines, bar, beat, voices[1]));
+      lines.push(`<backup><duration>${bar.starts.length * 4 * scale}</duration></backup>`);
+      bar.slots.forEach((_, beat) => writeBeat(lines, bar, beat, voices[1],scale));
     }
     lines.push('</measure>');
   });

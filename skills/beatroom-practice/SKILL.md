@@ -10,6 +10,8 @@ description: 帮助练鼓者用 Beatroom 桌面版找谱、导入歌曲、定位
 - 准备歌曲
   - 只有歌名、社区谱或 PDF → [找谱与编配](references/source.md)
   - 有 MP3 或 WAV → [本机导入](references/import.md)
+- 交换或校订歌词 → [歌词往返](references/lyrics.md)
+- 后台核验歌词、拍位和画面，不打断用户 → [静默回放](references/playback.md)
 - 打开已有歌曲
   - 要慢练、提取独立练习谱、找小节 → [跟练](references/practice.md)
   - 有外谱或需要编辑、打印 → [校谱与 Studio](references/score.md)

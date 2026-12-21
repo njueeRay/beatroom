@@ -1,6 +1,6 @@
 'use strict';
 
-// Only the desktop writes scores, practice data and analysis jobs.
+// Only explicit apply commands may commit a CLI score revision.
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const {spawn} = require('node:child_process');
@@ -13,6 +13,11 @@ const {alignScore} = require('./score-align.cjs');
 const {scoreIdentity} = require('./transfer.cjs');
 
 const commands = new Map([
+  ['lrc-export',['home','song','out']],
+  ['lyrics-pack',['home','song','out']],
+  ['lyrics-check',['home','song','file']],
+  ['lyrics-apply',['home','song','file','approved']],
+  ['playback',['home','song','out','from','until','interval']],
   ['doctor',['home']], ['list',['home']], ['status',['home','request']],
   ['cancel',['home','job']], ['retry',['home','job','audio']],
   ['inspect',['home','song']], ['audit',['home','song']],
@@ -166,6 +171,7 @@ async function run([command,...args], dispatch = send, evaluationOnly = false) {
   if (command === '--help') return {commands:Object.fromEntries(commands),openAlternative:['home','song','bar'],optional:['part','start','request'],defaultHome:['import','open --review']};
   const opt = options(command,args);
   const home = opt.home ? path.resolve(opt.home) : await desktopHome();
+  if (command === 'playback') return require('./playback.cjs')(app,home,opt);
   if (command === 'import') return launchFile('audio',opt.audio,dispatch,home);
   if (command === 'open' && opt.review) return launchFile('review',opt.review,dispatch,home);
   check((await fs.lstat(home)).isDirectory(), '曲库目录无效。');
@@ -214,6 +220,18 @@ async function run([command,...args], dispatch = send, evaluationOnly = false) {
   const meta = {storage,song,baseDigest,revision:edits?.revision ?? 0, durationSeconds,estimatedBpm,
     title:catalog.title(song,path.parse(project.sourceName).name), bars:(edits ?? timeline).bars.length};
   if (command === 'inspect') return meta;
+  if (command === 'lrc-export') {
+    check(/[.]lrc$/i.test(opt.out),'请使用 .lrc 后缀。');
+    const cues = edits?.annotations ?? [];
+    const lrc = require('./lyrics.cjs').buildLrc(cues, durationSeconds);
+    await fs.writeFile(opt.out, lrc, {flag:'wx'});
+    return {count:cues.filter(c=>c.kind==='lyric').length, revision:meta.revision};
+  }
+  if (command.startsWith('lyrics-')) {
+    return require('./lyrics-pack.cjs')({
+      command,opt,folder,project,timeline,events,edits,baseDigest,input,
+    });
+  }
   if (command === 'audit') {
     const bars = edits?.bars ?? timeline.bars;
     const hits = edits?.events ?? events;

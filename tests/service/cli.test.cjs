@@ -167,3 +167,12 @@ test('audit filters existing hits and flags a double tempo without changing the 
   assert.deepEqual(result.experimentalToms,[{time:.32,instrument:'tom',bar:1}]);
   assert.deepEqual(await fs.readFile(path.join(dir,'edits.json')),saved);
 });
+
+test('playback rejects unsafe ranges, excessive captures and invalid ids before launch',async ()=>{
+  const base=['playback','--home',os.tmpdir(),'--out','take','--song','a'.repeat(64),'--from','1','--until','30','--interval','1000'];
+  for(const [key,value] of [['song','../data'],['from','30'],['until','Infinity'],['interval','1'],['until','602']]){
+    const args=base.slice();
+    args[args.indexOf('--'+key)+1]=value;
+    await assert.rejects(run(args),/截图间隔/);
+  }
+});

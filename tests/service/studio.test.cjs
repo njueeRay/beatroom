@@ -198,9 +198,7 @@ test('旧客户端跨服务重启仍绑定原曲，当前谱丢失时只读恢�
   assert.equal((await fetch(route + '&revision=5&report=1')).status,409);
   assert.equal((await fetch(route + '&revision=6&report=1&digest=old')).status,409);
   const report = await (await fetch(route + '&revision=6&report=1')).json();
-  assert.deepEqual(report,{revision:6,sourceHits:5,writtenHits:4,mergedHits:1,merges:[
-    {bar:1,slot:4,instrument:'cymbal',midi:49,hits:[.5,.52].map(time => ({time,occurrence:0}))},
-  ]});
+  assert.deepEqual(report,{revision:6,sourceHits:5,writtenHits:5,mergedHits:0,graceHits:1,subdivisionHits:0,merges:[]});
   assert.equal((await fetch(base + '/api/revisions' + song)).status, 200);
   assert.equal((await fetch(base + '/api/revisions/copy', {method:'POST'})).status, 400);
   await stop();

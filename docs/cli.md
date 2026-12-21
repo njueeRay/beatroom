@@ -1,6 +1,6 @@
 # Beatroom 命令行工作流
 
-让脚本或 Codex 负责找曲、核对版本和生成审阅包。练习者在 Flutter 中复听、挑选改动并保存。命令行不启动第二个服务，也不读取桌面会话凭据。
+让脚本或 Codex 负责找曲、核对版本和生成审阅包。练习者在 Flutter 中复听、挑选改动并保存。普通命令复用已有桌面服务。后台回放单独启动隔离实例，不读取桌面会话凭据。
 
 ## 先确认曲库
 
@@ -120,3 +120,48 @@ $jobId = '替换为要操作的 job.id'
 | `musicXml.merges` | 量化后落到同格同音色的多次击打。按原时间听，再决定用 MIDI 或手工细分 |
 
 两类弱击共保留最多 32 个候选。`weakHitsAvailable=false` 表示没有这批分析信息，旧曲仍可检查拍速和导出。提示不会改谱，也不能证明该处确有漏击。
+
+## Windows 后台跟练验收
+
+在支持 `playback` 的桌面包目录执行。先用 `list` 选一首已完成分析的歌曲，将其 projectId 赋给 `$song`。输出目录必须尚不存在。
+
+```powershell
+& $runtime $cli playback --home $library --song $song --out .\take-01 --from 15 --until 45 --interval 1000
+```
+
+起止单位为秒，结束时间以曲长为上限。截图间隔为毫秒，最短 500，按时长与间隔计算最多 600 个采样周期。实际帧数受加载、绘制和收尾影响。短片段先试，再跑整曲。需要可用的音频设备。
+
+- 命令复制单曲到独立目录，用隐藏的 Flutter 窗口以原速播放原曲，测试音轨增益为零。不会调整系统音量、切换前台歌曲或写回进度。使用默认谱面设置，不显示用户当前窗口。
+- 运行中读取 `Get-Content .\take-01\frames.jsonl -Tail 1` 可获得最近一次完成的画面记录。`image` 是同目录的 PNG，`time` 是谱面秒数，`deviceTime` 是音频播放头读数，`bar` 和 `beat` 从谱面取值，`active` 是时间命中的标注 ID。两次读取之差只能用于检查内部时钟，无法测量扬声器延时。
+- 正常结束后保留请求、截图和时间记录，清除工作副本。强制终止可能留下副本。输出包含曲目标识和歌词，请放在私有目录。后台实例不接收桌面编辑请求。
+
+## 只校订歌词
+
+跨软件跟唱用 LRC。保留原始时间精度、句子编号并回写当前版本用歌词包。两者都含私人文本。以下命令在支持这些选项的版本中执行，先用 list 选定歌曲并将完整编号赋给 `$song`，输出文件不能已经存在。
+
+```powershell
+$target = @('--home', $library, '--song', $song)
+& $runtime $cli lrc-export @target --out .\practice.lrc
+& $runtime $cli lyrics-pack @target --out .\draft.brlyrics
+```
+
+LRC 用毫秒和单独的时间戳行表示句尾。重叠或过近而无法表示的句子会中止导出。第三方软件可能忽略空行。
+
+歌词包是 UTF-8 JSON。只编辑 lyrics 列表，保留已有句子的 id，新增句子使用唯一编号与 kind=lyric。start 与 end 以秒计，未知句尾用 null。列表表示完整歌词，删除某行将删除对应歌词。不能提交空列表。不要改动 audio 或 baseDigest。
+
+```powershell
+$preview = & $runtime $cli lyrics-check @target --file .\draft.brlyrics | ConvertFrom-Json
+$preview.changes | ConvertTo-Json -Depth 6
+```
+
+确认全部新增、修改与删除后才执行下面一步。approved 绑定预览文件内容，不能替代使用者同意。重新导出或修改文件后需要重新预览。
+
+```powershell
+& $runtime $cli lyrics-apply @target --file .\draft.brlyrics --approved $preview.approved
+```
+
+写入会校验曲目与谱面基线，复用桌面版的修订锁和历史备份。外部保存后回到 Flutter，暂停后点击“刷新鼓谱”。有草稿或重做记录时保留当前编辑，不强制刷新。若发生冲突，从最新版本重新导出并核对。不要直接改曲库 JSON。
+
+## 检查密集击打
+
+audit 报告中，subdivisionHits 统计通过细分节奏额外写入的击打，graceHits 统计装饰音，两者同时为零时省略。同一时刻同音色的重复击打仍可能合并，见 merges。装饰音回读保留击打和附着拍位，精确提前量以原演奏或 MIDI 为准。
