@@ -15,12 +15,13 @@ test('sections preserves bar times across cuts and marks tied repeat locations',
   const file=path.join(home,'reference.musicxml');
   const source=path.join(home,'data',song,'edits.json');
   const before=await fs.readFile(source);
-  async function compare(order) {
+  async function compare(order,alter=false) {
     const {bars,events}=score();
     for (const [instrument,hits] of Object.entries(events)) {
       events[instrument]=order.flatMap((n,i)=>hits.filter(x=>x>=3*(n-1)&&x<3*n)
         .map(x=>x+3*(i+1-n)));
     }
+    if(alter) events.hihat=events.hihat.filter(t=>t!==9.75);
     const arranged=order.map((_,i)=>({number:i+1,start:i*3,end:i*3+3,
       beats:bars[0].beats.map(x=>x+3*i),timeSignature:'4/4'}));
     const xml=buildMusicXml({bars:arranged,events,durationSeconds:3*order.length,title:'Test',annotations:[]});
@@ -40,6 +41,10 @@ test('sections preserves bar times across cuts and marks tied repeat locations',
   const caps=await run(['capabilities']);
   assert.equal(caps.commands.find(c=>c.name==='coach').writesScore,false);
   assert.equal(caps.commands.find(c=>c.name==='restore-edits').requiresConfirmation,true);
+  const one=await compare([1,2,3,4,5,6,7,8],true);
+  assert.deepEqual(one.mapping[3].differences,[
+    {instrument:'hihat',beat:2,division:1,side:'local',count:1}
+  ]);
   const cut=await compare([1,2,3,5,6,7,8]);
   assert.deepEqual(cut.gaps,[{bar:4,start:9,end:12}]);
   assert.equal(cut.mapping[3].start,12);

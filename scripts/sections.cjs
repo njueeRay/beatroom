@@ -5,6 +5,18 @@ const path=require('node:path');
 const {readScore}=require('./score-reader.cjs');
 const {referenceGrid,localGrid,overlap,sameMeter}=require('./align-score.cjs').grid;
 
+function differences(reference,local) {
+  const rows=[];
+  for(const key of new Set([...reference.counts.keys(),...local.counts.keys()])) {
+    const delta=(local.counts.get(key)??0)-(reference.counts.get(key)??0);
+    if(!delta) continue;
+    const [instrument,slot]=key.split(':');
+    rows.push({instrument,beat:1+Math.floor(slot/4),division:1+slot%4,
+      side:delta>0?'local':'reference',count:Math.abs(delta)});
+  }
+  return rows.sort((a,b)=>a.beat-b.beat || a.division-b.division);
+}
+
 // Minimum-cost ordered edit path. Keep all tied moves, but only two cost rows.
 function trace(src,dst) {
   const width=dst.length+1;
@@ -43,6 +55,7 @@ function trace(src,dst) {
       const meterConflict=!sameMeter(a,b);
       const hits=meterConflict?0:overlap(a,b);
       mapping.push({sourceBar:i,bar:b.number,start:b.start,end:b.end,matched:hits,
+        differences:meterConflict?null:differences(a,b),
         localOnly:b.total-hits,referenceOnly:a.total-hits,meterConflict});
       matched+=hits;
       i--; j--;
