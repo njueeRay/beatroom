@@ -14,17 +14,18 @@ function describe(bar) {
   return {bar,cells,difficulty,coordination,offbeat};
 }
 
-function plan(rows) {
+function plan(rows,focus) {
   const lessons=[];
   const ranked=rows.filter(r=>r.cells.size && r.bar.number>0)
-    .sort((a,b)=>b.difficulty-a.difficulty);
+    .sort((a,b)=>['coordination','offbeat'].includes(focus)
+      ? b[focus]-a[focus] || b.difficulty-a.difficulty : b.difficulty-a.difficulty);
   for (const row of ranked) {
     const {bar,coordination,offbeat,difficulty}=row;
     if (lessons.some(l=>Math.abs(l.start-bar.number)<2)) continue;
     const initial=difficulty>=5?60:difficulty>=3?70:80;
     lessons.push({start:bar.number,count:1,from:bar.start,until:bar.end,
       hits:row.cells.size,coordination,offbeat,
-      focus:offbeat?'先数十六分音符，单练反拍，再合手脚。':
+      focus:focus==='coordination'?'先分开练手和脚，再对齐同时落下的击打。':offbeat?'先数十六分音符，单练反拍，再合手脚。':
         coordination?'先练脚，再把同拍的手加回来。':'跟节拍器保持落点均匀。',
       training:{initial,target:100,every:3,step:5}});
     if (lessons.length===3) break;
@@ -52,12 +53,12 @@ function compare(rows,i,flag) {
     division:division+1,time,instrument,neighbors:[left.bar.number,right.bar.number]});
 }
 
-module.exports=async function diagnose({command,project,timeline,events,edits,baseDigest}) {
+module.exports=async function diagnose({command,opt,project,timeline,events,edits,baseDigest}) {
   const bars=normaliseBars(edits??timeline), hits=edits?.events??events;
   assignEvents(bars,hits,Object.keys(drumNotes).map(id=>({id})));
   const rows=bars.map(describe);
   const meta={song:project.projectId,baseDigest,revision:edits?.revision??0};
-  if (command==='practice-plan') return {...meta,lessons:plan(rows)};
+  if (command==='practice-plan') return {...meta,lessons:plan(rows,opt?.focus)};
   const totals={},findings=[];
   function flag(issue) {
     totals[issue.kind]=(totals[issue.kind]??0)+1;

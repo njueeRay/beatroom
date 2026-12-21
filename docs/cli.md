@@ -6,6 +6,7 @@
 
 | 目的 | 命令与说明 |
 |---|---|
+| 从复听疑点到专项练习 | [coach、evidence、sections 和 capabilities](coach.md) |
 | 后台运行与读取界面状态 | [job-start、job-status 和 desktop-state](jobs.md) |
 | 找出可疑鼓点、安排练习 | [diagnose 和 practice-plan](diagnose.md) |
 | 把外谱定位到录音 | [align-score](align-score.md) |
