@@ -20,7 +20,8 @@ const commands = new Map([
   ['hits-apply',['home','song','file','approved']],
   ['sections',['home','song','file','part']],
   ['evidence',['home','song']],
-  ['coach',['home','song','file','part','out','focus','speed']],
+  ['coach',['home','song','file','part','out','focus','speed','mix','reference','beats']],
+  ['mix-review',['home','song','out','reference','beats']],
   ['desktop-state',['home']],
   ['job-start',['home','file','out']],
   ['job-status',['home','out']],
@@ -248,6 +249,7 @@ async function run([command,...args], dispatch = send, evaluationOnly = false) {
   const context={command,home,opt,run,folder,project,timeline,events,edits,baseDigest,storage,meta,input};
   if (command==='sections') return require('./sections.cjs')(context);
   if (command==='evidence') return require('./evidence.cjs')(context);
+  if (command==='mix-review') return require('./mix-review.cjs').standalone(context);
   if (command==='coach') return require('./coach.cjs')(context);
   if (command==='history' || command==='restore-edits') return require('./history.cjs')(context);
   if (command==='diagnose' || command==='practice-plan') return require('./diagnose.cjs')(context);

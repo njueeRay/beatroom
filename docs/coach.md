@@ -38,3 +38,28 @@ capabilities 返回命令名、可接受参数、直接写谱和确认标记。�
 2. **听差异**。`context.items` 最多 128 个缺击候选，`truncated` 记录余量。先听 `listen-first`，它要求同格重复、原曲与鼓轨起音相差不超过 25 毫秒，且没有已知同拍其他鼓件。`verify` 证据不足，`check-variation` 需辨别变化。原曲看 `original`，鼓轨看 `audio`，缺轨显示 `unavailable`。任何优先级都不授权改谱。
 3. **检查叠奏**。`context.variations` 最多 64 处，余量见 `moreVariations`。同一格出现不同镲片时，`possible-layer` 提醒保留 `retain` 所指的原击打。强音镲和开镲可以同时响。另查镲片音色、奏法和力度差（至少 24 个 MIDI 力度单位）。谱面默认值不能证明真实演奏力度。
 4. **回到练习**。按小节查看 `clips`，放慢复听前后拍。用[鼓点校订](hits.md)预览已确认的改动。保存后重开，同一区间复查。多个列表可能描述同一击，不累计为错误数。
+
+## 分轨后仍怀疑漏击
+
+仅在需要时运行第二次转录。先用 `doctor` 检查本机分析环境。以下命令在 Windows 使用已配置的分析引擎，读取当前修订，不启动桌面或保存变更。输出路径须未占用，父目录须已存在。
+
+没有外谱时，先查原混音里出现、当前谱里没有的击打。
+
+```powershell
+& $runtime $cli mix-review --home $library --song $song --out .\mix.json
+```
+
+有外谱时，可同时给出**与外谱对应的录音**和独立拍点。两项均可省略。只给外谱时保留 `--mix on` 即可。去掉混音选项可恢复轻量复核。
+
+```powershell
+& $runtime $cli coach --home $library --song $song --file .\reference.musicxml --mix on --reference .\reference.wav --beats .\reference.beats --out .\take
+```
+
+- `--reference` 是有共同录音内容的 WAV，最大 300 MiB。两路分析及参考音频支持 1–600 秒、12–96 kHz、单声道或双声道。不同翻唱或现场版可能无法互相定位。最多检查 24000 个时间点，工作进程限时 8 分钟。
+- `--beats` 是按时间递增的文本，每行第一列为从零开始的秒数，后续列忽略。至少 8 个拍点，数量需一致，逐拍偏差不超过 50 毫秒才算同网格。它不能证明两份编曲相同。
+- 查看输出 JSON 或 `take/review.json` 的 `mix.alignment`。参考时间加 `offsetSeconds` 得到目标时间。只在各段起止范围内使用。连续稳定为 `stable`，稀疏锚点得到全曲拍点支持为 `grid-supported`。未给参考音频为 `not-requested`。遇到 `segmented`、`verify` 或 `mix.blocked` 时先查删节和版本，不能将旧清单当作确认。偏移只辅助定位，不改写外谱时间。
+- `mix.items` 最多 256 项，余量见 `truncated`。优先复听 `listen-first` 中的军鼓。先看 `mixTime` 和外谱格点 `referenceTime`，只有鼓轨提供附近起音时用 `stem-onset` 辅助定位。混音与分轨共用模型，不能当独立投票。
+- `band-rise` 表示该鼓件频带相对前窗上升至少 4 dB，且不低于同曲典型值 10 dB 以上。典型值至少需要 4 个样本。低频取 30–140 Hz，鼓身取 140–1000 Hz，高频取 4 kHz 以上。每侧取 70 毫秒。镲片延音也会被多次识别，遇到 `check-sustain` 时听清新起音再补。
+- `retain` 标记需保留的其他同拍鼓件。`snare-bleed-risk` 表示高频可能来自军鼓。`overlapChecks` 单列最多 64 处已有叠奏供复听，不能直接据此删除。尤其检查开镲和强音镲是否同时响。
+
+确认后使用[变更包](hits.md)逐批预览。对比同一段的前后版本，保留未决位置与理由。混音报告含本机曲名和演奏细节，留在私有目录。
