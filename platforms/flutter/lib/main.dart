@@ -48,6 +48,36 @@ class Home extends StatefulWidget {
 class _HomeState extends State<Home> {
   final libraryMemory = LibraryMemory();
   late Room room;
+  Timer? stateTimer;
+  bool writingState = false;
+
+  Future<void> publishState() async {
+    if (writingState || exiting || !mounted || !initialized) return;
+    writingState = true;
+    try {
+      final snapshot = {
+        'at': DateTime.now().millisecondsSinceEpoch,
+        'screen': drillsRoute != null ? 'drills' : room.project == null ? 'library' : 'practice',
+        'busy': busy != null,
+        if (room.project != null) ...{
+          'song': room.song['projectId'],
+          'playing': room.playing, 'time': room.position,
+          'bar': room.number, 'beat': room.beat,
+          'track': room.track, 'speed': room.speed,
+          'revision': room.revision, 'dirty': room.dirty,
+          'loop': room.loop, 'notation': room.notation,
+        },
+      };
+      final target = '${api.home.path}/tmp/desktop-state.json';
+      final file = File('$target.$pid.tmp');
+      await file.writeAsString(jsonEncode(snapshot));
+      await file.rename(target);
+    } on FileSystemException {
+      // A reader can briefly hold the destination on Windows.
+    } finally {
+      writingState = false;
+    }
+  }
   late AppLifecycleListener lifecycle;
   late LocalService api;
   String? busy, failure;
@@ -90,6 +120,9 @@ class _HomeState extends State<Home> {
       await room.init();
       initialized = true;
       room.addListener(update);
+      stateTimer = Timer.periodic(
+        const Duration(milliseconds: 500), (_) => unawaited(publishState()),
+      );
       if (Platform.environment.containsKey('BEATROOM_PLAYBACK_PROBE')) {
         unawaited(runPlaybackProbe(room));
         return;
@@ -119,6 +152,7 @@ class _HomeState extends State<Home> {
 
   @override
   void dispose() {
+    stateTimer?.cancel();
     inboxTimer?.cancel();
     dropTimer?.cancel();
     lifecycle.dispose();

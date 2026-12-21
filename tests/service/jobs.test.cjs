@@ -1,0 +1,22 @@
+'use strict';
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs/promises');
+const os=require('node:os');
+const path=require('node:path');
+const {run}=require('../../scripts/beatroom.cjs');
+test('desktop state distinguishes old snapshots and jobs reject invalid plans',async t=>{
+  const home=await fs.mkdtemp(path.join(os.tmpdir(),'beatroom-state-'));
+  t.after(()=>fs.rm(home,{recursive:true,force:true}));
+  const call=(command,...args)=>run([command,'--home',home,...args]);
+  assert.equal((await call('desktop-state')).state,'unavailable');
+  await fs.mkdir(path.join(home,'tmp'));
+  const file=path.join(home,'tmp','desktop-state.json');
+  await fs.writeFile(file,JSON.stringify({at:Date.now()-5000,bar:3}));
+  assert.deepEqual(await call('desktop-state'),{state:'stale'});
+  await fs.writeFile(file,JSON.stringify({at:Date.now(),bar:7}));
+  assert.equal((await call('desktop-state')).snapshot.bar,7);
+  const out=path.join(home,'job');
+  await assert.rejects(call('job-start','--file',file,'--out',out));
+  await assert.rejects(fs.stat(out),{code:'ENOENT'});
+});

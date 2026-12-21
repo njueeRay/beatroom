@@ -6,6 +6,10 @@
 
 | 目的 | 命令与说明 |
 |---|---|
+| 后台运行与读取界面状态 | [job-start、job-status 和 desktop-state](jobs.md) |
+| 找出可疑鼓点、安排练习 | [diagnose 和 practice-plan](diagnose.md) |
+| 把外谱定位到录音 | [align-score](align-score.md) |
+| 查看并恢复修订 | [history 和 restore-edits](history.md) |
 | 审阅几拍修改 | [hits-pack → hits-check → hits-apply](hits.md) |
 | 筛选已有社区谱 | [match-scores](match-scores.md) |
 | 从曲目提取节奏型和过门 | [exercise](exercise.md) |
