@@ -1,5 +1,15 @@
 # 在 Windows 上打开 Beatroom
 
+## 想试 0.98.0 Alpha，又想随时回到稳定版？
+
+在[发布列表](https://github.com/njueeRay/beatroom/releases)找到 **0.98.0 Alpha**，下载 `Beatroom-v0.98.0-windows-x64.zip` 和同一条发布里的校验文件。按下方步骤校验，命令中的版本号换成 `0.98.0`。
+
+1. 保存练习并退出 Beatroom。把 Alpha 解压到新文件夹。
+2. **复制**旧版整个 `Library` 到新目录，和 `App` 并排。打开新版，检查最近练过的歌和上次停下的小节。
+3. 想退回去时，退出 Alpha，打开旧目录里的程序。两份练习进度各自保存。请留好新版曲库，旧版重新保存可能丢失新增的力度和奏法。
+
+## 下载稳定版
+
 ## 1. 选对下载文件
 
 打开[最新正式版](https://github.com/njueeRay/beatroom/releases/latest)，在 Assets 中选择文件。下文以 v0.13.0 为例，请使用同一版本的文件。

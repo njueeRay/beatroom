@@ -6,6 +6,8 @@
 
 [**下载 Windows 版**](https://github.com/njueeRay/beatroom/releases/latest) · [升级](docs/download.md) · [指南](docs/index.md)
 
+想试试 **0.98.0 Alpha**？如果你常在同一个地方跟丢，可以让本机助手把有疑问的鼓点挑出来，听过再决定怎么改。[查看预发布版](https://github.com/njueeRay/beatroom/releases) · [先复制曲库](docs/download.md)。日常练习仍推荐上面的稳定版。
+
 [![《夜航》动态谱从原曲切到只听鼓，再切到去鼓伴奏。点开观看有声版。](docs/media/night-ride.webp)](docs/media/night-ride.mp4)
 
 [**看有声演示 · 23 秒**](docs/media/night-ride.mp4) · [分段解说](docs/demo.md) · [试听《夜航》](docs/media/night-ride.mp3)

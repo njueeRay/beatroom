@@ -99,11 +99,7 @@ const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
 const mailbox = home => path.join(home,'.local','handoff');
 const exists = async file => fs.lstat(file).catch(e => { if (e.code !== 'ENOENT') throw e; });
 
-async function desktopHome() {
-  if (process.env.BEATROOM_DESKTOP_HOME) return path.resolve(process.env.BEATROOM_DESKTOP_HOME);
-  if ((await exists(path.join(app,'portable')))?.isFile()) return path.resolve(app,'..','Library');
-  return path.resolve(process.env.LOCALAPPDATA ?? path.dirname(app),'Beatroom','FlutterPreview');
-}
+const {desktopHome, cliEnvironment, diagnose} = require('./diagnostics.cjs');
 
 async function receipt(home,storage,request) {
   check(uuid.test(request),'交接编号无效。');
@@ -213,10 +209,14 @@ async function run([command,...args], dispatch = send, evaluationOnly = false) {
   if (command === 'cancel' || command === 'retry') return task(command,opt,home,dispatch);
   if (command === 'doctor') {
     const exists = async file => (await fs.stat(file).catch(()=>null))?.isFile() ?? false;
+    const {env,configStatus} = await cliEnvironment(home);
+    const report = await diagnose(app,{env,readOnly:true});
     return {storage, node:process.versions.node, platform:process.platform,
       desktop:await exists(path.join(app,'Beatroom.exe')),
-      configPresent:await exists(path.join(home,'engine.json')),
-      message:'仅检查本地安装清单，分析引擎可用性请在桌面端确认。'};
+      configPresent:configStatus !== 'absent',configStatus,...report,
+      message:configStatus === 'invalid' ? '请检查桌面曲库 engine.json 的格式和绝对路径。' :
+        configStatus === 'ignored' ? '已忽略外部曲库配置，请设置 BEATROOM_RUNTIME 和 BEATROOM_ENGINE。' :
+        report.ready ? '分析依赖检查通过，未测试曲库写入。' : '请按检查结果补齐分析环境，仍可离线练习。'};
   }
   const data = await exists(path.join(home,'data'));
   if (!data && command === 'list') return {storage,items:[]};
