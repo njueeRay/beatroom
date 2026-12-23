@@ -2,7 +2,7 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const {run}=require('../../scripts/beatroom.cjs');
-const {errorPayload}=require('../../scripts/cli-contract.cjs');
+const {errorPayload,options}=require('../../scripts/cli-contract.cjs');
 
 test('discovery describes alternate forms and side effects without touching a library',async ()=>{
   const {commands,schema}=await run(['capabilities']);
@@ -48,4 +48,43 @@ test('error categories retain existing fields and omit private native details',a
   assert.equal(errorPayload(Error('已启动。')).category,'busy');
   assert.equal(errorPayload(Object.assign(Error('occupied'),{code:'EEXIST'})).category,'already-exists');
   await assert.rejects(run(['inspect']),e=>errorPayload(e).category==='invalid-arguments');
+});
+
+test('schema 1 help and parser agree for every command form',async ()=>{
+  const {commands}=await run(['capabilities']);
+  const summary=await run(['--help']);
+  assert.deepEqual(summary.commands.open,['review','home']);
+  assert.deepEqual(summary.openAlternative,['home','song','bar']);
+  for (const spec of commands) {
+    assert.deepEqual(await run([spec.name,'--help']),spec);
+    assert.deepEqual(summary.commands[spec.name],spec.flags);
+    assert.equal(spec.requiresConfirmation,spec.writesScore);
+    assert.equal(spec.desktopRequest,spec.effects.includes('desktop-request'));
+    const primary=spec.forms[0];
+    assert.deepEqual([...spec.flags].sort(),[...primary.required,...primary.optional].sort());
+    for (const {required,optional} of spec.forms) {
+      const args=keys=>keys.flatMap(key=>['--'+key,'1']);
+      for (const keys of [required,[...required,...optional]]) {
+        const parsed=options(spec.name,args(keys));
+        assert.deepEqual(Object.keys(parsed),keys);
+      }
+      for (const key of required) {
+        const rest=required.filter(other=>other!==key);
+        assert.throws(()=>options(spec.name,args(rest)),/缺少 --/);
+      }
+      assert.throws(()=>options(spec.name,args([...required,required[0]])),/参数错误/);
+    }
+  }
+});
+
+test('public help cannot mutate validation rules or future discovery',async ()=>{
+  const first=await run(['hits-apply','--help']);
+  first.forms[0].required.pop();
+  const summary=await run(['--help']);
+  summary.commands['hits-apply'].pop();
+  const info=await run(['capabilities']);
+  info.commands.find(spec=>spec.name==='hits-apply').flags.pop();
+  const fresh=await run(['hits-apply','--help']);
+  assert.ok(fresh.flags.includes('approved'));
+  assert.throws(()=>options('hits-apply',['--home','a','--song','b','--file','c']),/缺少 --approved/);
 });
