@@ -119,15 +119,14 @@ module.exports=async function coach(ctx) {
   const priority=l=>focus==='review'?Number(ref.conflicts.includes(l.start)):l[focus];
   if (!blocked || focus!=='review') lessons.sort((a,b)=>priority(b)-priority(a));
   for (const l of lessons) if (opt.speed) l.training.initial=Number(opt.speed);
-  const targets=blocked?[]:[...new Set([
-    ...(mix?.items??[]).filter(i=>i.priority==='listen-first').map(i=>i.bar),
-    ...context.items.filter(i=>i.priority==='listen-first').map(i=>i.bar),
-    ...cross.items.filter(i=>i.priority==='first').map(i=>i.bar),
-    ...candidates.filter(c=>c.reference==='bar-differs').map(c=>c.bar),
-    ...context.variations.filter(v=>v.retain).map(v=>v.bar),
-    ...candidates.map(c=>c.bar),...cross.items.map(i=>i.bar),
-    ...context.bars.filter(b=>b.fill).map(b=>b.bar),
-    ...context.variations.map(v=>v.bar),...ref.conflicts])].filter(n=>n>0).slice(0,3);
+  const queue=require('./review-queue.cjs')({blocked,ref,candidates,cross,context,mix});
+  const targets=queue.blocked?[]:[...new Set([
+    ...queue.targets,
+    // Count empty local bars explicitly so the caller knows why a clip is absent.
+    ...ref.mapping.filter(m=>m.matched+m.localOnly===0 && m.referenceOnly>0).map(m=>m.bar),
+    ...queue.items.filter(i=>i.priority==='verify').map(i=>i.bar),
+    ...candidates.filter(c=>!['missing','extra'].includes(c.kind)).map(c=>c.bar),
+  ])].filter(n=>n>0).slice(0,3);
   const out=path.resolve(opt.out);
   const clips=[];
   const stage=await fs.mkdtemp(path.join(path.dirname(out),'.coach-'));
@@ -143,7 +142,7 @@ module.exports=async function coach(ctx) {
       clips.push({name,...clip});
     }
     const skippedClips=clips.filter(c=>c.skipped==='empty').length;
-    const report={...meta,blocked,skippedClips,focus,lessons,clips,candidates,cross,ref,track:audio.track,audioTotals:audio.audioTotals,
+    const report={...meta,blocked,queue,downbeats:audio.downbeats,skippedClips,focus,lessons,clips,candidates,cross,ref,track:audio.track,audioTotals:audio.audioTotals,
       mix,context,originalTrack:audio.originalTrack,originalTotals:audio.originalTotals,
       totals:audio.totals,instrumentVerified:false};
     await fs.writeFile(path.join(stage,'review.json'),JSON.stringify(report,null,2),{flag:'wx'});
@@ -163,6 +162,7 @@ module.exports=async function coach(ctx) {
     }
     return {...(mix?{mixTotals:mix.totals,alignment:mix.alignment.status,
       beats:mix.alignment.beats?.status ?? 'not-requested'}:{}),blocked,
+      queueTotals:queue.totals,downbeatChecks:audio.downbeats.suggestions.length,
       revision:meta.revision,crossChecks:cross.items.length,candidates:candidates.length,
       clips:clips.length-skippedClips,skippedClips,lessons,risks:ref.risks};
   } catch (error) {

@@ -105,7 +105,10 @@ function totals(findings,field) {
 module.exports=async function evidence(context, additional=[]) {
   const report=await diagnose({...context,command:'diagnose'});
   const tracks=await inspectTracks(context,[...report.findings,...additional]);
-  return {...report,...tracks,audioTotals:totals(report.findings,'audio'),
+  const downbeats=require('./downbeat-review.cjs').reviewDownbeats(
+    context.edits ? {...context.edits,source:context.timeline.source} : context.timeline,
+    context.edits?.events??context.events);
+  return {...report,...tracks,downbeats,audioTotals:totals(report.findings,'audio'),
     originalTotals:totals(report.findings,'original'),instrumentVerified:false};
 };
 module.exports.inspectTracks=inspectTracks;

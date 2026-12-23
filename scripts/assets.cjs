@@ -25,6 +25,8 @@ const assets = {
     "evidence.cjs",
     "sections.cjs",
     "coach.cjs",
+    "downbeat-review.cjs",
+    "review-queue.cjs",
     "mix-review.cjs",
     "mix-rank.cjs",
     "mix-review.py",
