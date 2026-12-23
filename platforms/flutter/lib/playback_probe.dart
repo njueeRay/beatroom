@@ -21,7 +21,7 @@ Future<void> runPlaybackProbe(Room room) async {
     room.countIn = false;
     room.seek((opts['start'] as num).toDouble());
     (room.audio as AdjustableGain).setGain(0);
-    final stop = (opts['end'] as num).toDouble().clamp(0, room.duration);
+    final stop = (opts['end'] as num).toDouble().clamp(0.0, room.duration);
     if (room.position >= stop) throw StateError('range');
     final timer = Stopwatch()..start();
     room.toggle();
@@ -38,10 +38,19 @@ Future<void> runPlaybackProbe(Room room) async {
         next = timer.elapsedMilliseconds + (opts['interval'] as int);
         final queued = timer.elapsedMilliseconds;
         await WidgetsBinding.instance.endOfFrame;
+        // Encoding can outlast a sampling period. Render the actual endpoint
+        // after seeking, keeping the late observation explicit in the log.
+        final observed = room.position;
+        if (observed > stop) {
+          room.pause();
+          room.seek(stop);
+          await WidgetsBinding.instance.endOfFrame;
+        }
         final rendered = timer.elapsedMilliseconds;
         final pos = room.position;
         t = pos;
         final state = <String, dynamic>{
+          if (observed > stop) 'seekFromSeconds': observed,
           'waitMs': rendered - queued,
           'time': pos,
           'playing': room.playing,
@@ -69,7 +78,9 @@ Future<void> runPlaybackProbe(Room room) async {
           try {
             final started = timer.elapsedMilliseconds;
             state['queueMs'] = started - captured;
-            final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+            final bytes = await image.toByteData(
+              format: ui.ImageByteFormat.png,
+            );
             final encoded = timer.elapsedMilliseconds;
             state['encodeMs'] = encoded - started;
             await File(
@@ -84,6 +95,7 @@ Future<void> runPlaybackProbe(Room room) async {
             image.dispose();
           }
         }
+
         await pending;
         if (writeFailure != null) {
           image.dispose();

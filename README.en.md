@@ -4,9 +4,9 @@
 
 **Learn drums with the songs you love.** Follow a moving drum score, loop the hard part, then mute the original drums and play along. Beatroom runs locally on Windows.
 
-[**Windows stable · 0.13.0**](https://github.com/njueeRay/beatroom/releases/tag/v0.13.0) · [Try 0.99.0 Beta](https://github.com/njueeRay/beatroom/releases) · [Install or upgrade](docs/download.md) · [Guides](docs/index.md)
+[**Windows stable · 0.13.0**](https://github.com/njueeRay/beatroom/releases/tag/v0.13.0) · [Try 0.99.0 Beta](https://github.com/njueeRay/beatroom/releases) · [Install or upgrade](docs/english.md) · [Guides](docs/index.md)
 
-Choose stable to practice on your own. Choose Beta to set up analysis from your library or prepare a session with an external assistant. Both versions play the demo offline. To turn your own recording into a score, [set up the analysis engine](docs/analysis.md).
+Choose stable to practice on your own. Choose Beta to set up analysis from your library or prepare a session with an external assistant. Both versions play the demo offline. To turn your own recording into a score, [set up the analysis engine](docs/english.md#bring-your-own-song).
 
 [![Night Ride. Follow the score, hear the drums alone, then play over the backing track. Open the video for sound.](docs/media/night-ride.webp)](docs/media/night-ride.mp4)
 
