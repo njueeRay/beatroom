@@ -26,7 +26,21 @@ $score = Join-Path $out score/exercise.musicxml
 & $runtime $cli sections @target --file $score
 ```
 
-命令创建独立曲库，导出完整 8 小节和三条音轨，再读回乐谱。核对 aligned 和 8 个对应小节。打开输出目录里的 preview.html，对比第 4 小节最后两下军鼓的右手和左手。只想看谱可以跳过保存。
+核对 aligned 和 8 个对应小节。完整谱和三轨音频在 score 目录，手序建议在 preview.html。
+
+## 先练第 4 小节接第 5 小节
+
+想直接开始练习，可以在这里结束准备。上面的 aligned 只证明同一份示范谱能正确读回。请先听两下军鼓，再听下一拍的底鼓和吊镲是否一起落下。
+
+需要单独的两小节谱和伴奏时，选一个不存在的输出目录，执行下面这条命令。无需保存手序。
+
+```powershell
+$pair = Join-Path $out pair
+& $runtime $cli exercise @target --start 4 --count 2 --mode groove --out $pair
+if ($LASTEXITCODE -ne 0) { throw '请查看错误提示，重试时换一个新目录' }
+```
+
+打开 pair 里的 exercise.musicxml 看谱，先听 drums.wav，再用 drumless.wav 自己接上。两小节共 6 秒，重点循环片内 2.25–3.75 秒，对应整曲 11.25–12.75 秒。导出的音频保持原速。75% 是建议在跟练播放器里设置的速度。只想跟练或打印时，直接跳到[跟练与打印](#跟练与打印)。
 
 ## 确认手序后再保存
 
