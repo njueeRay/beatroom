@@ -1,4 +1,21 @@
-# 用 23 秒听懂《夜航》的换段
+# 跟《夜航》练一次换段
+
+[播放双语跟练 · Play along for 69 seconds](media/night-ride-lesson.mp4)
+
+先数「四、和、一、和」。前两下打军鼓，数到「一」时底鼓和吊镲一起落，最后补一下踩镲。
+
+| 时间 | 练什么 | Your turn |
+| --- | --- | --- |
+| 0:06 | 看橙色光标，跟原曲数拍 | Count with the recording. |
+| 0:15 | 只听鼓，找出两下军鼓 | Listen for the two snare hits. |
+| 0:21 | 选第 4 小节第 4 拍到第 5 小节第 1 拍 | Loop both beats in full. |
+| 0:27 | 75% 速度练六遍 | Play six times at 60 BPM. |
+| 0:39 | 原速练四遍 | Repeat four times at 80 BPM. |
+| 0:45 | 给八小节伴奏打鼓 | Play all eight bars over the backing track. |
+
+教程结合实录画面和教学卡片。慢练鼓声按示范曲的击打时刻重新编排，实际变速听感以应用播放为准。
+
+## 23 秒快速预览
 
 [播放或下载视频 · Watch the demo](media/night-ride.mp4) · [只听音乐](media/night-ride.mp3) · [下载桌面版](download.md)
 

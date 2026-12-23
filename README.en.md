@@ -4,17 +4,17 @@
 
 **Learn drums with the songs you love.** Follow a moving drum score, loop the hard part, then mute the original drums and play along. Beatroom runs locally on Windows.
 
-[**Windows stable · 0.13.0**](https://github.com/njueeRay/beatroom/releases/tag/v0.13.0) · [Try 0.98.0 Alpha](https://github.com/njueeRay/beatroom/releases/tag/v0.98.0) · [Install or upgrade](docs/download.md) · [Guides](docs/index.md)
+[**Windows stable · 0.13.0**](https://github.com/njueeRay/beatroom/releases/tag/v0.13.0) · [Try 0.99.0 Beta](https://github.com/njueeRay/beatroom/releases) · [Install or upgrade](docs/download.md) · [Guides](docs/index.md)
 
-Choose stable to practice on your own. Choose Alpha to have an external assistant flag hits worth replaying. Both versions play the demo offline. To turn your own recording into a score, [set up the analysis engine](docs/analysis.md).
+Choose stable to practice on your own. Choose Beta to set up analysis from your library or prepare a session with an external assistant. Both versions play the demo offline. To turn your own recording into a score, [set up the analysis engine](docs/analysis.md).
 
 [![Night Ride. Follow the score, hear the drums alone, then play over the backing track. Open the video for sound.](docs/media/night-ride.webp)](docs/media/night-ride.mp4)
 
-[**Watch with sound · 23 s**](docs/media/night-ride.mp4) · [Transcript](docs/demo.md) · [Listen to Night Ride](docs/media/night-ride.mp3)
+[**Play along · 69 s**](docs/media/night-ride-lesson.mp4) · [**Watch with sound · 23 s**](docs/media/night-ride.mp4) · [Transcript](docs/demo.md) · [Listen to Night Ride](docs/media/night-ride.mp3)
 
 **Upgrading the portable app?** Save and close the old app. Before first launch, copy the entire `Library` folder next to the new `App` folder. Keep your old copy. [Portable upgrade](docs/download.md) · [Web migration](docs/transfer.md)
 
-**First session with an assistant?** Use the [Alpha walkthrough](skills/beatroom-practice/references/first.md) (Chinese) to create a printable score in an empty library. On 0.13.0, open the demo in the app and follow the two beats below.
+**First session with an assistant?** Use the [Beta walkthrough](skills/beatroom-practice/references/first.md) (Chinese) to create a printable score in an empty library. On 0.13.0, open the demo in the app and follow the two beats below.
 
 ## Try a two-beat transition in Night Ride
 
@@ -60,7 +60,7 @@ Quiet hits, instrument assignments and meters may need [a second listen](docs/re
 
 **Edit and print in MuseScore Studio.** Export MusicXML from 校谱 → 导出与备份. Keep an editable MSCZ project and save a MusicXML or MXL copy to compare with the recording in Beatroom. You can also import channel 10 MIDI drums and some Guitar Pro 7/8 `.gp` tracks. Expand complex repeats in your notation editor first. The exchange focuses on hits and timing, so page layout may change.
 
-**Ask an external assistant to prepare a practice session.** Try “Find the two bars before the chorus. Let me hear the drums first, then play with the backing track.” Install `beatroom-practice.zip` from the same release as the app. The [practice skill](skills/beatroom-practice/SKILL.md) explains how to check the score and preview changes. In Alpha, the [CLI](docs/cli.md) can save hit and lyric edits directly. The assistant must show you the changes and get your approval before saving.
+**Ask an external assistant to prepare a practice session.** Try “Find the two bars before the chorus. Let me hear the drums first, then play with the backing track.” Install `beatroom-practice.zip` from the same release as the app. The [practice skill](skills/beatroom-practice/SKILL.md) explains how to check the score and preview changes. In Beta, the [CLI](docs/cli.md) can save hit and lyric edits directly. The assistant must show you the changes and get your approval before saving.
 
 **Practicing a difficult passage?** Starting with v0.13.0, the Windows package includes a [command to extract bars](docs/cli.md) as MusicXML at a chosen tempo. [Comparing individual hits](skills/beatroom-practice/references/review.md) across two datasets for the same recording requires the source tools.
 
