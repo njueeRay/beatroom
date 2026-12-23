@@ -59,3 +59,5 @@
 2. 打开 `coach` 的 `review.json`。若 `blocked` 或 `queue.blocked` 为真，先核对录音版本、拍号、首拍与鼓轨。此时练习片段仍可用，不能据此采用外谱改动。
 3. 查看 `queue.items` 前三项的时间和鼓件。先听 `listen-first`，对照 `peers` 中的相似小节，再听原曲和分离鼓轨。检查 `reasons` 和 `retain`，尤其留意同拍叠奏。把 `check-variation` 当作可能的加花，保留原击。`truncated` 表示未展示的条数。
 4. 向练习者报告具体时间、听到的差异和还不能确定的地方。相同起音可能来自其他鼓件。队列不写谱，也不等于修改授权。
+
+使用带拍序的 `.beats` 时，若出现首拍冲突，查看 `mix.alignment.beats.firstBeatReview.cues`。每条给出一个只在本地（local）或参考拍表（reference）出现的首拍，先听前后两秒。按时间逐个匹配，避免一处多余的小节线遮蔽后面的正确位置。最多显示八处，录音范围外和其余未展示的首拍计入 `unlisted`。即使仅尾部不同，也要核对后再使用外谱。
