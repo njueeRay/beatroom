@@ -147,11 +147,20 @@ module.exports=async function coach(ctx) {
       mix,context,originalTrack:audio.originalTrack,originalTotals:audio.originalTotals,
       totals:audio.totals,instrumentVerified:false};
     await fs.writeFile(path.join(stage,'review.json'),JSON.stringify(report,null,2),{flag:'wx'});
-    const latest=await run(['inspect','--home',home,'--song',opt.song]);
-    if(latest.baseDigest!==meta.baseDigest) throw Error('谱面已变化，弃用本轮片段。');
-    const existing=await fs.lstat(out).catch(e=>{if(e.code!=='ENOENT') throw e;});
-    if (existing) throw Object.assign(Error('输出路径已存在。'),{code:'EEXIST'});
-    await fs.rename(stage,out);
+    // Windows readers can briefly hold a handle on a newly written directory.
+    for (let attempt=0;;attempt++) {
+      const latest=await run(['inspect','--home',home,'--song',opt.song]);
+      if(latest.baseDigest!==meta.baseDigest) throw Error('谱面已变化，弃用本轮片段。');
+      const existing=await fs.lstat(out).catch(e=>{if(e.code!=='ENOENT') throw e;});
+      if (existing) throw Object.assign(Error('输出路径已存在。'),{code:'EEXIST'});
+      try {
+        await fs.rename(stage,out);
+        break;
+      } catch (error) {
+        if (attempt>=3 || !['EPERM','EBUSY'].includes(error.code)) throw error;
+        await require('node:timers/promises').setTimeout(50 * 2**attempt);
+      }
+    }
     return {...(mix?{mixTotals:mix.totals,alignment:mix.alignment.status,
       beats:mix.alignment.beats?.status ?? 'not-requested'}:{}),blocked,
       revision:meta.revision,crossChecks:cross.items.length,candidates:candidates.length,
