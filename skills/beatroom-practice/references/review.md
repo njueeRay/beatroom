@@ -61,3 +61,14 @@
 4. 向练习者报告具体时间、听到的差异和还不能确定的地方。相同起音可能来自其他鼓件。队列不写谱，也不等于修改授权。
 
 使用带拍序的 `.beats` 时，若出现首拍冲突，查看 `mix.alignment.beats.firstBeatReview.cues`。每条给出一个只在本地（local）或参考拍表（reference）出现的首拍，先听前后两秒。按时间逐个匹配，避免一处多余的小节线遮蔽后面的正确位置。最多显示八处，录音范围外和其余未展示的首拍计入 `unlisted`。即使仅尾部不同，也要核对后再使用外谱。
+
+## 参考 MIDI 没有鼓轨怎么办
+
+先核对轨道名称和通道。若只有旋律和伴奏，请保留原文件。不要把钢琴音符改到通道 10。改用本机录音复听，先从帮助里确认支持以下命令，输出文件请用新路径。
+
+```powershell
+& $runtime $cli evidence --home $library --song $id
+& $runtime $cli mix-review --home $library --song $id --out .\mix.json
+```
+
+有独立拍表时，可在第二条命令末尾加上 `--beats .\reference.beats`。用 `mix.alignment.beats` 区分首拍和普通拍点冲突。只比较能够核对的时间，不把缺失鼓轨当成整曲休止，也不报告外谱逐击准确率。
