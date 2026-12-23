@@ -1206,6 +1206,28 @@ class _HomeState extends State<Home> {
           ),
         ),
         actions: [
+          if (job != null)
+            const Text('请在歌曲分析结束后设置引擎。')
+          else
+            FilledButton(
+              onPressed: () async {
+                final changed = await showDialog<bool>(
+                  context: c,
+                  barrierDismissible: false,
+                  builder: (_) => EngineSetupDialog(
+                    run: (action, progress) async {
+                      final current = (await api.json('/api/import'))['job'];
+                      if (current != null && !importFinished(current)) {
+                        throw const RoomError('正在分析歌曲，完成后再试。');
+                      }
+                      return api.engineSetup(action, progress);
+                    },
+                  ),
+                );
+                if (changed == true && c.mounted) Navigator.pop(c);
+              },
+              child: Text(d['ready'] ? '验证分析引擎' : '设置分析引擎'),
+            ),
           TextButton(
             onPressed: () => Navigator.pop(c),
             child: const Text('关闭'),

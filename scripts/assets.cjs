@@ -15,6 +15,8 @@ const assets = {
   ],
   "SCRIPT_FILES": [
     "analyze-song.ps1",
+    "engine-install.cjs",
+    "engine-setup.cjs",
     "attack-review.cjs",
     "beatroom.cjs",
     "playback.cjs",
