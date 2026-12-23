@@ -5,7 +5,7 @@ body:
   - type: textarea
     id: when
     attributes:
-      label: 哪个动作打断了练习
+      label: 这次练习进行到哪一步
       placeholder: 刚打完一小节加花，想直接接上下一小节的底鼓……
     validations:
       required: true
@@ -20,4 +20,4 @@ body:
     id: current
     attributes:
       label: 目前如何处理
-      description: 可以附上手脚配合、设备或屏幕大小等背景。
+      description: 首次体验可以写系统和版本、是否有协助、耗时与完成情况。请勿填写私人信息。
