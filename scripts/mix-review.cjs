@@ -35,10 +35,24 @@ async function beatCheck(ctx) {
   if (times.some((t,i)=>!Number.isFinite(t)||t<0||(i && t<=times[i-1])))
     throw Error('拍点应按秒递增，每行一个。');
   const {startOf}=require('../core/score-time.js');
-  const local=(ctx.edits??ctx.timeline).bars.flatMap(b=>b.beats.map(startOf));
+  const bars=(ctx.edits??ctx.timeline).bars;
+  const local=bars.flatMap(b=>b.beats.map(startOf));
   const matched=times.filter((t,i)=>Math.abs(t-local[i])<=.050001).length;
-  return {local:local.length,reference:times.length,matched,
-    status:times.length===local.length && matched===times.length && matched>=8?'same-grid':'verify'};
+  const sameTimes=times.length===local.length && matched===times.length && matched>=8;
+  const result={local:local.length,reference:times.length,matched,
+    status:sameTimes?'same-grid':'verify'};
+  // In a complete numbered .beats file, a 1 identifies the downbeat.
+  // Free-form notes in .txt files and partial labels are not bar markers.
+  const labels=lines.map(line=>line.trim().split(/\s+/)[1]);
+  if (/\.beats$/i.test(file) && labels.every(v=>/^[1-9]\d*$/.test(v)) &&
+      labels.includes('1') && labels.every((v,i)=>!i || v==='1' || +v===+labels[i-1]+1)) {
+    const starts=bars.filter(b=>b.number!==0 && b.beats.length).map(b=>startOf(b.beats[0]));
+    const downbeats=times.filter((_,i)=>labels[i]==='1');
+    const aligned=downbeats.filter((t,i)=>Math.abs(t-starts[i])<=.050001).length;
+    result.downbeats={local:starts.length,reference:downbeats.length,matched:aligned};
+    if (aligned!==starts.length || aligned!==downbeats.length) result.status='verify';
+  }
+  return result;
 }
 
 async function analyze(ctx,context) {
