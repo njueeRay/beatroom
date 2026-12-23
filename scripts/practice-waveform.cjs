@@ -29,21 +29,26 @@ function sampleReader(format, bits) {
 }
 
 async function readLayout(file, size) {
-  const header = await readAt(file, 0, 12);
-  if (header.toString('ascii', 0, 4) !== 'RIFF' || header.toString('ascii', 8) !== 'WAVE') {
+  // A single bounded read covers common PCM and FFmpeg headers. Unknown
+  // metadata chunks can be much larger, so continue seeking by RIFF offsets.
+  if (size < 12) throw new Error('WAV 文件不完整');
+  const header = await readAt(file, 0, Math.min(size, 128));
+  const part = (position, length) => position + length <= header.length
+    ? header.subarray(position, position + length) : readAt(file, position, length);
+  if (header.toString('ascii', 0, 4) !== 'RIFF' || header.toString('ascii', 8, 12) !== 'WAVE') {
     throw new Error('未找到 WAV 文件头');
   }
   let layout;
   const end = header.readUInt32LE(4) + 8;
   if (end > size) throw new Error('WAV 文件不完整');
   for (let position = 12; position + 8 <= end;) {
-    const chunk = await readAt(file, position, 8);
+    const chunk = await part(position, 8);
     const name = chunk.toString('ascii', 0, 4);
     const length = chunk.readUInt32LE(4);
     position += 8;
     if (position + length > end) throw new Error('WAV 数据块不完整');
     if (name === 'fmt ' && length >= 16) {
-      const fmt = await readAt(file, position, 16);
+      const fmt = await part(position, 16);
       const channels = fmt.readUInt16LE(2);
       const stride = fmt.readUInt16LE(12);
       const bits = fmt.readUInt16LE(14);

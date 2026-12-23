@@ -6,13 +6,7 @@ const path = require('node:path');
 const {createHash, randomUUID} = require('node:crypto');
 const diagnostics = require('./diagnostics.cjs');
 const {validateAnalysis} = require('./practice-edits.cjs');
-const {uuid, run, readJSON, checkSpace, durationOfWave, ImportError, failureCode, jobState} = require('./practice-import.cjs');
-
-async function digest(file, signal) {
-  const hash = createHash('sha256');
-  for await (const bytes of fs.createReadStream(file, {signal})) hash.update(bytes);
-  return hash.digest('hex');
-}
+const {uuid, run, readJSON, checkSpace, durationOfWave, audioDigest, ImportError, failureCode, jobState} = require('./practice-import.cjs');
 
 async function directory(dir, create = false) {
   if (create) {
@@ -66,7 +60,7 @@ function createReanalysis(root, importer, {diagnose = diagnostics.diagnose, anal
     if (!(await fsp.lstat(input)).isFile() || !(await fsp.lstat(score)).isFile()) throw new Error('文件不可用');
     const bytes = await fsp.readFile(score);
     if (data.scoreHash !== createHash('sha256').update(bytes).digest('hex') ||
-        data.inputHash !== await digest(input)) throw new Error('内容已变化');
+        data.inputHash !== await audioDigest(input)) throw new Error('内容已变化');
     const {timeline, events} = JSON.parse(bytes.toString('utf8'));
     const counts = validateScore(timeline, events, project.durationSeconds);
     if (counts.beatCount !== summary.beatCount || counts.eventCount !== summary.eventCount) throw new Error('候选损坏');
@@ -124,7 +118,7 @@ function createReanalysis(root, importer, {diagnose = diagnostics.diagnose, anal
       const source = path.join(work, 'input.wav');
       const result = path.join(work, 'result');
       await fsp.copyFile(input, source, fs.constants.COPYFILE_EXCL);
-      const inputHash = await digest(source, signal);
+      const inputHash = await audioDigest(source, signal);
       signal.throwIfAborted();
       change('preparing','queued');
       await analyze(root, source, result, change, signal, {reanalysis: true});
@@ -135,7 +129,7 @@ function createReanalysis(root, importer, {diagnose = diagnostics.diagnose, anal
         .map(name => readJSON(path.join(result, name))));
       if (manifest.projectId !== inputHash || !Number.isFinite(manifest.durationSeconds) ||
           Math.abs(manifest.durationSeconds - duration) >= 0.001 ||
-          await digest(input, signal) !== inputHash) throw new ImportError('原曲或时长已变化，请重新打开曲目。');
+          await audioDigest(input, signal) !== inputHash) throw new ImportError('原曲或时长已变化，请重新打开曲目。');
       const {events} = hits;
       const summary = metadata({id: job.id, createdAt: new Date().toISOString(), source: 'input.wav',
         engine: manifest.engine, ...validateScore(timeline, events, duration)});

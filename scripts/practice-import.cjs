@@ -55,6 +55,13 @@ function explainFailure(error, phase) {
   return stage + '失败。请重新选择原文件重试。';
 }
 
+// Read every byte on each verification, but avoid a round trip per 64 KiB.
+async function audioDigest(file, signal) {
+  const hash = crypto.createHash('sha256');
+  for await (const bytes of fs.createReadStream(file, {signal, highWaterMark: MiB})) hash.update(bytes);
+  return hash.digest('hex');
+}
+
 async function durationOfWave(file) {
   if (!(await fsp.lstat(file)).isFile()) throw new Error('无效的音轨');
   const handle = await fsp.open(file);
@@ -295,9 +302,7 @@ function createImporter(root, sampleId, port, {diagnose = diagnostics.diagnose, 
         if (!stat.isFile() || (!hinted && stat.size !== size)) continue;
         const candidate = await lookup(entry.name);
         if (!candidate) continue;
-        const digest = crypto.createHash('sha256');
-        for await (const bytes of fs.createReadStream(file, {signal})) digest.update(bytes);
-        const actual = digest.digest('hex');
+        const actual = await audioDigest(file, signal);
         if (manifest.inputSha256 && actual !== manifest.inputSha256) continue;
         if (actual === hash || hinted) found.push({...candidate, exact: actual === hash});
       } catch {
@@ -462,7 +467,7 @@ function createImporter(root, sampleId, port, {diagnose = diagnostics.diagnose, 
   return {list, upload, status, cancel, reserveAnalysis};
 }
 
-module.exports = {createImporter, projectIdPattern, uuid, run, readJSON, checkSpace, durationOfWave, ImportError,
+module.exports = {createImporter, projectIdPattern, uuid, run, readJSON, checkSpace, durationOfWave, audioDigest, ImportError,
   inspectAnalysis, publishAnalysis, analysisArgs, failureCode, jobState};
 
 if (require.main === module) {
