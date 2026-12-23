@@ -31,7 +31,7 @@ Future<void> runPlaybackProbe(Room room) async {
     Object? writeFailure;
     while (true) {
       await Future<void>.delayed(const Duration(milliseconds: 40));
-      var t = room.position;
+      final t = room.position;
       if (timer.elapsedMilliseconds >= next ||
           t >= stop - .01 ||
           !room.playing) {
@@ -48,7 +48,7 @@ Future<void> runPlaybackProbe(Room room) async {
         }
         final rendered = timer.elapsedMilliseconds;
         final pos = room.position;
-        t = pos;
+        final terminal = pos >= stop - .01 || !room.playing;
         final state = <String, dynamic>{
           if (observed > stop) 'seekFromSeconds': observed,
           'waitMs': rendered - queued,
@@ -104,10 +104,15 @@ Future<void> runPlaybackProbe(Room room) async {
         pending = persist().catchError((Object error) {
           writeFailure = error;
         });
-      }
-      if (t >= stop - .01 || !room.playing) {
-        if (t < stop - .15) throw StateError('early stop');
-        break;
+        // Encoding may finish after the song. Check the captured frame's
+        // state, never a newer playing flag paired with an older position.
+        if (terminal) {
+          if (pos < stop - .15) {
+            await pending;
+            throw StateError('early stop');
+          }
+          break;
+        }
       }
     }
     await pending;
