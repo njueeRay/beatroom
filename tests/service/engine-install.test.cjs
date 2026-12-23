@@ -15,7 +15,8 @@ function spec(id) {
 }
 
 async function fixture(t) {
-  const base = await fs.mkdtemp(path.join(os.tmpdir(), 'br-engine-'));
+  // Windows runners may expose TEMP through a short name or junction.
+  const base = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'br-engine-')));
   t.after(() => fs.rm(base,{recursive:true,force:true,maxRetries:3}));
   const root = path.join(base, '练习 engine');
   const bin = path.join(base, '工具');
