@@ -11,7 +11,8 @@
   {
     "id": "example",
     "reference": {"kick": [0, 1], "snare": [0.5]},
-    "detected": {"kick": [0.01], "snare": [0.51]}
+    "detected": {"kick": [0.01], "snare": [0.51]},
+    "revised": {"kick": [0.01, 1.02], "snare": [0.51]}
   }
 ]
 ```
@@ -31,5 +32,13 @@ python tests/onset_metrics.py
 - clips 保留逐段明细。instruments 和 overall 先汇总计数，再算精确率、召回率和 F1。无法定义的值为 null。
 - medianAbsMs 和 p95AbsMs 仅包含命中的击打。中位数在偶数样本时取中间两项均值，P95 取排序后向上取整的第 95 百分位。漏击和误报另见 missed、extra。
 - 同曲导出再导入只能验证往返。比较模型时请冻结录音、标注、时间窗和鼓件映射，剔除重叠片段。同一首歌的多种输入应分开报告。
+
+## 改完后，原来打对的地方还在吗？
+
+把修改后的时刻放进每首录音的可选字段 `revised`，运行 `python scripts/onset-metrics.py example.json --compare`。上例补回了第二次底鼓，命中从 2 次增加到 3 次，原有命中没有丢失。
+
+先看 `changes` 里的 `gainedMatches` 和 `lostMatches`。即使总分不变，也可能修好一处又改坏一处。再分鼓件检查 `clips`。同一击在容差内移动会算作删、加各一次，但仍可命中同一个参考点。密集连击重新配对也会改变命中归属，需回听确认。
+
+参考若来自另一版编曲，数字只说明两份谱的差异。不能把参与了校订的 MIDI 再当作独立答案。
 
 更多评测边界见[基准说明](benchmark.md)。

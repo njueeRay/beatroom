@@ -63,10 +63,39 @@ def evaluate(clips, tolerance_ms=50):
                 clips=details)
 
 
+def compare_revisions(clips, tolerance_ms=50):
+    """Compare against unchanged references. Paired counts describe agreement only."""
+    before = evaluate(clips, tolerance_ms)
+    after = evaluate([dict(c, detected=c['revised']) for c in clips], tolerance_ms)
+    totals = Counter()
+    details = []
+    for clip in clips:
+        rows = {}
+        for drum, times in clip['reference'].items():
+            old, new = clip['detected'][drum], clip['revised'][drum]
+            a, b = [match(times, seq, tolerance_ms / 1000) for seq in (old, new)]
+            # Compare the same reference events, including simultaneous duplicates.
+            missed_a, missed_b = Counter(a['missed']), Counter(b['missed'])
+            extra_a, extra_b = Counter(a['extra']), Counter(b['extra'])
+            rows[drum] = dict(
+                gainedMatches=sum((missed_a - missed_b).values()),
+                lostMatches=sum((missed_b - missed_a).values()),
+                removedExtras=sum((extra_a - extra_b).values()),
+                newExtras=sum((extra_b - extra_a).values()),
+                removedEvents=sum((Counter(old) - Counter(new)).values()),
+                addedEvents=sum((Counter(new) - Counter(old)).values()))
+            totals.update(rows[drum])
+        details.append(dict(id=clip['id'], instruments=rows))
+    return dict(before=before, after=after, changes=dict(totals), clips=details)
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('manifest', type=Path)
     parser.add_argument('--tolerance-ms', type=int, default=50)
+    parser.add_argument('--compare', action='store_true',
+                        help='Compare detected and revised hits against the same reference.')
     args = parser.parse_args()
-    result = evaluate(json.loads(args.manifest.read_bytes()), args.tolerance_ms)
+    report = compare_revisions if args.compare else evaluate
+    result = report(json.loads(args.manifest.read_bytes()), args.tolerance_ms)
     print(json.dumps(result, allow_nan=False, indent=2))
