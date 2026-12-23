@@ -56,6 +56,8 @@ async function beatCheck(ctx) {
   const {startOf}=require('../core/score-time.js');
   const bars=(ctx.edits??ctx.timeline).bars;
   const local=bars.flatMap(b=>b.beats.map(startOf));
+  if (local.some((t,i)=>!Number.isFinite(t) || t<0 || (i && t<=local[i-1])))
+    throw Error('本地拍点必须是递增的有效秒数。');
   const matched=times.filter((t,i)=>Math.abs(t-local[i])<=.050001).length;
   const sameTimes=times.length===local.length && matched===times.length && matched>=8;
   const result={local:local.length,reference:times.length,matched,

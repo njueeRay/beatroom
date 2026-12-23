@@ -71,4 +71,6 @@ test('an extra bar line does not move the rest of the listening cues',async t=>{
   assert.equal(review.cues.length,6);
   assert.equal(review.unlisted,14);
   assert.equal(review.cues.at(-1).listenEnd,10);
+  bars[1].beats[0]=NaN;
+  await assert.rejects(beatCheck(ctx),/本地拍点/);
 });
