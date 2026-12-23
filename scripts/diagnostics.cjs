@@ -113,6 +113,12 @@ async function storage(root) {
 
 // A library browsing request must never import a model, download a weight, or
 // execute an analysis process. Python here checks the installed module specs.
+const modelSpecs = [
+    ['separator', 'Demucs 分轨模型', 84141911, 'hybiGpk5eMe6CG04cudgjX1b/KZGykrKRZ/9qET6qLQ='],
+    ['detector', 'ADTOF 鼓击模型', 3617805, 'G8mG5ZbsR7oLRJFvh81KOfCyvsI1lt8/tdDod0khcyA='],
+    ['checkpoint', 'Beat This 节拍模型', 8451101, 'YHS+LE1JDF9hAfzDdKHscq6TRW4ju2AZeDuEn13H1Hs='],
+  ];
+
 async function diagnose(root, {env = process.env, readOnly = false, probe = available} = {}) {
   const p = paths(root, env);
   const deps = ['torch', 'torchaudio', 'demucs', 'beat_this', 'adtof_pytorch', 'fastapi', 'multipart',
@@ -142,11 +148,7 @@ async function diagnose(root, {env = process.env, readOnly = false, probe = avai
     add(id, id === 'ffprobe' ? 'FFprobe' : 'FFmpeg', value.startsWith(id + ' version '),
       value.split(' ').slice(0, 3).join(' ') || '请安装 FFmpeg 完整版并加入 PATH。');
   }
-  for (const [id, label, bytes, digest] of [
-    ['separator', 'Demucs 分轨模型', 84141911, 'hybiGpk5eMe6CG04cudgjX1b/KZGykrKRZ/9qET6qLQ='],
-    ['detector', 'ADTOF 鼓击模型', 3617805, 'G8mG5ZbsR7oLRJFvh81KOfCyvsI1lt8/tdDod0khcyA='],
-    ['checkpoint', 'Beat This 节拍模型', 8451101, 'YHS+LE1JDF9hAfzDdKHscq6TRW4ju2AZeDuEn13H1Hs='],
-  ]) {
+  for (const [id, label, bytes, digest] of modelSpecs) {
     const info = await fs.stat(p[id]).catch(() => null);
     const ok = info?.isFile() && info.size === bytes && await verified(p[id], info, digest);
     const size = (bytes / MiB).toFixed(1) + ' MiB';
@@ -159,7 +161,7 @@ async function diagnose(root, {env = process.env, readOnly = false, probe = avai
   return {ready: checks.every(c => c.ok || !c.required), checks, freeBytes: free};
 }
 
-module.exports = {diagnose, paths, storage, desktopHome, cliEnvironment};
+module.exports = {modelSpecs, diagnose, paths, storage, desktopHome, cliEnvironment};
 if (require.main === module) {
   const home = process.argv[2] === '--home' ? process.argv[3] : path.resolve(__dirname, '..');
   if (!home || !path.isAbsolute(home)) throw new Error('请提供曲库根目录的绝对路径。');

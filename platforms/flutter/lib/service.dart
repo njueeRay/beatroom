@@ -106,6 +106,8 @@ Future<Data?> readEngineConfig(File file) async {
   }
 }
 
+enum EngineAction { plan, install, check }
+
 class LocalService {
   static const _configError =
       '无法读取 engine.json。请检查 JSON 格式和绝对路径，修复后重启。曲库和跟练仍可使用。';
@@ -125,6 +127,57 @@ class LocalService {
     );
   }
   final Directory home, program;
+  bool _settingUp = false;
+
+  Future<Data> engineSetup(
+    EngineAction action,
+    void Function(String) progress,
+  ) async {
+    if (_settingUp) throw const RoomError('正在设置分析引擎，请稍候。');
+    _settingUp = true;
+    try {
+      final app = program.absolute.path;
+      final child = await Process.start('$app/runtime/node.exe', [
+        '$app/scripts/engine-setup.cjs',
+        action.name,
+        '--home',
+        home.absolute.path,
+        if (action == EngineAction.install) '--accept',
+      ], workingDirectory: app);
+      final errors = child.stderr.drain<void>();
+      Data? result;
+      await for (final line
+          in child.stdout
+              .transform(const Utf8Decoder(allowMalformed: true))
+              .transform(const LineSplitter())) {
+        // Drain unexpected lines too. Do not expose package-manager logs.
+        if (line.trim().isEmpty) continue;
+        result = null;
+        try {
+          final row = jsonDecode(line);
+          if (row is! Data || row['message'] is! String) continue;
+          if (row['ok'] is bool) {
+            result = row;
+          } else if (row['stage'] is String) {
+            progress(row['message']);
+          }
+        } on FormatException {
+          continue;
+        }
+      }
+      final code = await child.exitCode;
+      await errors;
+      if (result == null || (code != 0 && result['ok'] == true)) {
+        throw const RoomError('设置工具意外结束。请重新检查环境，确认剩余空间后重试。');
+      }
+      return result;
+    } on ProcessException {
+      throw const RoomError('无法启动设置工具，请检查桌面版是否已完整解压。');
+    } finally {
+      _settingUp = false;
+    }
+  }
+
   final HttpClient _http = HttpClient()
     ..connectionTimeout = const Duration(seconds: 5)
     ..findProxy = (_) => 'DIRECT';

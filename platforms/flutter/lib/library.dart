@@ -1050,3 +1050,150 @@ class _Cover extends CustomPainter {
   @override
   bool shouldRepaint(_Cover oldDelegate) => tone != oldDelegate.tone;
 }
+
+class EngineSetupDialog extends StatefulWidget {
+  const EngineSetupDialog({super.key, required this.run});
+
+  final Future<Data> Function(EngineAction, ValueChanged<String>) run;
+
+  @override
+  State<EngineSetupDialog> createState() => _EngineSetupDialogState();
+}
+
+class _EngineSetupDialogState extends State<EngineSetupDialog> {
+  EngineAction? pending;
+  Data? plan;
+  String message = '';
+  bool ready = false;
+  bool installed = false;
+  bool checked = false;
+  bool failed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    execute(EngineAction.plan);
+  }
+
+  Future<void> execute(EngineAction action) async {
+    if (pending != null) return;
+    if (action == EngineAction.install && plan?['canInstall'] != true) return;
+    setState(() {
+      pending = action;
+      failed = false;
+      message = switch (action) {
+        EngineAction.plan => '正在检查本机环境…',
+        EngineAction.install => '正在准备下载…',
+        EngineAction.check => '正在用短音频验证分析流程，可能需要几分钟…',
+      };
+    });
+    try {
+      final result = await widget.run(action, (value) {
+        if (mounted) setState(() => message = value);
+      });
+      if (!mounted) return;
+      setState(() {
+        message = result['message'];
+        failed = result['ok'] != true;
+        if (action == EngineAction.plan) plan = result;
+        if (action != EngineAction.check) ready = result['ready'] == true;
+        if (action == EngineAction.install && !failed) installed = true;
+        if (action == EngineAction.check && !failed) checked = true;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        message = error is RoomError ? error.message : '无法完成检查，请稍后重试。';
+        failed = true;
+      });
+    } finally {
+      if (mounted) setState(() => pending = null);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final busy = pending != null;
+    final canInstall = plan?['canInstall'] == true && !failed && !ready;
+    final sources = (plan?['sources'] as List?)?.join('、') ?? '';
+    return PopScope(
+      canPop: !busy,
+      child: AlertDialog(
+        title: Text(
+          checked
+              ? '短音频验证通过'
+              : ready
+              ? '验证分析引擎'
+              : '设置分析引擎',
+        ),
+        content: SizedBox(
+          width: 480,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (busy) ...[
+                  const LinearProgressIndicator(),
+                  const SizedBox(height: 16),
+                ],
+                SelectableText(
+                  message,
+                  style: TextStyle(color: failed ? rust : ink),
+                ),
+                if (installed) const Text('重启 Beatroom 后，新设置才会用于曲库导入。'),
+                if (!busy && ready && !checked) ...[
+                  const SizedBox(height: 12),
+                  const Text('用临时曲库分析短音频，验证分轨和识别。不会修改你的歌曲。'),
+                ],
+                if (!busy && !ready) ...[
+                  const SizedBox(height: 12),
+                  if (canInstall) ...[
+                    Text(
+                      '需要 ${plan?['requiredGiB']} GiB 空间。'
+                      '${plan?['freeGiB'] == null ? '' : '可用 ${plan?['freeGiB']} GiB。'}',
+                    ),
+                    SelectableText('安装位置  ${plan?['root']}'),
+                    const SizedBox(height: 12),
+                    Text('将联网下载第三方工具和模型。来源包括 $sources。'),
+                    const Text('请先核对组件的使用许可。歌曲留在本机。中断后可重新进入这里继续。'),
+                  ] else if (!failed)
+                    const Text(
+                      '请检查 64 位 Python 3.10–3.12、Git、PowerShell 7 和 FFmpeg（含 FFprobe）。安装后重启应用再试。',
+                    ),
+                  const SizedBox(height: 12),
+                  const Text(
+                    '随时可以离线练习《夜航》和基本功。',
+                    style: TextStyle(color: muted),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: busy ? null : () => Navigator.pop(context, installed),
+            child: Text(ready ? '关闭' : '暂不设置'),
+          ),
+          if (!busy && !checked)
+            if (failed || (!ready && !canInstall))
+              FilledButton(
+                onPressed: () => execute(EngineAction.plan),
+                child: const Text('重新检查'),
+              )
+            else if (ready)
+              FilledButton(
+                onPressed: () => execute(EngineAction.check),
+                child: const Text('验证短音频'),
+              )
+            else
+              FilledButton(
+                onPressed: () => execute(EngineAction.install),
+                child: Text(plan?['managed'] == true ? '同意联网并继续安装' : '同意联网并安装'),
+              ),
+        ],
+      ),
+    );
+  }
+}
