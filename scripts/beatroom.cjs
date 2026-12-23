@@ -6,7 +6,7 @@ const path = require('node:path');
 const {spawn} = require('node:child_process');
 const {createCatalog} = require('./catalog.cjs');
 const {desktopHost} = require('./desktop-host.cjs');
-const {createImporter, projectIdPattern, readJSON} = require('./practice-import.cjs');
+const {createImporter, projectIdPattern, readJSON, audioDigest} = require('./practice-import.cjs');
 const {loadEdits, validateAnalysis} = require('./practice-edits.cjs');
 const {readScore} = require('./score-reader.cjs');
 const {alignScore} = require('./score-align.cjs');
@@ -41,7 +41,7 @@ async function launch() {
   });
 }
 
-const {randomUUID, createHash} = require('node:crypto');
+const {randomUUID} = require('node:crypto');
 const {setTimeout: wait} = require('node:timers/promises');
 const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
 const mailbox = home => path.join(home,'.local','handoff');
@@ -115,9 +115,7 @@ async function task(command,opt,home,dispatch) {
   check(['failed','cancelled'].includes(job.phase),'只能重试已失败或取消的任务。');
   await input(opt.audio,/\.(mp3|wav)$/i,300*MiB);
   if (job.projectId) {
-    const hash = createHash('sha256');
-    for await (const chunk of require('node:fs').createReadStream(opt.audio)) hash.update(chunk);
-    check(hash.digest('hex') === job.projectId,'音频与原任务不同，请核对原文件。');
+    check(await audioDigest(opt.audio) === job.projectId,'音频与原任务不同，请核对原文件。');
   }
   return dispatch(['--retry',job.id,path.resolve(opt.audio)],home);
 }
