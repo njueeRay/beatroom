@@ -75,3 +75,4 @@ progress-*.json
 .DS_Store
 Thumbs.db
 !docs/media/night-ride.mp4
+!docs/media/night-ride-lesson.mp4

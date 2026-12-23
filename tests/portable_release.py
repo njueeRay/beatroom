@@ -40,6 +40,23 @@ def verify(folder, work):
     app = work / desktop.stem / 'App'
     if (app / 'portable').read_bytes():
         raise ValueError('Unexpected portable marker')
+    library = app.parent / 'Library'
+    library.mkdir()
+    engine = app.parent / 'BeatroomEngine'
+    for action, code in [('plan', 0), ('install', 1)]:
+        check = subprocess.run([app / 'runtime/node.exe', 'scripts/engine-setup.cjs',
+                                action, '--home', library], cwd=app, timeout=60,
+                               capture_output=True)
+        info = json.loads(check.stdout)
+        if check.returncode != code or engine.exists() or any(library.iterdir()):
+            raise ValueError('Setup must not write before consent')
+        if action == 'plan':
+            if not info['ok'] or info['ready'] or Path(info['root']) != engine:
+                raise ValueError('Expected a clean portable setup')
+        elif info['ok'] or '--accept' not in info['message']:
+            raise ValueError('Missing explicit install consent')
+    print('Portable setup preview and consent checks OK')
+
     def run(*args):
         return json.loads(subprocess.check_output(
             [app / 'runtime/node.exe', 'scripts/beatroom.cjs', *args], cwd=app, timeout=60))

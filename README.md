@@ -4,17 +4,17 @@
 
 **用你喜欢的歌，学会打鼓。** Beatroom 是一款在本机运行的架子鼓练习软件。跟着动态鼓谱听清鼓点，放慢难接的两拍，再关掉原鼓，自己跟着伴奏打。
 
-[**下载 Windows 稳定版 0.13.0**](https://github.com/njueeRay/beatroom/releases/tag/v0.13.0) · [试用 0.98.0 Alpha](https://github.com/njueeRay/beatroom/releases/tag/v0.98.0) · [安装与升级](docs/download.md) · [指南](docs/index.md)
+[**下载 Windows 稳定版 0.13.0**](https://github.com/njueeRay/beatroom/releases/tag/v0.13.0) · [试用 0.99.0 Beta](https://github.com/njueeRay/beatroom/releases) · [安装与升级](docs/download.md) · [指南](docs/index.md)
 
-日常练鼓选稳定版。想让外部助手帮你挑出值得复听的鼓点，选 Alpha。两个版本都能离线练示范曲。要从自己的录音生成鼓谱，请先[配置分析引擎](docs/analysis.md)。
+日常练鼓选稳定版。想在曲库里设置分析引擎，或让外部助手准备练习，选 Beta。两个版本都能离线练示范曲。要从自己的录音生成鼓谱，请先[配置分析引擎](docs/analysis.md)。
 
 [![《夜航》动态谱从原曲切到只听鼓，再切到去鼓伴奏。点开观看有声版。](docs/media/night-ride.webp)](docs/media/night-ride.mp4)
 
-[**看有声演示 · 23 秒**](docs/media/night-ride.mp4) · [分段解说](docs/demo.md) · [试听《夜航》](docs/media/night-ride.mp3)
+[**跟我练两拍 · 69 秒**](docs/media/night-ride-lesson.mp4) · [**看有声演示 · 23 秒**](docs/media/night-ride.mp4) · [分段解说](docs/demo.md) · [试听《夜航》](docs/media/night-ride.mp3)
 
 **从便携版升级？** 保存并退出旧版。首次启动前，把整份 `Library` 复制到新版 `App` 旁边，保留旧目录。[便携版迁移](docs/download.md) · [旧网页版迁移](docs/transfer.md)
 
-**第一次用助手练歌？** Alpha 支持[从空曲库到第一份可打印的谱](skills/beatroom-practice/references/first.md)。使用 0.13.0 时，请直接在桌面打开示范曲，跟着下文练两拍。
+**第一次用助手练歌？** Beta 支持[从空曲库到第一份可打印的谱](skills/beatroom-practice/references/first.md)。使用 0.13.0 时，请直接在桌面打开示范曲，跟着下文练两拍。
 
 ## 先练《夜航》里的一次换段
 
@@ -60,7 +60,7 @@ flowchart TD
 
 **用 MuseScore Studio 编辑和打印。** 在「校谱 → 导出与备份」导出 MusicXML，排版后保留 MSCZ 工程。改好的鼓谱另存为 MusicXML 或 MXL，拿回 Beatroom 与录音对听。支持通道 10 的 MIDI 鼓轨和部分 Guitar Pro 7/8 的 `.gp` 文件。复杂反复建议先在制谱软件里展开。交换时优先保留鼓点和拍位，分页可能改变。
 
-**让外部助手准备练习。** 例如「帮我找到副歌前两小节，先听鼓，再跟伴奏练」。将与桌面程序同一版本的 `beatroom-practice.zip` 解压到助手的技能目录。[练歌技能](skills/beatroom-practice/SKILL.md)会指导助手核对乐谱、展示改动。Alpha 的[本机命令行](docs/cli.md)能直接保存鼓点和歌词修改，助手必须先给你看差异，征得同意再写入。
+**让外部助手准备练习。** 例如「帮我找到副歌前两小节，先听鼓，再跟伴奏练」。将与桌面程序同一版本的 `beatroom-practice.zip` 解压到助手的技能目录。[练歌技能](skills/beatroom-practice/SKILL.md)会指导助手核对乐谱、展示改动。Beta 的[本机命令行](docs/cli.md)能直接保存鼓点和歌词修改，助手必须先给你看差异，征得同意再写入。
 
 **需要单独练几小节？**　从 v0.13.0 起，桌面包附带[慢练谱命令](docs/cli.md)，可按指定速度另存 MusicXML。[逐击复听](skills/beatroom-practice/references/review.md)用于比较同一录音的两份数据，需另用源码工具。
 
