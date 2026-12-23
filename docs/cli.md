@@ -39,6 +39,18 @@ $library = (Resolve-Path '..\Library').Path
 - `list` 返回通过分析和音轨完整性检查的可用曲目，排除回收区。核对曲名、时长和版本后，选取完整的 `projectId`。同名时不要自动取第一条。
 - `inspect` 返回小节数、修订号、曲库标识和谱面摘要。先保存桌面未提交的改动，再生成审阅包。
 
+### 怎样保留中文歌名？
+
+先解析 JSON，再取歌名。管道里的 `\u591c` 代表「夜」，标准 JSON 解析器会自动还原。请勿二次解码。桌面曲库和导出的报告仍使用 UTF-8。
+
+```powershell
+$catalog = & $runtime $cli list --home $library | ConvertFrom-Json
+if ($LASTEXITCODE -ne 0) { throw '请检查曲库路径' }
+$catalog.items | Select-Object title, projectId
+```
+
+0.98.0 Alpha 及更早的包直接输出 UTF-8。如果中文乱码，在当前 PowerShell 窗口先运行 `[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)`，再重新读取。直接调用进程时请分开读取标准输出和标准错误，用 UTF-8 解析对应的 JSON。
+
 ## 对照参考谱
 
 将示例中的曲目编号、乐谱和输出路径替换为本次任务的实际值。输出目录需已存在。

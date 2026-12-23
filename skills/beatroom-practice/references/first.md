@@ -3,12 +3,13 @@
 在 Windows PowerShell 中进入解压后的 App 目录。先用内置《夜航》验证流程，曲谱和伴奏来自同一份编配。练自己的歌另见[真实音频导入](import.md)。
 
 ```powershell
+[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 $runtime = (Resolve-Path ./runtime/node.exe).Path
 $cli = (Resolve-Path ./scripts/beatroom.cjs).Path
 & $runtime $cli --help
 ```
 
-旧版没有 learn-demo 时，双击 Beatroom.exe，进入曲库点「试练示范曲」，按 README 选第 4 小节至第 5 小节练习。不要把新版脚本塞进旧版目录。下文要求支持 learn-demo 的版本。
+旧版没有 learn-demo 时，双击 Beatroom.exe，进入曲库点「试练示范曲」，在「练习 → 选段循环」选第 4 小节第 4 拍至第 5 小节第 1 拍，设为循环。调到 75%，切到「只听鼓」，按空格听两下军鼓后底鼓与吊镲一起落下。需要打印时从「校谱 → 导出与备份」导出 MusicXML，跳到下方的 Studio 打印步骤。不要把新版脚本塞进旧版目录。下文要求支持 learn-demo 的版本。
 
 ## 创建练习
 
@@ -29,7 +30,7 @@ $score = Join-Path $out score/exercise.musicxml
 
 ## 确认手序后再保存
 
-仅当用户确认时或在本次全新示范库做验收时执行。改动仅限示范曲。不要对个人曲库套用。
+用户已明确授权在独立示范库保存这两处手序时才执行。改动仅限示范曲。不要对个人曲库套用。
 
 ```powershell
 $file = Join-Path $out suggested.brhits

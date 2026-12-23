@@ -71,3 +71,10 @@ jobs:
           $env:PATH = $originalPath
           dart platforms/flutter/test/service_smoke.dart output/preview/App output/check-library
           python platforms/flutter/test/cold_start.py output/preview/App output/check-library
+      - name: Verify standalone downloads and Chinese command output
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          python scripts/package.py output/preview/App output/packages
+          python tests/portable_release.py output/packages output/unpacked
+          python tests/cli_encoding.py output/preview/App

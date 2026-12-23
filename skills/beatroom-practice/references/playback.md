@@ -2,10 +2,10 @@
 
 先按[连接桌面版](connect.md)确认版本和歌曲。用随包 CLI 的 `--help` 核实有 playback，旧包不支持时告知用户，不自动接管桌面。
 
-在用户指定的本机私有工作目录下选择一个不存在的输出子目录。用 list 得到目标歌曲编号。先检查一段，再按用户要求回放全曲。
+在用户指定的本机私有工作目录下选择一个不存在的输出子目录。沿用连接指南里的曲目编号 `$id`，将新目录路径赋给 `$out`。示例检查《夜航》的换段，其他曲目请按实际时长选择范围。先检查一段，再按用户要求回放全曲。
 
 ```powershell
-& $runtime $cli playback --home $library --song $song --from 0 --until 30 --interval 1000 --out $out
+& $runtime $cli playback --home $library --song $id --from 9 --until 15 --interval 600 --out $out
 ```
 
 起止用秒，截图间隔用毫秒。按时长估算最多 600 个采样周期。等待时可用另一条命令只读 frames.jsonl 尾行及对应 PNG。无须操作前台。后台复制歌曲，在独立窗口以原速静音播放，使用默认显示设置，不能据此描述用户前台的当前状态。

@@ -323,15 +323,23 @@ async function run([command,...args], dispatch = send, evaluationOnly = false) {
   return report;
 }
 
+// A PowerShell pipe may decode native output using a legacy code page.
+// Escape each UTF-16 code unit so JSON parsers recover surrogate pairs too.
+function response(value, stream) {
+  const line = JSON.stringify(value);
+  if (stream.isTTY) return line;
+  return line.replace(/[^\x00-\x7f]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4,'0'));
+}
+
 module.exports = {run};
 if (require.main === module) run(process.argv.slice(2)).then(
   result => {
-    console.log(JSON.stringify(result));
+    console.log(response(result, process.stdout));
     if (result.summary?.failed > 0) process.exitCode = 2;
     if (result.request && ['busy','expired','failed','conflict','invalid','unknown'].includes(result.state))
       process.exitCode = 2;
   },
   error => {
-    console.error(JSON.stringify(errorPayload(error)));
+    console.error(response(errorPayload(error), process.stderr));
     process.exitCode=1;
   });

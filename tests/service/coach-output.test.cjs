@@ -64,3 +64,17 @@ test('revision conflict leaves no output and retry counts only successful export
   await assert.rejects(coach(ctx),{code:'EEXIST'});
   assert.deepEqual(await fs.readdir(ctx.opt.out),entries);
 });
+
+test('brief directory lock retries only publication and preserves conflicting output',async t=>{
+  const ctx=await fixture(t);
+  const rename=fs.rename;
+  let attempts=0;
+  t.mock.method(fs,'rename',async (from,to)=>{
+    if(to===ctx.opt.out && ++attempts===1) throw Object.assign(Error('busy'),{code:'EPERM'});
+    return rename(from,to);
+  });
+  await coach(ctx);
+  assert.equal(attempts,2);
+  await assert.rejects(coach(ctx),{code:'EEXIST'});
+  assert.equal(attempts,2);
+});
