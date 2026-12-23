@@ -65,3 +65,12 @@ capabilities 返回命令名、可接受参数、直接写谱和确认标记。�
 - `retain` 标记需保留的其他同拍鼓件。`snare-bleed-risk` 表示高频可能来自军鼓。`overlapChecks` 单列最多 64 处已有叠奏供复听，不能直接据此删除。尤其检查开镲和强音镲是否同时响。
 
 确认后使用[变更包](hits.md)逐批预览。对比同一段的前后版本，保留未决位置与理由。混音报告含本机曲名和演奏细节，留在私有目录。
+
+## 从哪里开始听
+
+开发版的 `evidence` 和 `coach` 报告可能包含 `downbeats.suggestions`。旧版本没有这个字段时，按原来的小节和拍表核对。
+
+1. 先循环听 `listenStart` 到 `listenEnd`，单位为秒。按原谱数一遍，再按 `proposedStarts` 数一遍。若乐句和重音都接得上，再考虑调整。遇到真实变拍、弱起或录音截断，先保留原来的划分。`removedStarts` 只表示另一种数法会省去哪几条小节线。
+2. 打开 `coach` 的 `review.json`。若 `blocked` 或 `queue.blocked` 为真，先核对录音版本、拍号、首拍与鼓轨。此时练习片段仍可用，不能据此采用外谱改动。
+3. 查看 `queue.items` 前三项的时间和鼓件。先听 `listen-first`，对照 `peers` 中的相似小节，再听原曲和分离鼓轨。检查 `reasons` 和 `retain`，尤其留意同拍叠奏。把 `check-variation` 当作可能的加花，保留原击。`truncated` 表示未展示的条数。
+4. 向练习者报告具体时间、听到的差异和还不能确定的地方。相同起音可能来自其他鼓件。队列不写谱，也不等于修改授权。

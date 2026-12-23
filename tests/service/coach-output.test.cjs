@@ -40,6 +40,10 @@ test('beat conflict overrides stable anchors and preserves only local lessons',a
   const report=JSON.parse(await fs.readFile(path.join(ctx.opt.out,'review.json')));
   assert.equal(report.blocked,true);
   assert.equal(report.context.blocked,true);
+  assert.equal(report.queue.blocked,true);
+  assert.deepEqual(report.queue.targets,[]);
+  assert.deepEqual(result.queueTotals,report.queue.totals);
+  assert.equal(result.downbeatChecks,report.downbeats.suggestions.length);
   assert.deepEqual(report.context.items,[]);
   assert.deepEqual(report.cross.items,[]);
   const {lessons}=await require('../../scripts/diagnose.cjs')({...ctx,command:'practice-plan'});
@@ -77,4 +81,16 @@ test('brief directory lock retries only publication and preserves conflicting ou
   assert.equal(attempts,2);
   await assert.rejects(coach(ctx),{code:'EEXIST'});
   assert.equal(attempts,2);
+});
+
+test('saving edits keeps manual beat annotation protection',async t=>{
+  const ctx=await fixture(t);
+  const bars=ctx.timeline.bars.slice(0,4);
+  bars[2]={...bars[2],timeSignature:'3/4',beats:[6,6.75,7.5],end:8.25};
+  bars[3]={...bars[3],beats:[8.25],start:8.25,end:9};
+  ctx.edits={bars,events:{kick:[],snare:[],hihat:[]},revision:1};
+  const evidence=require('../../scripts/evidence.cjs');
+  assert.equal((await evidence(ctx)).downbeats.suggestions.length,1);
+  ctx.timeline.source='manual-beat-annotations';
+  assert.deepEqual((await evidence(ctx)).downbeats.suggestions,[]);
 });
