@@ -330,6 +330,7 @@ function midi(data) {
   const tracks = data.readUInt16BE(10), ppq = data.readUInt16BE(12);
   check(tracks && tracks <= 256 && ppq && ppq < 32768, '仅支持 PPQ 时基的标准 MIDI 0/1。');
   let pos = 14, end = 0, total = 0;
+  const otherChannels = new Set();
   const meters = new Map([[0,signature(4,4)]]), markers = new Map(), parts = [];
   for (let t = 1; t <= tracks; t++) {
     check(data.toString('ascii',pos,pos+4) === 'MTrk');
@@ -337,6 +338,7 @@ function midi(data) {
     check(stop <= data.length);
     pos += 8;
     let tick = 0, running, name, missed = 0;
+    const candidates = new Set();
     const hits = [];
     function byte() { check(pos < stop); return data[pos++]; }
     function variable() {
@@ -374,11 +376,16 @@ function midi(data) {
       const kind = running >> 4;
       const key = byte(), velocity = [12,13].includes(kind) ? 0 : byte();
       check(key < 128 && velocity < 128);
+      if (kind === 9 && running !== 0x99 && velocity && drums.has(key))
+        candidates.add((running & 15) + 1);
       if (running === 0x99 && velocity) {
         if (drums.has(key)) hits.push({tick, ...drums.get(key), velocity});
         else missed++;
       }
     }
+    // Track names are hints only. Melodic pitches overlap the GM kit.
+    if (/(?:^|[^a-z])drums?(?:[^a-z]|$)|鼓组/i.test(name || ''))
+      for (const channel of candidates) otherChannels.add(channel);
     end = Math.max(end, tick);
     if (hits.length) parts.push({id:'T'+t, name:name || 'GM Drums '+t, hits,
       warnings:missed ? ['有 ' + missed + ' 个通道 10 音符不在鼓组映射内。'] : []});
@@ -404,6 +411,12 @@ function midi(data) {
     warnings.unshift(overlap ? '不同轨的同刻同音只取第一轨，请确认各轨属于同一套鼓。'
       : '已合并通道 10 的鼓轨，请确认各轨属于同一套鼓。');
     parts.unshift({id:'kit', name:'合并全部鼓轨（' + parts.length + ' 轨）', hits:combined, warnings});
+  }
+  if (otherChannels.size) {
+    const ids = [...otherChannels].sort((a,b) => a-b).join('、');
+    const warning = '疑似鼓轨还使用了通道 ' + ids + '。当前仅读取通道 10，请先在制谱软件中核对鼓件映射。';
+    if (!parts.length) throw new Error('未找到标准鼓轨。' + warning);
+    for (const part of parts) part.warnings.push(warning);
   }
   const boundaries = [...new Set([...meters.keys(), ...markers.keys()])].sort((a,b) => a-b);
   check(boundaries.length <= maxBars);

@@ -258,3 +258,21 @@ test('MusicXML keeps per-hit expression and MIDI keeps velocity without changing
     assert.throws(()=>buildMidi({...source,drumDetails:[{...drumDetails[0],velocity}]}),/力度/);
   }
 });
+
+test('named secondary kits warn without silently importing melodic notes', () => {
+  function track(name, channel, velocity = 90) {
+    const b = Buffer.from([0,255,3,name.length,...Buffer.from(name),
+      0,0x90 + channel - 1,42,velocity,96,255,47,0]);
+    return Buffer.concat([Buffer.from('MTrk'), Buffer.from([0,0,0,b.length]), b]);
+  }
+  const file = (...tracks) => Buffer.concat([
+    Buffer.from([77,84,104,100,0,0,0,6,0,1,0,tracks.length,0,96]), ...tracks]);
+  const kit = track('Kit',10), loop = track('Drum Loop',11);
+  const {parts} = readScore(file(kit,loop,track('DRUMS 2',12)), 'mid');
+  assert.equal(parts.length,1);
+  assert.equal(parts[0].bars[0].hits.length,1);
+  assert.match(parts[0].warnings[0], /11、12/);
+  assert.throws(() => readScore(file(loop),'mid'), /通道 11/);
+  assert.deepEqual(readScore(file(kit,track('Piano',2),track('Drums',3,0)), 'mid')
+    .parts[0].warnings, []);
+});
