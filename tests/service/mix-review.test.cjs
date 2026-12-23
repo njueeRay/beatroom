@@ -34,6 +34,16 @@ test('beat sheet must match every local beat, not just the first phrase',async t
   const ctx={opt:{beats:file},input:async()=>{},timeline:{bars:[{beats:[0,1,2,3,4,5,6,7]}]}};
   await fs.writeFile(file,'0 1\n1 2\n2\n3\n4\n5\n6\n7.03');
   assert.equal((await beatCheck(ctx)).status,'same-grid');
+  ctx.timeline.bars=[{number:1,beats:[0,1,2,3]},{number:2,beats:[4,5,6,7]}];
+  await fs.writeFile(file,'0 1\n1 2\n2 3\n3 4\n4 1\n5 2\n6 3\n7 4');
+  assert.equal((await beatCheck(ctx)).status,'same-grid');
+  await fs.writeFile(file,'0 4\n1 1\n2 2\n3 3\n4 4\n5 1\n6 2\n7 3');
+  const shifted=await beatCheck(ctx);
+  assert.equal(shifted.status,'verify');
+  assert.equal(shifted.matched,8);
+  assert.deepEqual(shifted.downbeats,{local:2,reference:2,matched:0});
+  ctx.edits={bars:[{number:0,beats:[0]},{number:1,beats:[1,2,3,4]},{number:2,beats:[5,6,7]}]};
+  assert.equal((await beatCheck(ctx)).status,'same-grid');
   ctx.edits={bars:[{beats:[0,1,2,3,4,5,6,7.2]}]};
   assert.equal((await beatCheck(ctx)).status,'verify');
   await fs.writeFile(file,'0\n2\n1');
