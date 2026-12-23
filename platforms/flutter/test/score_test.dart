@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:ui' as ui;
 
 import 'package:beatroom/score.dart';
+import 'package:beatroom/style.dart' show ScoreViewLabel;
 import 'package:beatroom/score_model.dart';
 import 'package:beatroom/score_editor.dart';
 import 'package:beatroom/score_painter.dart';
@@ -60,6 +61,13 @@ class _BarInk extends StaffInk {
 }
 
 void main() {
+  test('score terms default to Chinese and share the English catalog', () {
+    for (final term in ScoreViewLabel.values) {
+      expect(term.forLanguage('unknown'), term.zh);
+      expect(term.forLanguage('en'), term.en);
+      expect(term.en, isNot(term.zh));
+    }
+  });
   testWidgets('six markings paint without moving the musical beat', (
     tester,
   ) async {

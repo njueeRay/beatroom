@@ -4,6 +4,12 @@
 
 Beatroom 的练习界面由 Flutter 绘制。Windows 用户可以直接播放已有曲目和基本功。导入自己的录音才需要配置[本机分析引擎](analysis.md)。外部助手和制谱软件都是可选工具。
 
+## 修改一个功能，从哪里开始？
+
+- 调整谱面切换时，同时检查[基本功工作区](../platforms/flutter/lib/drill_workspace.dart)和[跟练视图](../platforms/flutter/lib/practice_view.dart)。两处共享[谱面术语](../platforms/flutter/lib/style.dart)。构建时可传 `--dart-define=BEATROOM_SCORE_LANGUAGE=en` 预览这三个英文标签，其余界面仍为中文。
+- 处理导入失败时，先区分[歌曲分析](../platforms/flutter/lib/song_import.dart)、[乐谱交换](../platforms/flutter/lib/score_exchange.dart)和[整曲恢复](../platforms/flutter/lib/song_archive.dart)。各文件共享窗口状态，生命周期仍由主窗口管理。歌词时间解析可单独测试，见[歌词解析](../platforms/flutter/lib/lyrics.dart)。
+- 添加命令时，在[命令契约](../scripts/cli-contract.cjs)定义参数组合与副作用，再接入调度。帮助与参数校验读取同一份定义。
+
 ## 从任务找到源码和测试
 
 先区分两个容易混淆的时间问题。谱面位置正确、变速后光标才漂移时，查播放器返回的原曲时间。外谱导入后鼓点就落在错误的小节时，先查反复展开顺序，再查拍位到秒数的映射。

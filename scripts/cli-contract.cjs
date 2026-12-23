@@ -1,37 +1,91 @@
 'use strict';
 
-// open supports two mutually exclusive argument shapes. These forms also
-// drive validation so clients can use the same contract as the parser.
-function formsFor(name,flags) {
-  if(name==='open') return [
-    {required:['review'],optional:['home']},
-    {required:['home','song','bar'],optional:[]},
-  ];
-  const optional=flags.filter(key=>['part','start','request'].includes(key) ||
-    name==='import' && key==='home' ||
-    name==='history' && key==='version' ||
-    name==='mix-review' && ['reference','beats'].includes(key) ||
-    name==='coach' && ['speed','focus','mix','reference','beats'].includes(key));
-  return [{required:flags.filter(key=>!optional.includes(key)),optional}];
+// Preserve schema 1 ordering. flags describes only the default form.
+function command(name, flags, optional = [], effects = [], alternative) {
+  const forms = [{required:flags.filter(key => !optional.includes(key)), optional}];
+  if (alternative) forms.push({required:alternative, optional:[]});
+  const writesScore = effects.includes('revise-score');
+  return {name, flags, forms, effects, writesScore, requiresConfirmation:writesScore,
+    desktopRequest:effects.includes('desktop-request')};
 }
 
-function capabilities(commands) {
-  return {schema:1,commands:[...commands].map(([name,flags])=>{
-    const forms=formsFor(name,flags);
-    const effects=[];
-    const writesScore=['restore-edits','hits-apply','lyrics-apply'].includes(name);
-    const desktopRequest=['open','import','retry','cancel'].includes(name);
-    if(writesScore) effects.push('revise-score');
-    if(desktopRequest) effects.push('desktop-request');
-    if(name==='learn-demo') effects.push('create-library');
-    if(flags.includes('out') && !['job-status','job-resume','job-cancel'].includes(name))
-      effects.push('create-output');
-    if(['job-cancel','job-resume'].includes(name)) effects.push('update-job');
-    if(['job-start','job-resume','mix-review'].includes(name)) effects.push('launch-worker');
-    if(name==='coach') effects.push('may-launch-worker');
-    if(['playback','batch-audit','job-start','job-resume'].includes(name)) effects.push('may-play-back');
-    return {name,flags,forms,effects,writesScore,requiresConfirmation:writesScore,desktopRequest};
-  })};
+const commands = [
+  command('learn-demo', ['home','out'], [], ['create-library', 'create-output']),
+  command('hits-pack', ['home','song','bar','count','out'], [], ['create-output']),
+  command('hits-check', ['home','song','file','out'], [], ['create-output']),
+  command('hits-apply', ['home','song','file','approved'], [], ['revise-score']),
+  command('sections', ['home','song','file','part'], ['part']),
+  command('evidence', ['home','song']),
+  command('coach', ['home','song','file','part','out','focus','speed','mix','reference','beats'], ['part', 'focus', 'speed', 'mix', 'reference', 'beats'], ['create-output', 'may-launch-worker']),
+  command('mix-review', ['home','song','out','reference','beats'], ['reference', 'beats'], ['create-output', 'launch-worker']),
+  command('desktop-state', ['home']),
+  command('job-start', ['home','file','out'], [], ['create-output', 'launch-worker', 'may-play-back']),
+  command('job-status', ['home','out']),
+  command('job-cancel', ['home','out'], [], ['update-job']),
+  command('job-resume', ['home','out'], [], ['update-job', 'launch-worker', 'may-play-back']),
+  command('history', ['home','song','version'], ['version']),
+  command('restore-edits', ['home','song','version','confirm'], [], ['revise-score']),
+  command('diagnose', ['home','song']),
+  command('practice-plan', ['home','song']),
+  command('align-score', ['home','song','file','part'], ['part']),
+  command('batch-audit', ['home','file','out'], [], ['create-output', 'may-play-back']),
+  command('match-scores', ['home','song','file']),
+  command('exercise', ['home','song','start','count','mode','out'], ['start'], ['create-output']),
+  command('lrc-export', ['home','song','out'], [], ['create-output']),
+  command('lyrics-pack', ['home','song','out'], [], ['create-output']),
+  command('lyrics-check', ['home','song','file']),
+  command('lyrics-apply', ['home','song','file','approved'], [], ['revise-score']),
+  command('playback', ['home','song','out','from','until','interval'], [], ['create-output', 'may-play-back']),
+  command('doctor', ['home']),
+  command('list', ['home']),
+  command('status', ['home','request'], ['request']),
+  command('cancel', ['home','job'], [], ['desktop-request']),
+  command('retry', ['home','job','audio'], [], ['desktop-request']),
+  command('inspect', ['home','song']),
+  command('audit', ['home','song']),
+  command('compare', ['home','song','score','part','start'], ['part', 'start']),
+  command('propose', ['home','song','score','part','start','out'], ['part', 'start'], ['create-output']),
+  command('open', ['review','home'], ['home'], ['desktop-request'], ['home','song','bar']),
+  command('import', ['audio','home'], ['home'], ['desktop-request']),
+];
+const registry = new Map(commands.map(spec => [spec.name,spec]));
+
+function capabilities() {
+  return {schema:1, commands:structuredClone(commands)};
+}
+
+function help(name) {
+  if (name !== undefined) return structuredClone(registry.get(name));
+  // These summary fields are kept for older clients. forms is authoritative.
+  return {
+    discovery:'capabilities',
+    commands:Object.fromEntries(commands.map(spec => [spec.name,[...spec.flags]])),
+    openAlternative:[...registry.get('open').forms[1].required],
+    optional:['part','start','request'],
+    defaultHome:['import','open --review'],
+  };
+}
+
+function options(command, args) {
+  const spec = registry.get(command);
+  if (!spec) throw new Error('请用 --help 查看可用命令。');
+  // For open, --review selects the default form even if --home is supplied.
+  const [primary, alternative] = spec.forms;
+  const form = alternative && !primary.required.some(key => args.includes('--'+key))
+    ? alternative : primary;
+  const allowed = [...form.required,...form.optional];
+  const result = Object.create(null);
+  for (let i=0; i<args.length; i+=2) {
+    const key = args[i].slice(2), value = args[i+1];
+    if (!args[i].startsWith('--') || !allowed.includes(key) || key in result ||
+        !value || value.startsWith('--')) throw new Error('参数错误、重复或缺少值。');
+    if (['part','start','bar'].includes(key)) {
+      if (!/^\d{1,6}$/.test(value)) throw new Error('轨道和小节号须为非负整数。');
+      result[key] = Number(value);
+    } else result[key] = value;
+  }
+  for (const key of form.required) if (!(key in result)) throw new Error('缺少 --'+key);
+  return result;
 }
 
 // Keep code for callers that already handle filesystem errors. Never expose
@@ -59,4 +113,4 @@ function errorPayload(error) {
   return result('operation-failed','核对原始错误和当前状态，确认无重复写入后再处理。');
 }
 
-module.exports={capabilities,formsFor,errorPayload};
+module.exports={capabilities,help,options,errorPayload};

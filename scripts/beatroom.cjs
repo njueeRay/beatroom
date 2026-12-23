@@ -12,63 +12,11 @@ const {readScore} = require('./score-reader.cjs');
 const {alignScore} = require('./score-align.cjs');
 const {scoreIdentity} = require('./transfer.cjs');
 
-const {capabilities,errorPayload,formsFor}=require('./cli-contract.cjs');
-const commands = new Map([
-  ['learn-demo',['home','out']],
-  ['hits-pack',['home','song','bar','count','out']],
-  ['hits-check',['home','song','file','out']],
-  ['hits-apply',['home','song','file','approved']],
-  ['sections',['home','song','file','part']],
-  ['evidence',['home','song']],
-  ['coach',['home','song','file','part','out','focus','speed','mix','reference','beats']],
-  ['mix-review',['home','song','out','reference','beats']],
-  ['desktop-state',['home']],
-  ['job-start',['home','file','out']],
-  ['job-status',['home','out']],
-  ['job-cancel',['home','out']],
-  ['job-resume',['home','out']],
-  ['history',['home','song','version']],
-  ['restore-edits',['home','song','version','confirm']],
-  ['diagnose',['home','song']],
-  ['practice-plan',['home','song']],
-  ['align-score',['home','song','file','part']],
-  ['batch-audit',['home','file','out']],
-  ['match-scores',['home','song','file']],
-  ['exercise',['home','song','start','count','mode','out']],
-  ['lrc-export',['home','song','out']],
-  ['lyrics-pack',['home','song','out']],
-  ['lyrics-check',['home','song','file']],
-  ['lyrics-apply',['home','song','file','approved']],
-  ['playback',['home','song','out','from','until','interval']],
-  ['doctor',['home']], ['list',['home']], ['status',['home','request']],
-  ['cancel',['home','job']], ['retry',['home','job','audio']],
-  ['inspect',['home','song']], ['audit',['home','song']],
-  ['compare',['home','song','score','part','start']],
-  ['propose',['home','song','score','part','start','out']],
-  ['open',['review','home']], ['import',['audio','home']],
-]);
+const {capabilities,errorPayload,help,options}=require('./cli-contract.cjs');
 const app = path.resolve(__dirname,'..');
 const MiB = 1024 * 1024;
 function check(ok, message) {
   if (!ok) throw new Error(message);
-}
-
-function options(command, args) {
-  check(commands.has(command), '请用 --help 查看可用命令。');
-  const form=formsFor(command,commands.get(command))[command==='open' && !args.includes('--review') ? 1 : 0];
-  const allowed=[...form.required,...form.optional];
-  const result = Object.create(null);
-  for (let i=0; i<args.length; i+=2) {
-    const key = args[i].slice(2), value = args[i+1];
-    check(args[i].startsWith('--') && allowed.includes(key) && !(key in result) &&
-      value && !value.startsWith('--'), '参数错误、重复或缺少值。');
-    if (['part','start','bar'].includes(key)) {
-      check(/^\d{1,6}$/.test(value), '轨道和小节号须为非负整数。');
-      result[key] = Number(value);
-    } else result[key] = value;
-  }
-  for (const key of form.required) check(key in result,'缺少 --'+key);
-  return result;
 }
 
 async function input(file, extension, limit) {
@@ -183,10 +131,12 @@ async function latest(home) {
 }
 
 async function run([command,...args], dispatch = send, evaluationOnly = false) {
-  if (command==='capabilities' && !args.length) return capabilities(commands);
-  if (args.length===1 && args[0]==='--help' && commands.has(command))
-    return capabilities(commands).commands.find(c=>c.name===command);
-  if (command === '--help') return {discovery:'capabilities',commands:Object.fromEntries(commands),openAlternative:['home','song','bar'],optional:['part','start','request'],defaultHome:['import','open --review']};
+  if (command==='capabilities' && !args.length) return capabilities();
+  if (command === '--help') return help();
+  if (args.length===1 && args[0]==='--help') {
+    const detail = help(command);
+    if (detail) return detail;
+  }
   const opt = options(command,args);
   const home = opt.home ? path.resolve(opt.home) : await desktopHome();
   if (command==='learn-demo') return require('./learn-demo.cjs')({run,home,opt});

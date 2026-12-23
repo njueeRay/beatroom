@@ -336,3 +336,19 @@ class DrumArt extends StatelessWidget {
     excludeFromSemantics: true,
   );
 }
+
+enum ScoreViewLabel {
+  staff('五线谱', 'Staff'),
+  grid('节奏格', 'Grid'),
+  backToStaff('切回五线谱', 'Back to staff');
+
+  const ScoreViewLabel(this.zh, this.en);
+  final String zh;
+  final String en;
+  // Flutter defaults to English when no app locale is set. Keep Beatroom's
+  // Chinese default until the host explicitly opts in to another catalog.
+  String get label => forLanguage(
+    const String.fromEnvironment('BEATROOM_SCORE_LANGUAGE', defaultValue: 'zh'),
+  );
+  String forLanguage(String language) => language == 'en' ? en : zh;
+}
