@@ -4,7 +4,7 @@
 
 第一次试用，直接打开示范曲《夜航》。升级旧版，请先退出并按[迁移步骤](download.md)复制曲库，再启动新版。
 
-New here? Try **Night Ride** without setting up an analysis engine. Upgrading? Close the old app and copy the entire `Library` folder next to the new `App` folder before first launch. The Windows interface and most detailed guides are in Chinese.
+[New here?](english.md) Try **Night Ride** without setting up an analysis engine. Upgrading? Close the old app and copy the entire `Library` folder next to the new `App` folder before first launch. The Windows interface and most detailed guides are in Chinese.
 
 ## 练一首歌 · Practice
 
