@@ -24,6 +24,25 @@ function segments(anchors,requested) {
   return {status,spans,anchors};
 }
 
+// Missing or extra beats shift every subsequent index. Walk timestamps
+// independently for listening cues, keeping the strict alignment gate above.
+function locateDisagreements(local, reference, duration) {
+  let i=0, j=0, localOnly=0, referenceOnly=0;
+  const cues=[];
+  while (i<local.length || j<reference.length) {
+    const a=local[i]??Infinity, b=reference[j]??Infinity;
+    if (Math.abs(a-b)<=.050001) { i++; j++; continue; }
+    const time=Math.min(a,b);
+    const side=a<b?'local':'reference';
+    if (side==='local') { i++; localOnly++; }
+    else { j++; referenceOnly++; }
+    if (cues.length<8 && time<duration) {
+      cues.push({time,side,listenStart:Math.max(0,time-2),listenEnd:Math.min(duration,time+2)});
+    }
+  }
+  return {localOnly,referenceOnly,cues,unlisted:localOnly+referenceOnly-cues.length};
+}
+
 // Independent beat timestamps can verify a common grid even when a drum-only
 // reference has periodic peaks. They cannot prove a matching arrangement.
 async function beatCheck(ctx) {
@@ -37,6 +56,8 @@ async function beatCheck(ctx) {
   const {startOf}=require('../core/score-time.js');
   const bars=(ctx.edits??ctx.timeline).bars;
   const local=bars.flatMap(b=>b.beats.map(startOf));
+  if (local.some((t,i)=>!Number.isFinite(t) || t<0 || (i && t<=local[i-1])))
+    throw Error('本地拍点必须是递增的有效秒数。');
   const matched=times.filter((t,i)=>Math.abs(t-local[i])<=.050001).length;
   const sameTimes=times.length===local.length && matched===times.length && matched>=8;
   const result={local:local.length,reference:times.length,matched,
@@ -50,7 +71,10 @@ async function beatCheck(ctx) {
     const downbeats=times.filter((_,i)=>labels[i]==='1');
     const aligned=downbeats.filter((t,i)=>Math.abs(t-starts[i])<=.050001).length;
     result.downbeats={local:starts.length,reference:downbeats.length,matched:aligned};
-    if (aligned!==starts.length || aligned!==downbeats.length) result.status='verify';
+    if (aligned!==starts.length || aligned!==downbeats.length) {
+      result.status='verify';
+      result.firstBeatReview=locateDisagreements(starts,downbeats,ctx.project?.durationSeconds??Infinity);
+    }
   }
   return result;
 }
